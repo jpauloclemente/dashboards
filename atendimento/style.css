@@ -816,3 +816,78 @@ body.teste .carrinho-bar{background:#fef7e0}
 .linha:has(> .pc-dia){flex-wrap:wrap;justify-content:flex-end}
 .pc-dia{max-width:100%}
 .pc-dia .inp{min-width:0;max-width:calc(100vw - 130px)}
+
+/* ===== v26 (JP, 27 a 29/11/2026): refinamentos de duas noites de trabalho ===== */
+/* leva travada */
+.kc.em-espera{opacity:.78;border-style:dashed}
+.tag.espera-tag{white-space:nowrap;background:#fff;border:2px dashed #202124;color:#202124;font-weight:900;cursor:pointer;font-size:12px;padding:3px 8px;font-family:inherit}
+.tag.espera-tag:hover{background:#202124;color:#fff}
+.leva.sem-leva{background:#fafafa}
+.leva.sem-leva .lv-t{border-right:0;flex:1 1 100%;flex-wrap:wrap}
+.lv-its.prev{opacity:.7}
+.bt-tv.lv-go{background:var(--verde);border-color:var(--verde);color:#fff;font-size:18px;padding:10px 18px}
+.lv-prox .bt-tv{margin-left:8px;padding:6px 12px;font-size:14px}
+.kpartir{display:inline-flex;align-items:center;gap:4px;background:var(--roxo);color:#fff;font-weight:900;font-size:18px;letter-spacing:.02em;border-radius:4px;padding:2px 8px;margin:3px 0}
+.kpartir .ms{font-size:20px}
+.pausados{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;background:#f1f3f4;border-top:1px solid var(--borda);padding:8px 16px;font-size:15px;color:#3c4043}
+.pausados .ms{color:var(--txt2)}
+.pausados span:not(.ms){background:#fff;border:1px dashed #9aa0a6;border-radius:8px;padding:2px 8px}
+.fr-espera{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:8px;font-size:14px;color:var(--txt2)}
+.fr-espera b{text-transform:uppercase;letter-spacing:.04em;font-size:13px}
+.fr-e{display:inline-flex;align-items:center;gap:6px;background:#fff;border:1px dashed #9aa0a6;border-radius:8px;padding:3px 6px 3px 10px;color:#3c4043}
+/* som e produção */
+.bt-tv.mudo{background:#f1f3f4;color:var(--txt2)}
+.bt-tv.prod-n b{font-size:20px}
+.prod-cx{border:1px solid var(--borda);border-radius:12px;padding:10px 12px;margin-top:10px}
+.prod-t{display:flex;align-items:center;gap:8px;font-weight:700;font-size:16px;margin-bottom:4px}
+.prod-t b{margin-left:auto;font-size:24px}
+.prod-cx .total-linha span:first-child::first-letter{text-transform:uppercase}
+button.card.prod-card{text-align:left;cursor:pointer;font:inherit;color:inherit;display:block;width:100%}
+button.card.prod-card:hover{border-color:var(--azul)}
+.prod-big{font-size:44px;font-weight:900;line-height:1.1;margin:4px 0}
+/* despacho */
+.dc-its .dp{display:inline-flex;align-items:center;gap:3px;background:var(--roxo);color:#fff;border-radius:4px;padding:0 6px;font-size:13px;font-weight:900}
+.dc-its .dp .ms{font-size:15px;color:#fff;margin:0}
+.dc-its .dt.forte{background:#fff59d;color:#5d4037;font-weight:900;border-radius:4px;padding:0 5px;font-size:14px;text-transform:uppercase}
+.dc-conf{display:flex;align-items:center;gap:6px;background:var(--amarelo-cl);color:#7a4f01;border-radius:8px;padding:5px 8px;font-weight:900;font-size:14px;text-transform:uppercase}
+.dc-bar{border:3px solid var(--azul);background:var(--azul-cl);border-radius:10px;padding:8px}
+.dc-bar-t{display:flex;align-items:center;gap:6px;font-weight:900;font-size:15px;text-transform:uppercase;color:var(--azul-esc);margin-bottom:6px}
+.dc-bar .dc-its li{font-size:19px}
+.dc-ent.retira{background:var(--verde)}
+.dc-ent.local{background:var(--azul)}
+/* bar: item a item e detalhe */
+.bc .bl-it{display:flex;align-items:flex-start;gap:8px;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:4px 2px;font:inherit;font-size:19px;font-weight:700;color:inherit;cursor:pointer}
+.bc .bl-it:disabled{cursor:default}
+.bc .bl-it .bl-ck{font-size:24px;color:var(--txt2);flex:none}
+.bc .bl-it .bl-tx{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere}
+.bc .bl-it.feito{opacity:.5;text-decoration:line-through}
+.bc .bl-it.feito .bl-ck{color:var(--verde)}
+.bc .bl-it .bx{font-size:16px;text-decoration:none;align-self:flex-start}
+/* mesa: segurar, detalhe, +, pausa */
+.bt-mini{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--borda);background:#fff;color:var(--azul-esc);border-radius:14px;padding:2px 10px;font:inherit;font-size:12px;font-weight:500;cursor:pointer;min-height:26px}
+.bt-mini .ms{font-size:16px}
+label.segurar .ms{font-size:18px}
+label.segurar.on{color:var(--laranja);font-weight:700}
+.tag.pausa-tag{background:var(--laranja-cl);color:#a14d00;border:1px solid #fbc89c;cursor:pointer;font-family:inherit}
+.tag.pausa-tag b{font-weight:900}
+.bt-ic.mais-um{background:var(--azul-cl);color:var(--azul-esc)}
+/* PIX: comprovante */
+.foto-comp{margin-top:10px;text-align:center}
+.foto-comp label.bt{cursor:pointer}
+.foto-comp img{max-width:160px;max-height:200px;border-radius:8px;border:1px solid var(--borda);display:block;margin:0 auto 6px}
+.foto-comp-l{cursor:pointer}
+.comp-img{max-width:100%;border-radius:10px;border:1px solid var(--borda);display:block;margin:0 auto}
+.pix-comp{display:flex;flex-direction:column;gap:4px;margin:4px 0 10px;font-size:14px}
+.pix-comp .entre{border-bottom:1px solid #f1f3f4;padding:3px 0;gap:8px;flex-wrap:wrap}
+.tag.ok[data-a],.tag.aviso[data-a]{cursor:pointer;border:0;font-family:inherit}
+/* WhatsApp do dia: lembretes da trilha */
+.lembrete{display:flex;align-items:center;gap:6px;width:100%;border:1px dashed #9aa0a6;background:#fff;border-radius:10px;padding:8px 10px;font:inherit;font-size:14px;color:#3c4043;cursor:pointer;text-align:left}
+.lembrete small{margin-left:auto;color:var(--txt2)}
+.lembrete.ok{border-style:solid;border-color:var(--verde);background:var(--verde-cl);color:var(--verde)}
+/* link do WhatsApp: o combo só vale com o burguer */
+.so-burguer{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;color:#9334e6;margin:4px 0 2px}
+.so-burguer .ms{font-size:15px}
+.kc .kentrega.retira{background:var(--verde)} .kc .kentrega.local{background:var(--azul)}
+.pd .chips .chip{padding:4px 9px;font-size:13px;min-height:30px}
+.kc .kleva{border:2px dashed #202124;background:#fff;color:#202124;font-weight:900;font-size:16px;border-radius:10px;min-height:44px;cursor:pointer;letter-spacing:.04em;display:flex;align-items:center;justify-content:center;gap:4px}
+.kc .kleva:hover{background:#202124;color:#fff}

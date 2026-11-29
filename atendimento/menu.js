@@ -19,11 +19,16 @@ window.CARDAPIO = (function () {
     B(9, 'X-Trem', 45, 'XT', 'Maionese da casa, alface, tomate, picles, cebola roxa, cebola caramelizada, couve crispy, bacon de shitake, coguporó, proteína de soja artesanal, mussarela veg especial, 2 onion rings e barbecue.', 'onion'),
     B(10, 'CTB', 47, 'CTB', 'Cheddar Trem Bacon: mostarda sem mel, rúcula e tomate-cereja, proteína de grão de bico artesanal, cheddar cremoso veg coberto com bacon de shitake, finalizado com 2 onion rings.', 'onion'),
     Object.assign(B(11, 'Bitrem 2.4', 55, 'B24', 'Duas proteínas: soja artesanal com cream cheese e couve crispy e, por cima, grão de bico artesanal com mais cream cheese. Maionese da casa e barbecue, alface, tomate-cereja, cebola roxa, picles, rúcula, cebola caramelizada, coguporó, bacon de shitake e 2 onion rings.', 'onion'), { discos: 2 }),
+    // Desafio Seu Trem (JP, 27/11/2026): produto exclusivo da loja Seu Trem no iFood (não é do Lado B). Fica fora do link
+    // do WhatsApp (a categoria não está em ORDEM_CATS) e da escolha dos combos da casa (soIfood). 3 proteínas e 4 onion rings.
+    Object.assign(B(12, 'Desafio Seu Trem', 78.8, 'DESAFIO', 'Pão artesanal, 3 proteínas: soja 2x e grão de bico artesanais, iscas de shimeji empanadas, bacon de shitake, 4x onion rings, queijo cremoso estilo catupiry, shimeji salteado, couve crispy, alface, tomate-cereja, cebola caramelizada, rúcula, picles Hemmer e 2 maioneses especiais.', 'isca onion'), { discos: 3, oni: 4, cat: 'Só no iFood', soIfood: true }),
 
     { cod: 21, nome: 'Iscas de shimeji + fritas', ab: 'ISCA + FRI', gl: 'isca', preco: 59, desc: '200 g de shimeji empanado com 200 g de fritas. Crocante!', cat: 'Aperitivos', setor: 'cozinha', tipo: 'aperitivo', chapa: 'cogumelo' },
     { cod: 22, nome: 'Fritas + bacon + cheddar', ab: 'FBC', preco: 45, desc: '300 g de fritas com cheddar veg e bacon de shitake defumado e frito.', cat: 'Aperitivos', setor: 'cozinha', tipo: 'aperitivo' },
     { cod: 23, nome: 'Fritas + onion + coguporó', ab: 'FOC', preco: 45, desc: '300 g de fritas ou onion rings (meio a meio também rola) com coguporó: shimeji salteado com alho-poró.', cat: 'Aperitivos', setor: 'cozinha', tipo: 'aperitivo',
-      escolha: { titulo: 'Base', opcoes: ['Fritas', 'Onion rings', 'Meio a meio'] }, glEscolha: { 'Onion rings': 'oniprato', 'Meio a meio': 'oniprato' } },
+      escolha: { titulo: 'Base', opcoes: ['Fritas', 'Onion rings', 'Meio a meio'] }, glEscolha: { 'Onion rings': 'oniprato', 'Meio a meio': 'oniprato' },
+      // Na TV (JP, 28/11/2026): meio a meio = TRADICIONAL; com fritas = SOMENTE COGU E FRITAS; com onion = SOMENTE COGU E ONIONS
+      tvEscolha: { 'Meio a meio': 'TRADICIONAL', 'Fritas': 'SOMENTE COGU E FRITAS', 'Onion rings': 'SOMENTE COGU E ONIONS' } },
     { cod: 24, nome: 'Shimentinha + fritas', ab: 'SHIMI + FRI', preco: 37, desc: '150 g de shimeji temperado e frito, com 300 g de fritas e farofinha especial.', cat: 'Aperitivos', setor: 'cozinha', tipo: 'aperitivo', chapa: 'cogumelo' },
     { cod: 25, nome: 'Fritas ou onions 400 g', ab: 'FRI 400g', preco: 35, desc: '400 g de fritas ou de onion rings. Se preferir, fazemos um mix.', cat: 'Aperitivos', setor: 'cozinha', tipo: 'aperitivo',
       escolha: { titulo: 'Qual?', opcoes: ['Fritas', 'Onions', 'Mix'] }, abEscolha: { Fritas: 'FRI 400g', Onions: 'ONI 400g', Mix: 'MIX FRI/ONI 400g' }, glEscolha: { Onions: 'oniprato', Mix: 'oniprato' } },
@@ -43,7 +48,8 @@ window.CARDAPIO = (function () {
     { cod: 42, nome: 'Burguer + quesadilla + espeto', ab: 'BURG + QUESA + E1', preco: 75, desc: 'Burguer + quesadilla de 4 fatias + espetinho de shimeji e tomate seco (sem fritas). Com o Bitrem 2.4, R$ 90; com o CTB, R$ 80.', cat: 'Combos da mesa', setor: 'cozinha', tipo: 'comboMesa',
       partes: [{ t: 'burguer' }, { t: 'quesadilla' }, { t: 'espeto' }] },
     // semPremium: Bitrem 2.4 e CTB não entram (JP, 23/11/2026)
-    { cod: 43, nome: 'Combo Família', ab: 'COMBO FAM', preco: 160, desc: '2 burguers, 2 quesadillas, 2 espetos e 1 sobremesa brownie & açaí. R$ 40 por pessoa numa mesa de 4.', cat: 'Combos da mesa', setor: 'cozinha', tipo: 'comboMesa', semPremium: true,
+    // extraBurguer (JP, 28/11/2026): dentro do Combo Família, hambúrguer extra por R$ 38 (menos CTB e Bitrem), quantos quiser
+    { cod: 43, nome: 'Combo Família', ab: 'COMBO FAM', preco: 160, extraBurguer: 38, desc: '2 burguers, 2 quesadillas, 2 espetos e 1 sobremesa brownie & açaí. R$ 40 por pessoa numa mesa de 4. Hambúrguer extra: R$ 38.', cat: 'Combos da mesa', setor: 'cozinha', tipo: 'comboMesa', semPremium: true,
       partes: [{ t: 'burguer' }, { t: 'burguer' }, { t: 'quesadilla' }, { t: 'quesadilla' }, { t: 'espeto' }, { t: 'espeto' }, { t: 'sobremesaFamilia' }] },
     { cod: 44, nome: '+ burguer (combo da mesa)', preco: 38, cat: 'Combos da mesa', setor: 'cozinha', tipo: 'comboMesa', semPremium: true, partes: [{ t: 'burguer' }] },
     { cod: 45, nome: '+ quesadilla (combo da mesa)', preco: 20, cat: 'Combos da mesa', setor: 'cozinha', tipo: 'comboMesa', partes: [{ t: 'quesadilla' }] },
@@ -105,7 +111,7 @@ window.CARDAPIO = (function () {
   // iscas e os 2 onion rings do burguer saem do glúten (gl 'isca' e 'onion'). fritas: o tamanho da porção que acompanha
   // (P no combo do burguer e no acompanhamento; M na shimentinha, quesadillas, espeto e filé do combo do Circuito;
   // G nas porções de iscas, cheddar e bacon, onion e coguporó, fritas ou onions e filé G).
-  const PROT = { 1: ['gb'], 2: ['soja'], 3: ['gb'], 4: ['soja'], 5: ['soja'], 6: ['gb'], 7: ['soja'], 8: [], 9: ['soja'], 10: ['gb'], 11: ['soja', 'gb'], 52: [], 57: [] };
+  const PROT = { 1: ['gb'], 2: ['soja'], 3: ['gb'], 4: ['soja'], 5: ['soja'], 6: ['gb'], 7: ['soja'], 8: [], 9: ['soja'], 10: ['gb'], 11: ['soja', 'gb'], 12: ['soja', 'soja', 'gb'], 52: [], 57: [] };
   const FRITAS = { 21: 'G', 22: 'G', 23: 'G', 24: 'M', 25: 'G', 26: 'M', 27: 'M', 28: 'M', 51: 'G', 81: 'P' };
   itens.forEach(i => { if (PROT[i.cod]) i.prot = PROT[i.cod]; if (FRITAS[i.cod]) i.fritas = FRITAS[i.cod]; });
   const fx50 = itens.find(i => i.cod === 50).fixas; fx50[0].fritas = 'M'; fx50[1].cod = 52;

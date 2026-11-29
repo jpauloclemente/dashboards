@@ -123,7 +123,8 @@ function montarCardapio() {
   C.fixos.concat(ex).forEach(i => { const f = (C.FOTOS || {})[i.cod]; if (f && !i.foto) i.foto = f; });
   C.itens = C.fixos.filter(i => i.ativo !== false).concat(ex.filter(i => i.ativo !== false && P[i.cod] === i));
   // O burguer do Lado B (loja do iFood) não entra na escolha dos combos da casa
-  BURGUERS = C.itens.filter(i => i.tipo === 'burguer' && i.marca !== 'ladob');
+  // O Desafio (só no iFood) também fica de fora (v26)
+  BURGUERS = C.itens.filter(i => i.tipo === 'burguer' && i.marca !== 'ladob' && !i.soIfood);
   ADICIONAIS = C.itens.filter(i => i.tipo === 'adicional');
 }
 montarCardapio();
@@ -197,7 +198,7 @@ function subtotal(itens) { return r2(itensValidos(itens).reduce((s, i) => s + pr
 function descItem(it) {
   const linhas = [];
   (it.partes || []).forEach(p => {
-    const extra = [...(p.adds || []).map(a => '+ ' + a.nome), p.det, p.obs, ...trocasParte(p), p.alergia].filter(Boolean);
+    const extra = [p.partir ? 'partido ao meio' : '', ...(p.adds || []).map(a => '+ ' + a.nome), p.det, p.obs, ...trocasParte(p), p.alergia].filter(Boolean);
     if (it.combo || (it.partes.length > 1)) linhas.push(p.nome + (extra.length ? ' (' + extra.join(', ') + ')' : ''));
     else if (extra.length) linhas.push(extra.join(', '));
   });
@@ -548,7 +549,7 @@ document.addEventListener('visibilitychange', () => {
 // Única exceção: quando o tempo muda o que está na fila (bebida "com o prato" que entra sozinha).
 const CORES_T = ['verde', 'amarelo', 'laranja', 'vermelho'];
 let SIG = '';
-function sigTempo() { return ['base', 'garcom', 'cozinha'].includes(VIEW) && S.cfg ? ['cozinha', 'bar'].map(s => filaDe(s).map(c => c.id).join(',')).join('|') + '|v:' + filaDe('cozinha').filter(ehVerde).map(c => c.id).join(',') : ''; }
+function sigTempo() { return ['base', 'garcom', 'cozinha'].includes(VIEW) && S.cfg ? ['cozinha', 'bar'].map(s => filaDe(s).map(c => c.id).join(',')).join('|') : ''; }
 function tique() {
   const antes = S.eu; tentarEu();
   if (S.eu !== antes || sigTempo() !== SIG) { render(); return; }
@@ -620,13 +621,29 @@ function destravarSom() {
 }
 document.addEventListener('pointerdown', destravarSom, true);
 document.addEventListener('keydown', destravarSom, true);
-let pendAnt = { cozinha: -1, bar: -1 };
+// v26 (JP, 27/11/2026): "toda vez que chegar algo pra preparar a TV faz um duplo bip", de qualquer canal (salão,
+// WhatsApp e iFood), com um botão para ligar e desligar o volume. Antes a TV contava os cards: quando um pedido novo
+// chegava junto com outro marcado FEITO, a conta não subia e não apitava (por isso o WhatsApp e o iFood pareciam mudos).
+// Agora a TV olha quais cards são novos: card que entra para produzir (inclusive o do WhatsApp quando a base confirma
+// o pagamento) apita uma vez, com o bip duplo.
+let SOM_LIGADO = LS.get('st-som-tv', true);
+let vistos = null;
+function idsProd(setor) { return new Set(filaDe(setor).filter(c => c.status !== 'aguardando').map(c => c.id)); }
 function aoMudarCards() {
-  // conta só o que entrou para produzir (o card cinza de "aguardando pagamento" não bipa; bipa quando a base confirma)
-  const nc = filaDe('cozinha').filter(c => c.status !== 'aguardando').length, nb = filaDe('bar').length;
-  if (VIEW === 'cozinha' && pendAnt.cozinha >= 0 && nc > pendAnt.cozinha) { bip(2); setTimeout(() => bip(2), 900); }
-  if (VIEW === 'garcom' && pendAnt.bar >= 0 && nb > pendAnt.bar) { try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} bip(1); }
-  pendAnt = { cozinha: nc, bar: nb };
+  const atual = { cozinha: idsProd('cozinha'), bar: idsProd('bar') };
+  if (vistos) {
+    const novo = s => [...atual[s]].some(id => !vistos[s].has(id));
+    const painel = PARAMS.get('painel');
+    if (VIEW === 'cozinha' && SOM_LIGADO && novo(painel === 'bebidas' ? 'bar' : 'cozinha')) bip(2);
+    if (VIEW === 'garcom' && novo('bar')) { try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} bip(1); }
+  }
+  vistos = atual;
+}
+// Botão do som na TV: "Ligar o som" enquanto o navegador não libera; depois, liga e desliga o bip
+function botaoSom() {
+  if (VIEW !== 'cozinha') return '';
+  if (!somOk()) return `<button class="bt-tv som" data-a="ligarSom">${ic('volume_off')} Ligar o som</button>`;
+  return `<button class="bt-tv ${SOM_LIGADO ? 'on' : 'mudo'}" data-a="somTV" title="Bip duplo quando chega pedido">${ic(SOM_LIGADO ? 'volume_up' : 'volume_off')} ${SOM_LIGADO ? 'Som ligado' : 'Som desligado'}</button>`;
 }
 // Tela sempre ligada na TV da cozinha (um ouvinte só; antes cada entrada somava mais um)
 let telaTrava = null, telaOuvindo = false;
@@ -743,7 +760,7 @@ async function chegadaTeste() {
 // teste apaga o que ficou de testes anteriores (mesas, cards da TV, pedidos, vendas, consumo, conferências, jornada,
 // compras, clientes e fretes) e zera a numeração dos pedidos. Fica só o que faz a loja funcionar: equipe e cardápio.
 // Só roda na loja de ensaio; a loja real nunca passa por aqui.
-const COLS_TESTE = ['mesas', 'cards', 'delivery', 'vendas', 'consumo', 'conferencias', 'jornada', 'compras', 'resumos', 'clientes', 'fretes'];
+const COLS_TESTE = ['mesas', 'cards', 'delivery', 'vendas', 'consumo', 'conferencias', 'jornada', 'compras', 'resumos', 'clientes', 'fretes', 'comprovantes'];
 async function limparLojaTeste() {
   if (!MODO_TESTE || LOJA === 'st1') return 0;
   let n = 0;
@@ -783,19 +800,26 @@ function filaDe(setor) { return S.cards.filter(c => c.setor === setor && emFila(
 function ordemDe(c) { return c.status === 'espera' ? c.liberaEm : c.ordem; }
 function corCoz(m) { return m < 20 ? 'verde' : m < 30 ? 'amarelo' : m < 35 ? 'laranja' : 'vermelho'; }
 function corBar(m) { return m < 5 ? 'verde' : m < 10 ? 'amarelo' : 'vermelho'; }
-function blocosDe(itens, setor) {
+// Escolha do prato como a TV mostra (v26, JP 28/11/2026: no FOC, "Meio a meio" sai TRADICIONAL na linha de produção)
+function detTV(p) {
+  const m = p.cod && P[p.cod] && P[p.cod].tvEscolha; const e = p.esc || '';
+  if (!m || !m[e] || !p.det) return p.det;
+  return String(p.det).split(' · ').map(x => x === e ? m[e] : x).join(' · ');
+}
+// filtro (v26): só algumas partes do item (ex.: o doce do combo segurado vai depois, a bebida vai agora)
+function blocosDe(itens, setor, filtro) {
   return itens.map(it => {
-    const ps = (it.partes || []).filter(p => p.setor === setor);
+    const ps = (it.partes || []).filter(p => p.setor === setor && (!filtro || filtro(p, it)));
     if (!ps.length) return null;
     return {
       item: it.uid, combo: it.combo ? it.nome : null, comboAb: it.combo ? (it.comboAb || '') : '',
-      linhas: ps.map(p => ({ nome: p.nome, ab: p.ab || '', alergia: p.alergia || '', troca: trocasParte(p), trocas: [...(p.adds || []).map(a => '+ ' + a.nome), p.det, p.obs].filter(Boolean), grupo: p.grupo || 0, chapa: p.chapa || null, discos: p.discos || 0, cod: p.cod || null, fritas: p.fritas || null, esc: p.esc || p.det || '', adds: (p.adds || []).map(a => a.cod) }))
+      linhas: ps.map(p => ({ nome: p.nome, ab: p.ab || '', alergia: p.alergia || '', troca: trocasParte(p), trocas: [...(p.adds || []).map(a => '+ ' + a.nome), detTV(p), p.obs].filter(Boolean), grupo: p.grupo || 0, chapa: p.chapa || null, discos: p.discos || 0, cod: p.cod || null, fritas: p.fritas || null, esc: p.esc || p.det || '', adds: (p.adds || []).map(a => a.cod), partir: !!p.partir, bebida: !!p.bebida }))
     };
   }).filter(Boolean);
 }
-function cardNovo(setor, itens, o) {
+function cardNovo(setor, itens, o, filtro) {
   const t = agora();
-  return Object.assign({ id: uid(), setor, origem: 'salao', marca: 'st', ref: '', refId: '', criadoEm: t, inicio: t, ordem: t, status: 'fila', blocos: blocosDe(itens, setor), por: quem(), noiteId: noiteId() }, o);
+  return Object.assign({ id: uid(), setor, origem: 'salao', marca: 'st', ref: '', refId: '', criadoEm: t, inicio: t, ordem: t, status: 'fila', blocos: blocosDe(itens, setor, filtro), por: quem(), noiteId: noiteId() }, o);
 }
 async function marcarFeito(id) {
   const c = S.cards.find(x => x.id === id); if (!c) return;
@@ -824,7 +848,8 @@ function grupoDe(t) { return { burguer: 0, quesadilla: 1, espeto: 2, sobremesaFa
 function addsObj(cods) { return (cods || []).map(c => ({ cod: c, nome: P[c].nome, preco: P[c].preco })); }
 function parteBurg(b, s, g) {
   const adds = addsObj(s.adds);
-  return { cod: b.cod, nome: b.nome, ab: b.ab || '', gl: ('pao ' + (b.gl || '')).trim(), setor: 'cozinha', chapa: 'burguer', discos: (b.discos || 1) + adds.filter(a => P[a.cod].disco).length, adds, obs: s.obs || '', grupo: g || 0 };
+  // partir (v26, JP 27/11/2026): o burguer sai partido ao meio; vai em destaque na TV e no despacho
+  return Object.assign({ cod: b.cod, nome: b.nome, ab: b.ab || '', gl: ('pao ' + (b.gl || '')).trim(), setor: 'cozinha', chapa: 'burguer', discos: (b.discos || 1) + adds.filter(a => P[a.cod].disco).length, adds, obs: s.obs || '', grupo: g || 0 }, s.partir ? { partir: true } : {});
 }
 // Pedido sem glúten (alergia): tudo o que tem glúten entra no alerta (JP, 23 e 24/11/2026). A isca de shimeji empanada
 // vai só no fubá, o onion ring sai, o pão brioche e a tortilha da quesadilla são de trigo. Toda parte da cozinha do item
@@ -862,14 +887,15 @@ function bebidaDoCombo(c, MI) {
 }
 function partesCombo(c, MI) {
   const b = bebidaDoCombo(c, MI);
+  // v26 (JP, 28/11/2026): dentro do combo, cada parte aceita o detalhe por texto (ex.: o drink com pouco açúcar)
   return [
-    { nome: 'Fritas (combo)', ab: 'FRI 100g', fritas: 'P', setor: 'cozinha', adds: [], grupo: 1 },
+    { nome: 'Fritas (combo)', ab: 'FRI 100g', fritas: 'P', setor: 'cozinha', adds: [], grupo: 1, obs: (MI.cbObsF || '').trim() },
     { nome: MI.doce || 'Super brownie', setor: 'bar', adds: [], grupo: 1 },
-    { nome: b.nome, ab: b.ab, setor: 'bar', adds: [], grupo: 1, bebida: true }
+    { cod: MI.cbCod || null, nome: b.nome, ab: b.ab, setor: 'bar', adds: [], grupo: 1, bebida: true, obs: (MI.cbObs || '').trim() }
   ];
 }
 function novoMI(p) {
-  const MI = { p, sel: [], combo: null, doce: null, bebTipo: null, sabor: '', obs: '', escolha: null, preco: null, ops: {}, mix: [], cbCod: null, cbOps: {}, cbMix: [], semGluten: false, delivery: false, avulsos: [], meia: false };
+  const MI = { p, sel: [], combo: null, doce: null, bebTipo: null, sabor: '', obs: '', escolha: null, preco: null, ops: {}, mix: [], cbCod: null, cbOps: {}, cbMix: [], cbObs: '', cbObsF: '', semGluten: false, delivery: false, avulsos: [], meia: false, extras: [], fixObs: {} };
   (p.grupos || []).forEach((g, i) => { if (/tamanho/i.test(g.t)) MI.ops[i] = 0; });
   const n = p.tipo === 'comboMesa' ? p.partes.length : 1;
   for (let i = 0; i < n; i++) MI.sel.push({ burg: p.tipo === 'burguer' ? p.cod : null, quesa: null, adds: [], obs: '' });
@@ -888,6 +914,7 @@ function faltaMI(MI) {
   const p = MI.p, f = [];
   if (p.tipo === 'comboBurguer' && !MI.sel[0].burg) f.push('o burguer');
   if (p.tipo === 'comboMesa') p.partes.forEach((d, i) => { if (d.t === 'burguer' && !MI.sel[i].burg) f.push('o burguer ' + (i + 1)); if (d.t === 'quesadilla' && !MI.sel[i].quesa) f.push('a quesadilla'); });
+  (MI.extras || []).forEach((x, k) => { if (!x.burg) f.push('o hambúrguer extra ' + (k + 1)); });
   if (MI.combo) {
     if (!MI.doce) f.push('o doce do combo');
     if (!MI.cbCod) f.push('a bebida do combo'); else f.push(...faltaBebida(P[MI.cbCod], MI.cbOps, MI.cbMix));
@@ -914,16 +941,19 @@ function montarItem(MI) {
       else if (d.t === 'espeto') partes.push({ nome: 'Espetinho', ab: 'E1', gl: 'isca', setor: 'cozinha', chapa: 'cogumelo', adds: addsObj(s.adds), espeto: true, det: 'sem fritas', obs: s.obs || '', grupo: g });
       else if (d.t === 'sobremesaFamilia') partes.push({ nome: 'Sobremesa brownie & açaí', setor: 'bar', adds: [], grupo: g });
     });
+    // v26 (JP, 28/11/2026): hambúrguer extra dentro do Combo Família, R$ 38 cada (sem CTB e Bitrem)
+    (MI.extras || []).forEach(x => { if (!x.burg || !P[x.burg]) return; acresc += p.extraBurguer || 38; partes.push(Object.assign(parteBurg(P[x.burg], x, 0), { extra: true })); });
+    if ((MI.extras || []).length) nome = p.nome + ' + ' + MI.extras.length + (MI.extras.length > 1 ? ' hambúrgueres extras' : ' hambúrguer extra');
     if (!combo) nome = p.nome.replace('(combo da mesa)', '').trim() + (partes[0] && p.partes[0].t === 'burguer' ? ': ' + partes[0].nome : partes[0] && p.partes[0].t === 'quesadilla' ? ': ' + partes[0].nome.replace('Quesadilla ', '') : '') + ' (combo da mesa)';
   } else if (p.tipo === 'comboFixo') {
     combo = true; comboAb = p.ab || '';
-    p.fixas.forEach((x, i) => partes.push({ cod: x.cod || null, fritas: x.fritas || null, nome: x.nome, ab: x.ab || '', gl: x.gl || '', setor: x.setor, chapa: x.chapa || null, discos: x.chapa === 'burguer' ? 1 : 0, adds: x.burguer ? addsObj(MI.sel[0].adds) : [], obs: x.burguer ? MI.sel[0].obs : '', grupo: i }));
+    p.fixas.forEach((x, i) => partes.push(Object.assign({ cod: x.cod || null, fritas: x.fritas || null, nome: x.nome, ab: x.ab || '', gl: x.gl || '', setor: x.setor, chapa: x.chapa || null, discos: x.chapa === 'burguer' ? 1 : 0, adds: x.burguer ? addsObj(MI.sel[0].adds) : [], obs: x.burguer ? MI.sel[0].obs : String((MI.fixObs || {})[i] || '').trim(), grupo: i }, x.burguer && MI.sel[0].partir ? { partir: true } : {})));
   } else if (p.tipo === 'bebida') {
     if (p.precoLivre) base = +MI.preco;
     const d = descBebida(p, MI.ops, MI.mix);
     base += d.mais;
     nome = MI.sabor ? d.nome + ' · ' + MI.sabor : d.nome;
-    partes.push({ nome, ab: d.ab, setor: 'bar', adds: [], obs: MI.obs || '' });
+    partes.push({ cod: p.cod, nome, ab: d.ab, setor: 'bar', adds: [], obs: MI.obs || '', bebida: true });
   } else {
     const abE = p.abEscolha && MI.escolha && p.abEscolha[MI.escolha];
     const meia = !!(MI.meia && p.tipo === 'aperitivo');
@@ -997,7 +1027,7 @@ function pedirAutorizacao(titulo, cb, motivos) {
 function modalItem(p, onAdd, opts) {
   opts = opts || {};
   const MI = novoMI(p);
-  MI.delivery = !!opts.cliente;
+  MI.delivery = !!(opts.cliente || opts.delivery);
   if (opts.q) preencherOps(p, MI, opts.q);
   abrirModal({
     MI, foco: p.pedeSabor ? 'saborMI' : null,
@@ -1016,7 +1046,8 @@ function modalItem(p, onAdd, opts) {
       }
       const chipsAdds = (i, espeto, burg) => {
         const lista = ADICIONAIS.filter(a => burg || (a.cod !== 72 && a.cod !== 73));
-        return `<div class="sub" style="margin:8px 0 6px">Adicionais ${espeto ? '(no espeto: 3 por R$ 10)' : '(2 por R$ 10 · 3 por R$ 12)'}</div><div class="chips">` +
+        // v26 (JP, 27/11/2026): pedir o burguer partido ao meio na hora de lançar (não aparece para o cliente do link)
+        return (burg && !opts.cliente ? `<div class="chips" style="margin-top:4px"><button class="chip ${MI.sel[i].partir ? 'on' : ''}" data-a="miPartir" data-i="${i}">${ic(MI.sel[i].partir ? 'check_box' : 'check_box_outline_blank')} Partir ao meio</button></div>` : '') + `<div class="sub" style="margin:8px 0 6px">Adicionais ${espeto ? '(no espeto: 3 por R$ 10)' : '(2 por R$ 10 · 3 por R$ 12)'}</div><div class="chips">` +
           lista.map(a => `<button class="chip ${MI.sel[i].adds.includes(a.cod) ? 'on' : ''}" data-a="miAdd" data-i="${i}" data-c="${a.cod}">${esc(a.nome)} <span class="sub">${Rc(a.preco)}</span></button>`).join('') + '</div>' +
           `<input id="obsMI${i}" class="inp" style="margin-top:8px" placeholder="Troca ou observação (ex.: sem cebola)" data-f="obsMI${i}" data-mi="${i}" value="${esc(MI.sel[i].obs)}">`;
       };
@@ -1038,6 +1069,8 @@ function modalItem(p, onAdd, opts) {
           h += `<div class="passo ${b1 ? '' : 'falta'}"><div class="pt">${ic('local_bar')} ${c.bebida === 'drink' ? 'Qual drink?' : c.bebida === 'cerveja' ? 'Qual cerveja?' : c.bebida === 'soda' ? 'A bebida do combo' : 'Qual a bebida do combo?'}</div>
             ${bebs.length ? `<div class="chips">${bebs.map(x => `<button class="chip ${MI.cbCod === x.cod ? 'on' : ''}" data-a="miCbBeb" data-c="${x.cod}">${esc(x.nome)}</button>`).join('')}</div>` : `<div class="sub">Nenhuma bebida ligada para este combo na base.</div>`}</div>`;
           if (b1) h += htmlEscolhasBebida(b1, MI.cbOps, MI.cbMix, 'miCb');
+          // v26: detalhes do combo por texto (vão em destaque para o bar e para a fritura)
+          h += `<div class="passo"><div class="pt">${ic('edit_note')} Detalhes do combo (opcional)</div><input id="cbObs" class="inp" data-f="cbObs" autocomplete="off" placeholder="Bebida: ex.: pouco açúcar, sem gelo" value="${esc(MI.cbObs)}">${opts.cliente ? '' : `<input id="cbObsF" class="inp" style="margin-top:8px" data-f="cbObsF" autocomplete="off" placeholder="Fritas: ex.: bem sequinhas" value="${esc(MI.cbObsF)}">`}</div>`;
         }
         if (MI.sel[0].burg) h += `<div class="passo"><div class="pt">${ic('add_circle')} ${esc(P[MI.sel[0].burg].nome)}: ${opts.cliente ? 'do seu jeito' : 'do jeito do cliente'}</div>${chipsAdds(0, false, true)}</div>`;
       } else if (p.tipo === 'comboMesa') {
@@ -1050,10 +1083,22 @@ function modalItem(p, onAdd, opts) {
           else h += `<div class="pt">${ic('icecream')} Sobremesa brownie & açaí <span class="tag cinza">bar</span></div>`;
           h += '</div>';
         });
+        // v26 (JP, 28/11/2026): hambúrguer extra dentro do combo (Combo Família: R$ 38 cada, sem CTB e Bitrem)
+        if (p.extraBurguer) {
+          (MI.extras || []).forEach((x, k) => {
+            h += `<div class="passo ${x.burg ? '' : 'falta'}"><div class="entre"><div class="pt">${ic('lunch_dining')} Hambúrguer extra ${k + 1} <span class="sub">+ ${Rc(p.extraBurguer)}</span></div><button class="bt txt verm" data-a="miExtraTira" data-c="${k}">${ic('close')} tirar</button></div>
+              <div class="chips">${BURGUERS.filter(b => !C.ACRESCIMO_COMBO_MESA[b.cod]).map(b => `<button class="chip ${x.burg === b.cod ? 'on' : ''}" data-a="miExtraBurg" data-i="${k}" data-c="${b.cod}"><b>${b.cod}</b> ${esc(b.nome)}</button>`).join('')}</div>
+              ${x.burg ? `${opts.cliente ? '' : `<div class="chips" style="margin-top:6px"><button class="chip ${x.partir ? 'on' : ''}" data-a="miExtraPartir" data-i="${k}">${ic(x.partir ? 'check_box' : 'check_box_outline_blank')} Partir ao meio</button></div>`}<div class="sub" style="margin:8px 0 6px">Adicionais (2 por R$ 10 · 3 por R$ 12)</div><div class="chips">${ADICIONAIS.map(a => `<button class="chip ${x.adds.includes(a.cod) ? 'on' : ''}" data-a="miExtraAdd" data-i="${k}" data-c="${a.cod}">${esc(a.nome)} <span class="sub">${Rc(a.preco)}</span></button>`).join('')}</div>
+              <input id="obsEx${k}" class="inp" style="margin-top:8px" placeholder="Troca ou observação (ex.: sem cebola)" data-f="obsEx${k}" data-ex="${k}" value="${esc(x.obs)}">` : ''}</div>`;
+          });
+          h += `<button class="bt ton bloco" style="margin:4px 0 8px" data-a="miExtra">${ic('add')} Adicionar hambúrguer extra (${Rc(p.extraBurguer)})</button>`;
+        }
       } else if (p.tipo === 'comboFixo') {
         h += `<div class="passo"><div class="pt">${ic('star')} Vem no combo</div>${p.fixas.map(x => `<div>• ${esc(x.nome)} ${x.setor === 'bar' ? '<span class="tag cinza">bar</span>' : ''}</div>`).join('')}</div>`;
         const fb = p.fixas.find(x => x.burguer);
         if (fb) h += `<div class="passo"><div class="pt">${ic('add_circle')} ${esc(fb.nome)}: do jeito do cliente</div>${chipsAdds(0, false, true)}</div>`;
+        // v26 (JP, 28/11/2026): toda parte do combo aceita detalhe por texto
+        h += `<div class="passo"><div class="pt">${ic('edit_note')} Detalhes das outras partes (opcional)</div>${p.fixas.map((x, i) => x.burguer ? '' : `<input id="fixObs${i}" class="inp" style="margin-top:6px" data-f="fixObs${i}" data-fx="${i}" autocomplete="off" placeholder="${esc(x.nome)}: troca ou observação" value="${esc(MI.fixObs[i] || '')}">`).join('')}</div>`;
       } else if (p.tipo === 'bebida') {
         h += htmlEscolhasBebida(p, MI.ops, MI.mix, 'mi');
         if (p.pedeSabor) h += `<div class="passo"><div class="pt">${ic('local_bar')} ${esc(p.pedeSabor)}</div><input id="saborMI" class="inp" data-f="saborMI" value="${esc(MI.sabor)}" data-enter="miOk" placeholder="${esc(p.pedeSabor)} (opcional)"></div>`;
@@ -1099,6 +1144,12 @@ function modalItem(p, onAdd, opts) {
     miCbOp(d) { const b = P[MI.cbCod]; MI.cbOps[+d.g] = +d.c; if (!ehMix(((b && b.grupos) || [])[+d.g] && b.grupos[+d.g].ops[+d.c])) MI.cbMix = []; pintarModal(); },
     miCbMix(d) { const i = +d.c; MI.cbMix = MI.cbMix.includes(i) ? MI.cbMix.filter(x => x !== i) : MI.cbMix.concat(i); pintarModal(); },
     miGl() { MI.semGluten = !MI.semGluten; pintarModal(); },
+    miPartir(d) { const s = MI.sel[+d.i]; s.partir = !s.partir; pintarModal(); },
+    miExtra() { MI.extras.push({ burg: null, adds: [], obs: '', partir: false }); pintarModal(); },
+    miExtraTira(d) { MI.extras.splice(+d.c, 1); pintarModal(); },
+    miExtraBurg(d) { const x = MI.extras[+d.i]; if (x) x.burg = +d.c; pintarModal(); },
+    miExtraPartir(d) { const x = MI.extras[+d.i]; if (x) x.partir = !x.partir; pintarModal(); },
+    miExtraAdd(d) { const x = MI.extras[+d.i]; if (!x) return; const c = +d.c; x.adds = x.adds.includes(c) ? x.adds.filter(y => y !== c) : x.adds.concat(c); pintarModal(); },
     miOk() {
       if (faltaMI(MI).length) { toast('Falta escolher: ' + faltaMI(MI).join(', ')); return; }
       const it = montarItem(MI); const av = MI.avulsos.slice(); fecharModal();
@@ -1108,6 +1159,10 @@ function modalItem(p, onAdd, opts) {
     },
     campo(k, v, el) {
       if (k === 'saborMI') MI.sabor = v;
+      else if (k === 'cbObs') MI.cbObs = v;
+      else if (k === 'cbObsF') MI.cbObsF = v;
+      else if (el.dataset.fx != null) MI.fixObs[+el.dataset.fx] = v;
+      else if (el.dataset.ex != null) { const x = MI.extras[+el.dataset.ex]; if (x) x.obs = v; }
       else if (k === 'obsBeb') { const antes = !!String(MI.obs || '').trim(); MI.obs = v; if (antes !== !!v.trim()) pintarModal(); }
       else if (el.dataset.mi != null) MI.sel[+el.dataset.mi].obs = v;
     }
@@ -1197,6 +1252,7 @@ A.aba = d => { S.ui.aba = d.c; S.ui.mesa = null; salvarUI(); window.scrollTo(0, 
 A.sair = () => { LS.del('st-eu-' + LOJA + '-' + VIEW); S.eu = null; render(); };
 A.copiar = d => { try { navigator.clipboard.writeText(d.c); toast('Copiado'); } catch (e) { prompt('Copie:', d.c); } };
 A.link = d => abrir(d.c);
+A.abrirLink = d => { const w = window.open(d.c, '_blank'); if (!w) location.href = d.c; };
 
 // ================= login, primeira configuração =================
 function telaLogin(titulo, papeis, extra) {
@@ -1421,10 +1477,15 @@ function statusItem(it) {
   if (!pend.length) return '<span class="tag ok">pronto ✓</span>';
   return pend.map(c => {
     if (c.status === 'espera' && c.liberaEm > agora()) return `<span class="tag cinza">bebida com o prato · <span data-ate="${c.liberaEm}">${Math.ceil((c.liberaEm - agora()) / 60000)}</span> min</span>`;
+    // v26 (JP, 28/11/2026): comida (ou doce) em pausa até a mesa pedir; um toque libera para a produção
+    if (c.status === 'pausado') return `<button class="tag pausa-tag" data-a="liberarPausa" data-id="${c.id}">${ic('pause_circle')} ${c.setor === 'bar' ? 'doce' : 'cozinha'} em pausa · <b>Liberar agora</b></button>`;
     const t0 = cardInicio(c); const m = minDesde(t0); const cor = c.setor === 'bar' ? corBar(m) : corCoz(m);
-    return `<span class="tag" style="background:#fff;border:1px solid var(--borda)"><span class="ponto c-${cor}" data-cor="${t0}" data-esc="${c.setor === 'bar' ? 'bar' : 'coz'}" data-pref="c-"></span> ${c.setor === 'bar' ? 'bar' : 'cozinha'} <span data-min="${t0}">${m} min</span></span>`;
+    const pausar = c.setor === 'cozinha' && c.status === 'fila' && !c.naLeva ? ` <button class="bt-mini" data-a="pausarCard" data-id="${c.id}" title="A mesa vai pedir depois: a cozinha segura">${ic('pause')} pausar</button>` : '';
+    return `<span class="tag" style="background:#fff;border:1px solid var(--borda)"><span class="ponto c-${cor}" data-cor="${t0}" data-esc="${c.setor === 'bar' ? 'bar' : 'coz'}" data-pref="c-"></span> ${c.setor === 'bar' ? 'bar' : 'cozinha'} <span data-min="${t0}">${m} min</span></span>${pausar}`;
   }).join(' ');
 }
+A.liberarPausa = d => { const t = agora(), eu = quem(); return DB.mutate('cards', d.id, c => c && c.status === 'pausado' ? Object.assign(c, { status: 'fila', inicio: t, ordem: t, liberadoEm: t, liberadoPor: eu }) : undefined).then(() => toast('Liberado para a produção')); };
+A.pausarCard = d => { const c = S.cards.find(x => x.id === d.id); if (!c || c.status !== 'fila' || c.naLeva) { toast('A cozinha já começou este pedido'); return; } const t = agora(), eu = quem(); return DB.mutate('cards', d.id, x => x && x.status === 'fila' && !x.naLeva ? Object.assign(x, { status: 'pausado', pausadoEm: t, pausadoPor: eu }) : undefined).then(() => toast('Em pausa: toque Liberar quando a mesa pedir')); };
 // Busca com quantidade (v20): "2x 103" ou "3x xt" lança 2 ou 3 de uma vez (o garçom anota no papel e lança tudo depois)
 function qtdBusca(q) { const m = String(q || '').match(/^\s*(\d{1,2})\s*[x×*]\s*(.+)$/i); return m ? { n: Math.max(1, Math.min(30, +m[1])), q: m[2] } : { n: 1, q: String(q || '') }; }
 function totalPago(m) { return r2((m.pagamentos || []).reduce((s, p) => s + p.valor, 0)); }
@@ -1450,7 +1511,9 @@ function telaMesa(id) {
     h += `<div class="secao-t">A enviar · marque o que sai primeiro</div><div class="itens">` + pend.map(it => `
       <div class="item"><input type="checkbox" class="ck" data-ch="selItem" data-id="${id}" data-u="${it.uid}" ${it.sel ? 'checked' : ''}>
         <div class="corpo"><div class="nm toca" data-a="trocasItem" data-id="${id}" data-u="${it.uid}" title="Trocas: sem isso, com aquilo no lugar">${esc(it.nome)}${temTroca(it) ? ' <span class="tag troca-tag">troca</span>' : ''}</div>${descItem(it).map(l => `<div class="troca">${esc(l)}</div>`).join('')}${tagDesconto(it)}
-        ${temSetor(it, 'bar') ? `<label class="sub" style="display:flex;align-items:center;gap:6px;margin-top:4px"><input type="checkbox" data-ch="comPrato" data-id="${id}" data-u="${it.uid}" ${it.comPrato ? 'checked' : ''}> bebida vai com o prato (${cfg().minPrato || 15} min)</label>` : ''}</div>
+        ${temSetor(it, 'bar') && !it.segurar ? `<label class="sub" style="display:flex;align-items:center;gap:6px;margin-top:4px"><input type="checkbox" data-ch="comPrato" data-id="${id}" data-u="${it.uid}" ${it.comPrato ? 'checked' : ''}> bebida vai com o prato (${cfg().minPrato || 15} min)</label>` : ''}
+        ${temSetor(it, 'cozinha') ? `<label class="sub segurar ${it.segurar ? 'on' : ''}" style="display:flex;align-items:center;gap:6px;margin-top:4px"><input type="checkbox" data-ch="segurar" data-id="${id}" data-u="${it.uid}" ${it.segurar ? 'checked' : ''}> ${ic('pause_circle')} segurar: a mesa pede depois${temSetor(it, 'bar') ? ' (a bebida vai agora)' : ''}</label>` : ''}
+        ${ehBebida(it) ? `<button class="bt-mini" style="margin-top:4px" data-a="trocasItem" data-id="${id}" data-u="${it.uid}">${ic('edit_note')} ${trocasParte(it.partes[0] || {}).length ? 'mudar o detalhe' : 'detalhe para o bar'}</button>` : ''}</div>
         ${precoHtml(it, id)}<button class="bt-ic" data-a="tirarItem" data-id="${id}" data-u="${it.uid}">${ic('close')}</button></div>`).join('') + '</div>';
     h += `<div class="barra-acao"><button class="bt pri grande" style="flex:1" data-a="enviarMesa" data-id="${id}">${ic('send')} Enviar ${pend.length} ${pend.length > 1 ? 'itens' : 'item'}</button></div>
       <p class="sub" style="margin-top:-4px">${esc(previaEnvio(pend))}</p>`;
@@ -1458,7 +1521,7 @@ function telaMesa(id) {
   if (env.length) {
     h += `<div class="secao-t">Na produção e servidos</div><div class="itens">` + env.map(it => `
       <div class="item enviado"><div class="corpo"><div class="nm toca" data-a="trocasItem" data-id="${id}" data-u="${it.uid}" title="Trocas: sem isso, com aquilo no lugar">${esc(it.nome)}${temTroca(it) ? ' <span class="tag troca-tag">troca</span>' : ''}</div>${descItem(it).map(l => `<div class="troca">${esc(l)}</div>`).join('')}${tagDesconto(it)}<div style="margin-top:4px">${statusItem(it)}</div></div>
-      ${precoHtml(it, id)}<button class="bt-ic" data-a="cancelarItem" data-id="${id}" data-u="${it.uid}" title="Cancelar (pede código do gerente)">${ic('delete')}</button></div>`).join('') + '</div>';
+      ${precoHtml(it, id)}${ehBebida(it) ? `<button class="bt-ic mais-um" data-a="maisUm" data-id="${id}" data-u="${it.uid}" title="Mais um igual (vai para Enviar)">${ic('add')}</button>` : ''}<button class="bt-ic" data-a="cancelarItem" data-id="${id}" data-u="${it.uid}" title="Cancelar (pede código do gerente)">${ic('delete')}</button></div>`).join('') + '</div>';
   }
   if (!val.length) h += `<div class="vazio">${ic('restaurant_menu')}<br>Digite o código ou o nome do prato acima.<br><span class="sub">Anotou no papel? Lance tudo em sequência e toque Enviar uma vez.</span></div>`;
   else h += `<p class="sub" style="margin-top:6px">${ic('swap_horiz')} Toque no <b>nome</b> do prato para trocas (sem isso, com aquilo no lugar), antes de enviar. ${ic('sell')} Toque no <b>preço</b> para desconto: d50 tira 50%, c5,40 tira R$ 5,40 (código de gerente ou sócio).</p>`;
@@ -1677,7 +1740,8 @@ A.trocasItem = d => {
     render() {
       const m = S.mesas[id]; const it = m && m.itens.find(i => i.uid === u); if (!it) return '<div class="vazio">Item não está mais na mesa.</div><button class="bt bloco" data-a="fecharModal">OK</button>';
       const ro = !!it.enviado; const varias = (it.partes || []).length > 1;
-      let h = `<div class="entre"><h2>Trocas</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+      const beb = ehBebida(it);
+      let h = `<div class="entre"><h2>${beb ? 'Detalhe para o bar' : 'Trocas'}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
         <p class="sub" style="margin:0 0 10px">${esc(it.nome)}${ro ? '' : ' · toque no que sai e escreva o que vai no lugar'}</p>`;
       if (ro) h += `<div class="card" style="background:var(--amarelo-cl, #fef7e0);border:0;padding:10px 12px;margin-bottom:10px">${ic('info')} Este item já foi para a cozinha. Para mudar agora, avise a chapa; se precisar, cancele e lance de novo.</div>`;
       (it.partes || []).forEach((p, k) => {
@@ -1685,8 +1749,9 @@ A.trocasItem = d => {
         h += `<div class="troca-parte">${varias ? `<div class="secao-t" style="margin-top:6px">${esc(p.nome)}</div>` : ''}`;
         if (ro) { const t = trocasParte(p); h += t.length ? `<div class="kx kx-m">${t.map(x => `<span>${esc(x)}</span>`).join('')}</div>` : '<p class="sub">Sem troca.</p>'; h += '</div>'; return; }
         if (ings.length) h += `<div class="chips">${ings.map(n => { const on = sem[k].includes(n); return `<button class="chip ing ${on ? 'sem' : ''}" data-a="togIng" data-k="${k}" data-c="${esc(n)}">${on ? ic('block') + ' sem ' : ''}${esc(n)}</button>`; }).join('')}</div>`;
+        else if (beb) h += `<p class="sub" style="margin:0 0 6px">Escreva como o cliente quer: aparece em destaque laranja para quem faz no bar.</p>`;
         else h += `<p class="sub" style="margin:0 0 6px">${desc ? esc(desc) + '<br>' : ''}Sem ingredientes na ficha técnica: escreva a troca abaixo.</p>`;
-        h += `<input id="trc${k}" class="inp" style="margin-top:8px" data-f="trc${k}" autocomplete="off" placeholder="${ings.length ? 'O que vai no lugar? Ex.: com tomate no lugar' : 'Ex.: sem alface, com tomate no lugar'}" value="${esc(F['trc' + k] || '')}" data-enter="okT"></div>`;
+        h += `<input id="trc${k}" class="inp" style="margin-top:8px" data-f="trc${k}" autocomplete="off" placeholder="${beb ? 'Ex.: pouco açúcar, sem gelo' : ings.length ? 'O que vai no lugar? Ex.: com tomate no lugar' : 'Ex.: sem alface, com tomate no lugar'}" value="${esc(F['trc' + k] || '')}" data-enter="okT"></div>`;
       });
       h += ro ? `<button class="bt bloco" style="margin-top:12px" data-a="fecharModal">OK</button>`
         : `<div class="linha" style="margin-top:12px"><button class="bt" data-a="fecharModal">Voltar</button><button class="bt txt" data-a="limparT">Sem troca</button><span style="flex:1"></span><button class="bt pri" data-a="okT">${ic('swap_horiz')} Salvar troca</button></div>`;
@@ -1758,6 +1823,15 @@ A.addProd = d => {
 }
 CH.selItem = (el, d) => { const v = el.checked; return DB.mutate('mesas', d.id, m => { const it = m && m.itens.find(i => i.uid === d.u); if (!it) return undefined; it.sel = v; return m; }); };
 CH.comPrato = (el, d) => { const v = el.checked; return DB.mutate('mesas', d.id, m => { const it = m && m.itens.find(i => i.uid === d.u); if (!it) return undefined; it.comPrato = v; return m; }); };
+// v26 (JP, 28/11/2026): "a mesa quer o drink agora e a comida mais tarde": o item vai segurado (cozinha e doce em pausa)
+CH.segurar = (el, d) => { const v = el.checked; return DB.mutate('mesas', d.id, m => { const it = m && m.itens.find(i => i.uid === d.u); if (!it || it.enviado) return undefined; it.segurar = v; if (v) it.comPrato = false; return m; }); };
+// v26 (JP, 28/11/2026): bebida já lançada ganha um + para lançar outra igual; aparece o Enviar e vai para o bar
+A.maisUm = d => {
+  const m0 = S.mesas[d.id]; const it0 = m0 && m0.itens.find(i => i.uid === d.u); if (!it0) return;
+  const novo = Object.assign(clone(it0), { uid: uid(), enviado: false, enviadoEm: null, cards: [], sel: false, comPrato: false, segurar: false, cancelado: null, desconto: null, por: quem(), ts: agora() });
+  delete novo.cancelado; delete novo.desconto; delete novo.enviadoEm;
+  return DB.mutate('mesas', d.id, m => { if (!m) return undefined; m.itens = (m.itens || []).concat(novo); m.log = (m.log || []).concat(logLinha('lançou mais 1 ' + novo.nome)); return m; }).then(() => toast('+1 ' + novo.nome + ': toque Enviar'));
+};
 A.tirarItem = d => DB.mutate('mesas', d.id, m => { const it = m && m.itens.find(i => i.uid === d.u); if (!it || it.enviado) return undefined; m.itens = m.itens.filter(i => i.uid !== d.u); m.log = (m.log || []).concat(logLinha('tirou ' + it.nome + ' (antes de enviar)')); return m; });
 A.cancelarItem = d => {
   const m = S.mesas[d.id]; const it = m && m.itens.find(i => i.uid === d.u); if (!it) return;
@@ -1812,13 +1886,19 @@ A.editarNomes = d => {
 function cardsDaMesa(m, id, pend, t, ids) {
   const sel = pend.some(i => i.sel); const ref = m.grupo ? m.label : (m.label || rotuloMesa(id)) + ((m.nomes || []).length ? ' · ' + m.nomes[0] : '');
   const base = { origem: 'salao', ref, refId: id }; const cards = []; let n = 0; const novoId = () => ids[n++] || uid();
-  const coz = pend.filter(i => temSetor(i, 'cozinha'));
+  // card só com os itens que entraram nele (v26: com o filtro, um item pode ficar fora do card do seu setor)
+  const poeCard = (setor, g, o, filtro) => { if (!g.length) return; const c = cardNovo(setor, g, Object.assign({}, base, { id: novoId(), criadoEm: t, inicio: t }, o), filtro); const dentro = g.filter(it => c.blocos.some(b => b.item === it.uid)); if (dentro.length) cards.push([dentro, c]); };
+  // v26 (JP, 28/11/2026): item "segurar" vai para a cozinha em pausa (e o doce dele também); a bebida sai agora
+  const coz = pend.filter(i => temSetor(i, 'cozinha') && !i.segurar), segC = pend.filter(i => temSetor(i, 'cozinha') && i.segurar);
   const gc = sel ? [coz.filter(i => i.sel), coz.filter(i => !i.sel)] : [coz.filter(i => i.tipo === 'aperitivo'), coz.filter(i => i.tipo !== 'aperitivo')];
-  gc.filter(g => g.length).forEach((g, k) => cards.push([g, cardNovo('cozinha', g, Object.assign({}, base, { id: novoId(), criadoEm: t, inicio: t, ordem: t + k }))]));
+  gc.filter(g => g.length).forEach((g, k) => poeCard('cozinha', g, { ordem: t + k }));
+  poeCard('cozinha', segC, { ordem: t + 5, status: 'pausado', pausadoEm: t, pausadoPor: quem() });
   const bar = pend.filter(i => temSetor(i, 'bar'));
   const jaB = bar.filter(i => !i.comPrato), pratoB = bar.filter(i => i.comPrato);
+  const agoraBar = (p, it) => !it.segurar || p.bebida;
   const gb = sel ? [jaB.filter(i => i.sel), jaB.filter(i => !i.sel)] : [jaB];
-  gb.filter(g => g.length).forEach((g, k) => cards.push([g, cardNovo('bar', g, Object.assign({}, base, { id: novoId(), criadoEm: t, inicio: t, ordem: t + k }))]));
+  gb.filter(g => g.length).forEach((g, k) => poeCard('bar', g, { ordem: t + k }, agoraBar));
+  poeCard('bar', jaB.filter(i => i.segurar), { ordem: t + 6, status: 'pausado', pausadoEm: t, pausadoPor: quem() }, p => !p.bebida);
   if (pratoB.length) { const lib = t + (cfg().minPrato || 15) * 60000; cards.push([pratoB, cardNovo('bar', pratoB, Object.assign({}, base, { id: novoId(), criadoEm: t, inicio: t, status: 'espera', liberaEm: lib, ordem: lib }))]); }
   return cards;
 }
@@ -1930,7 +2010,11 @@ function contasNaFila() {
 function faixaContas() {
   const l = contasNaFila(); if (!l.length) return '';
   return `<div class="fila-contas"><div class="fc-t">${ic('send_to_mobile')} Contas para enviar (${l.length})<span class="esp"></span><span class="fc-modo">abrir no ${[['web', 'WhatsApp Web'], ['app', 'app do WhatsApp']].map(([k, t]) => `<button class="chip ${modoWaPC() === k ? 'on' : ''}" data-a="modoWa" data-c="${k}">${t}</button>`).join('')}</span></div>`
-    + l.map(({ m, c }) => { const tot = subtotal(m.itens); return `<div class="fc-l"><span class="nm"><b>${esc(m.label || rotuloMesa(m.id))} · ${esc(c.nome)}</b><small>${esc(c.tel)} · ${c.manual ? 'pedida por ' + esc(c.pediuPor || 'garçom') : 'leu o QR'} às ${hora(c.pediuEm)} · total com 10% ${R(r2(tot + r2(tot * 0.1)))}${nDivMesa(m) > 1 ? ' (÷' + nDivMesa(m) + ')' : ''}</small></span><button class="bt" data-a="pdfConta" data-id="${esc(m.id)}" data-c="${esc(c.nome === 'Cliente' ? '' : c.nome)}" title="Reserva: baixa a conta em PDF para mandar à mão">${ic('picture_as_pdf')} Baixar PDF</button><button class="bt verde" data-a="enviarContaPC" data-id="${esc(m.id)}" data-c="${esc(c.tel)}">${ic('send')} Enviar conta</button></div>`; }).join('')
+    + l.map(({ m, c }) => { const tot = subtotal(m.itens);
+      // v26 (JP, 29/11/2026): pedido pela plaquinha da mesa (sem telefone: a conversa já está aberta no WhatsApp da casa).
+      // JP baixa o PDF, escolhendo antes por quantos divide, e manda à mão; depois marca como enviada.
+      if (c.plaquinha) return `<div class="fc-l"><span class="nm"><b>${esc(m.label || rotuloMesa(m.id))} · ${esc(c.nome)}</b><small>${ic('qr_code_2')} plaquinha às ${hora(c.pediuEm)} · conversa já aberta no WhatsApp da casa · total com 10% ${R(r2(tot + r2(tot * 0.1)))}</small></span><button class="bt verde" data-a="pdfDividir" data-id="${esc(m.id)}" data-c="${esc(c.nome)}">${ic('picture_as_pdf')} Baixar PDF</button><button class="bt" data-a="contaEnviada" data-id="${esc(m.id)}" data-c="${esc(String(c.pediuEm))}">${ic('done')} Enviada</button></div>`;
+      return `<div class="fc-l"><span class="nm"><b>${esc(m.label || rotuloMesa(m.id))} · ${esc(c.nome)}</b><small>${esc(c.tel)} · ${c.manual ? 'pedida por ' + esc(c.pediuPor || 'garçom') : 'leu o QR'} às ${hora(c.pediuEm)} · total com 10% ${R(r2(tot + r2(tot * 0.1)))}${nDivMesa(m) > 1 ? ' (÷' + nDivMesa(m) + ')' : ''}</small></span><button class="bt" data-a="pdfDividir" data-id="${esc(m.id)}" data-c="${esc(c.nome === 'Cliente' ? '' : c.nome)}" title="Reserva: baixa a conta em PDF para mandar à mão">${ic('picture_as_pdf')} Baixar PDF</button><button class="bt verde" data-a="enviarContaPC" data-id="${esc(m.id)}" data-c="${esc(c.tel)}">${ic('send')} Enviar conta</button></div>`; }).join('')
     + `<p class="sub" style="margin:8px 0 0">Enviar conta abre a conversa do cliente no WhatsApp Business da casa com a conta já escrita: aperte Enter e ela sai, e a linha some sozinha. Deu erro? Baixar PDF salva a conta para você anexar na conversa à mão.</p></div>`;
 }
 A.enviarContaPC = async d => {
@@ -1986,9 +2070,54 @@ async function pdfConta(id, nomeCli, nDiv) {
   toast('PDF baixado: mande no WhatsApp do cliente (é só para consulta; o pagamento é na maquininha)');
 }
 A.pdfConta = d => pdfConta(d.id, d.c || '');
+// v26 (JP, 29/11/2026): "antes de baixar o PDF seleciono o número de pessoas para a sugestão de divisão"
+A.pdfDividir = d => {
+  const id = d.id, nome = d.c || ''; const m0 = S.mesas[id]; if (!m0) return; let n = nDivMesa(m0);
+  abrirModal({
+    render: () => { const m = S.mesas[id]; if (!m) return '<div class="vazio">Mesa fechada.</div><button class="bt bloco" data-a="fecharModal">OK</button>'; const tot = subtotal(m.itens), dez = r2(tot * 0.1);
+      return `<div class="entre"><h2>${ic('picture_as_pdf')} Conta · ${esc(m.label || rotuloMesa(id))}${nome ? ' · ' + esc(nome) : ''}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+        <div class="total-linha forte"><span>Total com 10%</span><span>${R(tot + dez)}</span></div>
+        <div class="entre" style="margin:12px 0"><span>Quantas pessoas dividem?</span><span class="linha"><button class="bt-ic borda" data-a="menos">${ic('remove')}</button><b style="font-size:24px;min-width:30px;text-align:center">${n}</b><button class="bt-ic borda" data-a="mais">${ic('add')}</button></span></div>
+        ${n > 1 ? `<div class="card" style="background:var(--azul-cl);border:0;padding:10px 12px"><b>${R((tot + dez) / n)}</b> cada com 10% · ${R(tot / n)} sem</div>` : ''}
+        <button class="bt pri bloco grande" style="margin-top:12px" data-a="baixar">${ic('download')} Baixar PDF</button>`; },
+    menos() { n = Math.max(1, n - 1); pintarModal(); }, mais() { n = Math.min(40, n + 1); pintarModal(); },
+    async baixar() { const nn = n; fecharModal(); DB.mutate('mesas', id, mm => { if (!mm) return undefined; mm.nDiv = nn; return mm; }).catch(() => {}); return pdfConta(id, nome, nn); }
+  });
+};
+A.contaEnviada = d => { const t = agora(), eu = quem(); return DB.mutate('mesas', d.id, mm => { if (!mm) return undefined; mm.clientes = (mm.clientes || []).map(c => String(c.pediuEm) === d.c ? Object.assign({}, c, { contaEm: t, contaPor: eu }) : c); mm.log = (mm.log || []).concat({ t, quem: eu, o: 'mandou a conta (PDF) pelo WhatsApp da casa' }); return mm; }); };
 A.modoWa = d => { try { localStorage.setItem('st-wa-pc', d.c === 'app' ? 'app' : 'web'); } catch (e) {} render(); };
+// --- comprovante do PIX da mesa (v26, JP 28/11/2026) ---
+// A foto sai reduzida (até 1000 px, JPEG) e grava em comprovantes/<id>, fora da mesa e das vendas (que todo aparelho
+// escuta), para não pesar a noite. O pagamento guarda só o id; a base abre a foto quando precisa conferir.
+function reduzirFoto(arquivo, max, q) {
+  return new Promise((ok, erro) => {
+    const url = URL.createObjectURL(arquivo); const img = new Image();
+    img.onload = () => { const s = Math.min(1, (max || 1000) / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); let d = c.toDataURL('image/jpeg', q || 0.6); if (d.length > 700000) d = c.toDataURL('image/jpeg', 0.4); ok(d); };
+    img.onerror = () => { URL.revokeObjectURL(url); erro(new Error('Não deu para ler a foto')); };
+    img.src = url;
+  });
+}
+async function salvarComprovante(img, mesaId, m, pg) {
+  const cid = 'c' + uid();
+  await DB.set('comprovantes', cid, { id: cid, noiteId: noiteId(), mesa: mesaId, ref: (m && (m.label || rotuloMesa(mesaId))) || mesaId, valor: pg.valor, txid: pg.txid || '', por: quem(), ts: agora(), img });
+  return cid;
+}
+CH.fotoComp = async el => { const f = el.files && el.files[0]; if (!f) return; try { S.ui.compFoto = await reduzirFoto(f); } catch (e) { toast(e.message); } pintarModal(); };
+CH.fotoCompPg = async (el, d) => {
+  const f = el.files && el.files[0]; if (!f) return; const i = +d.i; const id = d.id;
+  const m = S.mesas[id]; const p0 = m && (m.pagamentos || [])[i]; if (!p0) return;
+  const img = await reduzirFoto(f); const cid = await salvarComprovante(img, id, m, p0);
+  await DB.mutate('mesas', id, mm => { if (!mm) return undefined; const x = (mm.pagamentos || []).find(y => y.ts === p0.ts && y.valor === p0.valor); if (!x) return undefined; x.comprovante = cid; mm.log = (mm.log || []).concat(logLinha('foto do comprovante do PIX de ' + R(x.valor))); return mm; });
+  toast('Comprovante guardado'); pintarModal();
+};
+A.verComp = async d => {
+  const doc = await DB.get('comprovantes', d.c).catch(() => null);
+  const ant = MODAL;
+  abrirModal({ largo: false, render: () => doc ? `<div class="entre"><h2>${ic('receipt')} Comprovante · ${esc(doc.ref)}</h2><button class="bt-ic" data-a="voltarComp">${ic('close')}</button></div><p class="sub" style="margin-top:0">PIX de <b>${R(doc.valor)}</b> · ${hora(doc.ts)} · ${esc(doc.por)}${doc.txid ? ' · código ' + esc(doc.txid) : ''}</p><img class="comp-img" src="${doc.img}" alt="Comprovante">` : `<div class="vazio">Comprovante não encontrado.</div><button class="bt bloco" data-a="voltarComp">OK</button>`,
+    voltarComp() { if (ant) { MODAL = ant; pintarModal(); } else fecharModal(); } });
+};
 A.receber = d => {
-  const id = d.id; F.valorR = ''; S.ui.forma = null;
+  const id = d.id; F.valorR = ''; S.ui.forma = null; S.ui.compFoto = null;
   abrirModal({
     render() {
       const m = S.mesas[id]; if (!m) return `<div class="vazio">Mesa fechada.</div><button class="bt bloco" data-a="fecharModal">OK</button>`;
@@ -2000,7 +2129,7 @@ A.receber = d => {
         <div class="total-linha"><span>Subtotal</span><span>${R(tot)}</span></div>
         <label class="total-linha" style="cursor:pointer"><span><input type="checkbox" data-ch="dez" data-id="${id}" ${m.dez !== false ? 'checked' : ''}> 10% (opcional)</span><span>${R(dez)}</span></label>
         <div class="total-linha forte"><span>Total</span><span>${R(dev)}</span></div>
-        ${(m.pagamentos || []).map((p, i) => `<div class="total-linha"><span>${ic('check')} ${esc(p.forma)} <span class="sub">${hora(p.ts)} · ${esc(p.por)}</span></span><span>${R(p.valor)} <button class="bt-ic" data-a="tirarPg" data-i="${i}">${ic('close')}</button></span></div>`).join('')}
+        ${(m.pagamentos || []).map((p, i) => `<div class="total-linha"><span>${ic('check')} ${esc(p.forma)} <span class="sub">${hora(p.ts)} · ${esc(p.por)}</span>${p.forma === 'PIX' ? (p.comprovante ? ` <button class="tag ok" data-a="verComp" data-c="${esc(p.comprovante)}">${ic('receipt')} comprovante</button>` : ` <label class="tag aviso foto-comp-l">${ic('photo_camera')} foto do comprovante<input type="file" accept="image/*" capture="environment" data-ch="fotoCompPg" data-id="${esc(id)}" data-i="${i}" hidden></label>`) : ''}</span><span>${R(p.valor)} <button class="bt-ic" data-a="tirarPg" data-i="${i}">${ic('close')}</button></span></div>`).join('')}
         <div class="total-linha forte" style="color:${Math.abs(falta) > 0.004 ? 'var(--vermelho)' : 'var(--verde)'}"><span>${falta > 0.004 ? 'Faltam' : falta < -0.004 ? 'Passou do total' : 'Tudo pago'}</span><span>${R(Math.abs(falta))}</span></div>`;
       if (falta > 0.004) {
         h += `<div class="secao-t">Como pagou?</div><div class="chips">${['PIX', 'Crédito', 'Débito', 'Dinheiro'].map(f => `<button class="chip ${S.ui.forma === f ? 'on' : ''}" data-a="forma" data-c="${f}">${f}</button>`).join('')}</div>
@@ -2009,8 +2138,11 @@ A.receber = d => {
         if (S.ui.forma === 'PIX') {
           if (!S.ui.txid) S.ui.txid = 'ST' + String(id).replace(/\W/g, '') + 'H' + new Date().toTimeString().slice(0, 5).replace(':', '') + uid().slice(0, 3).toUpperCase();
           const pix = pixCopiaCola(v, S.ui.txid);
-          h += pix ? `<div class="qr" data-qr="${esc(pix)}"></div><p class="sub" style="text-align:center">PIX de ${R(v)} para ${esc((cfg().pix || {}).nome || '')} · código ${esc(S.ui.txid)}. O cliente lê com o app do banco e mostra a tela de pago. Só então toque em Recebido.</p>`
+          h += pix ? `<div class="qr" data-qr="${esc(pix)}"></div><p class="sub" style="text-align:center">PIX de ${R(v)} para ${esc((cfg().pix || {}).nome || '')} · código ${esc(S.ui.txid)}. O cliente lê com o app do banco e mostra a tela de pago. Tire a foto do comprovante e toque em Recebido.</p>`
             : `<p class="sub">Cadastre a chave PIX em Equipe e loja (base) para o QR aparecer aqui.</p>`;
+          // v26 (JP, 28/11/2026): segurança do PIX na mesa. A foto do comprovante fica presa ao pagamento e aparece na
+          // conferência do caixa e na venda, para conferir no fim da noite com o extrato.
+          h += `<div class="foto-comp">${S.ui.compFoto ? `<img src="${S.ui.compFoto}" alt="Comprovante"><div class="sub">${ic('check_circle')} Comprovante pronto: vai junto com o pagamento</div><button class="bt txt" data-a="tirarFotoComp">${ic('close')} tirar a foto</button>` : `<label class="bt bloco">${ic('photo_camera')} Foto do comprovante<input type="file" accept="image/*" capture="environment" data-ch="fotoComp" hidden></label>`}</div>`;
         }
         h += `<button class="bt pri bloco grande" style="margin-top:12px" data-a="regPg" ${S.ui.forma && v > 0 ? '' : 'disabled'}>${ic('check')} ${S.ui.forma ? 'Recebido ' + R(v) + ' em ' + S.ui.forma : 'Escolha a forma'}</button>`;
       } else if (falta < -0.004) {
@@ -2023,6 +2155,7 @@ A.receber = d => {
     },
     forma(dd) { S.ui.forma = dd.c; S.ui.txid = null; pintarModal(); },
     parte(dd) { F.valorR = String(dd.c).replace('.', ','); pintarModal(); },
+    tirarFotoComp() { S.ui.compFoto = null; pintarModal(); },
     async regPg() {
       const m = S.mesas[id]; if (!m) return; const tot = subtotal(m.itens), dez = m.dez !== false ? r2(tot * 0.1) : 0;
       const falta = r2(tot + dez - (m.pagamentos || []).reduce((s, p) => s + p.valor, 0));
@@ -2034,7 +2167,9 @@ A.receber = d => {
       const pg = troco ? { forma: 'Dinheiro', valor: falta, recebido: v, troco, por: quem(), ts: agora() } : { forma: S.ui.forma, valor: v, por: quem(), ts: agora() };
       if (troco) toast('Troco de ' + R(troco) + ' (recebido ' + R(v) + ')');
       if (S.ui.forma === 'PIX') { pg.txid = S.ui.txid; pg.qr = !!pixCopiaCola(v, S.ui.txid); pg.chave = (cfg().pix || {}).chave || ''; }
-      const forma = S.ui.forma; F.valorR = ''; S.ui.forma = null; S.ui.txid = null;
+      if (S.ui.forma === 'PIX' && S.ui.compFoto) { pg.comprovante = await salvarComprovante(S.ui.compFoto, id, m, pg); }
+      else if (S.ui.forma === 'PIX') toast('PIX sem foto do comprovante: tire a foto pelo botão ao lado do pagamento');
+      const forma = S.ui.forma; F.valorR = ''; S.ui.forma = null; S.ui.txid = null; S.ui.compFoto = null;
       const pr = DB.mutate('mesas', id, mm => { if (!mm) return undefined; mm.pagamentos = (mm.pagamentos || []).concat(pg); mm.log = (mm.log || []).concat(logLinha('recebeu ' + R(pg.valor) + ' em ' + forma + (pg.troco ? ' (pagou ' + R(pg.recebido) + ', troco ' + R(pg.troco) + ')' : '') + (pg.txid ? ' (PIX ' + pg.txid + ')' : ''))); return mm; });
       pintarModal(); await pr; pintarModal();
     },
@@ -2077,7 +2212,7 @@ async function fecharMesa(id) {
   if (!venda) { toast(motivo || 'A mesa não fechou'); return false; }
   toast((venda.ref) + ' fechada · ' + R(venda.total));
   // Depois de fechada: bebidas pendentes da mesa saem do bar e os clientes ganham a visita (não seguram o fechamento)
-  const ops = S.cards.filter(c => c.refId === id && c.origem === 'salao' && c.setor === 'bar' && c.status !== 'feito').map(c => ({ op: 'update', c: 'cards', id: c.id, data: { status: 'feito', feitoEm: agora() } }));
+  const ops = S.cards.filter(c => c.refId === id && c.origem === 'salao' && c.setor === 'bar' && c.status !== 'feito').map(c => ({ op: 'update', c: 'cards', id: c.id, data: { status: 'feito', feitoEm: agora(), semFazer: true } }));
   if (ops.length) DB.batch(ops).catch(e => console.warn(e));
   (venda.clientes || []).forEach(c => { DB.mutate('clientes', telWa(c.tel), x => { x = x || { nome: c.nome, tel: telWa(c.tel), pedidos: 0, visitas: 0, lgpd: true, criadoEm: agora() }; x.visitas = (x.visitas || 0) + 1; x.ultimo = agora(); return x; }).catch(e => console.warn(e)); });
   return true;
@@ -2087,12 +2222,16 @@ async function fecharMesa(id) {
 function telaBebidas() {
   const fila = filaDe('bar');
   const espera = S.cards.filter(c => c.setor === 'bar' && c.status === 'espera' && c.liberaEm > agora()).sort((a, b) => a.liberaEm - b.liberaEm);
-  let h = `<h2>Bebidas pendentes</h2>`;
+  let h = `<div class="entre" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">Bebidas pendentes</h2>${VIEW === 'cozinha' ? '' : chipProducao('bar')}</div>`;
   if (!fila.length) h += '<div class="vazio">Nada pendente no bar.</div>';
+  // v26 (JP, 27/11/2026): "as bebidas são feitas primeiro e as sobremesas depois": cada item do pedido se marca sozinho
+  // com um toque (fica riscado); quando o último é marcado, o pedido sai da fila. O detalhe (ex.: pouco açúcar) vem em
+  // destaque laranja, como na TV da cozinha.
   h += '<div class="grade">' + fila.map(c => {
-    const t0 = cardInicio(c); const m = minDesde(t0); const veio = c.status === 'espera';
+    const t0 = cardInicio(c); const m = minDesde(t0); const veio = c.status === 'espera'; const fl = c.feitos || {};
+    const nL = c.blocos.reduce((s, b) => s + b.linhas.length, 0);
     return `<div class="bc ${corBar(m)}" data-cor="${t0}" data-esc="bar"><div class="entre"><span><span class="tag ${c.origem}">${c.origem === 'salao' ? 'salão' : c.origem}</span> <b>${esc(c.ref)}</b></span><b data-min="${t0}">${m} min</b></div>
-      ${c.blocos.map(b => b.linhas.map(l => { const tx = l.trocas.filter(t => !(l.troca || []).includes(t)); return `<div class="bl">${esc(l.ab || l.nome)}${tx.length ? ` <span class="troca" style="color:#b06000;font-size:14px">${esc(tx.join(', '))}</span>` : ''}${(l.troca || []).length ? `<div class="bx">${ic('swap_horiz')} ${esc(l.troca.join(' · '))}</div>` : ''}</div>`; }).join('')).join('')}
+      ${c.blocos.map((b, bi) => b.linhas.map((l, li) => { const k = bi + '-' + li; const ok = !!fl[k]; const det = [...new Set(l.trocas.concat(l.troca || []))]; return `<button class="bl bl-it ${ok ? 'feito' : ''}" ${nL > 1 ? `data-a="barItem" data-id="${c.id}" data-k="${k}"` : 'disabled'}>${nL > 1 ? `<span class="ms bl-ck">${ok ? 'check_circle' : 'radio_button_unchecked'}</span>` : ''}<span class="bl-tx">${esc(l.ab || l.nome)}${det.length ? `<span class="bx">${ic('edit_note')} ${esc(det.join(' · '))}</span>` : ''}</span></button>`; }).join('')).join('')}
       ${c.pgPendente ? '<span class="tag aviso">pagamento a confirmar</span>' : ''}
       <div class="linha"><button class="bt verde" style="flex:1" data-a="feito" data-id="${c.id}">${ic('check')} Feito</button>${veio ? `<button class="bt" data-a="voltaEspera" data-id="${c.id}">${ic('undo')} Voltar p/ espera</button>` : ''}</div></div>`;
   }).join('') + '</div>';
@@ -2104,6 +2243,17 @@ function telaBebidas() {
   return h;
 }
 A.feito = d => marcarFeito(d.id);
+A.barItem = async d => {
+  const t = agora(), eu = quem(); let fechou = false;
+  const r = await DB.mutate('cards', d.id, c => {
+    fechou = false; if (!c || c.status === 'feito') return undefined;
+    const total = (c.blocos || []).reduce((s, b) => s + b.linhas.length, 0);
+    const fl = Object.assign({}, c.feitos || {}); if (fl[d.k]) delete fl[d.k]; else fl[d.k] = t;
+    c.feitos = fl; if (Object.keys(fl).length >= total) { c.status = 'feito'; c.feitoEm = t; c.feitoPor = eu; fechou = true; }
+    return c;
+  });
+  if (fechou && r) toast((r.ref || 'Pedido') + ' feito');
+};
 A.voltaEspera = d => { const lib = agora() + (cfg().minPrato || 15) * 60000; DB.update('cards', d.id, { status: 'espera', liberaEm: lib, ordem: lib }); toast('Volta em ' + (cfg().minPrato || 15) + ' min'); };
 A.liberarJa = d => { DB.update('cards', d.id, { status: 'fila', inicio: agora(), ordem: agora(), liberaEm: null }); };
 
@@ -2112,7 +2262,7 @@ function telaEstudo() {
   const q = norm(F.estudo || '');
   const cats = [];
   C.itens.forEach(p => { if (q && !(norm(p.nome).includes(q) || String(p.cod).startsWith(q))) return; let c = cats.find(x => x.n === p.cat); if (!c) cats.push(c = { n: p.cat, i: [] }); c.i.push(p); });
-  return `<h2>Estudo · cardápio e códigos</h2><p class="sub">Burguers de 1 a 11 · aperitivos 21 a 28 · combo do burguer 30 a 33 · combos da mesa 41 a 46 · Circuito 50 a 53 · Lado B 55 a 58 · adicionais 61 a 75 · acompanhamentos e sobremesas 81 a 89 · bebidas 91 a 107 · combos do bar 108 a 110. Lance pelo código, pelo nome ou pela abreviação da linha (ex.: XT, B24, PILSEN, BELO GIN PIT).</p>
+  return `<h2>Estudo · cardápio e códigos</h2><p class="sub">Burguers de 1 a 11 (12 = Desafio, só no iFood) · aperitivos 21 a 28 · combo do burguer 30 a 33 · combos da mesa 41 a 46 · Circuito 50 a 53 · Lado B 55 a 58 · adicionais 61 a 75 · acompanhamentos e sobremesas 81 a 89 · bebidas 91 a 107 · combos do bar 108 a 110. Lance pelo código, pelo nome ou pela abreviação da linha (ex.: XT, B24, PILSEN, BELO GIN PIT).</p>
     <div class="busca" style="margin:12px 0">${ic('search')}<input id="estudo" data-f="estudo" data-vivo placeholder="Procurar" value="${esc(F.estudo || '')}"></div>
     ${cats.map(c => `<div class="secao-t">${esc(c.n)}</div><div class="card" style="padding:4px 12px">${c.i.map(p => `<div class="res" style="cursor:default"><span class="cod">${p.cod}</span><span class="nm">${esc(p.nome)}${p.ab ? ` <span class="tag cinza">${esc(p.ab)}</span>` : ''}${p.desc ? `<br><span class="sub">${esc(p.desc)}</span>` : ''}${p.grupos ? `<br><span class="sub">${esc(p.grupos.map(g => g.t + ': ' + g.ops.map(o => o.n + (o.ab ? ' (' + o.ab + ')' : '') + (o.mais ? ' + ' + Rc(o.mais) : '')).join(', ')).join(' · '))}</span>` : ''}</span><span class="pr">${p.precoLivre ? 'R$ 17 a 30' : R(p.preco)}${p.setor === 'bar' ? '<br><span class="tag cinza">bar</span>' : ''}</span></div>`).join('')}</div>`).join('')}
     <div class="secao-t">Regras de preço</div><div class="card sub" style="line-height:1.6">
@@ -2137,7 +2287,7 @@ function cardCozinha(c) {
   const tagO = c.origem === 'salao' ? 'salão' : c.origem === 'ifood' ? 'iFood' : 'WhatsApp';
   const alergia = c.blocos.some(b => b.linhas.some(l => l.alergia));
   const troca = c.blocos.some(b => b.linhas.some(l => (l.troca || []).length));
-  let h = `<div class="kc ${cor} ${alergia ? 'com-alergia' : ''} ${troca ? 'com-troca' : ''}" data-card="${c.id}"${ag ? '' : ` data-cor="${t0}"`}><div class="kh"><span class="tag ${c.origem}">${tagO}</span>${c.marca === 'ladob' ? '<span class="tag ladob">Lado B</span>' : ''}<span class="ref">${esc(c.ref)}</span>${LEVAS_CARD[c.id] ? `<span class="tag leva-tag">${[...LEVAS_CARD[c.id]].map(x => 'L' + (x + 1)).join('/')}</span>` : ''}<span class="tempo" data-min="${t0}">${m} min</span></div>`;
+  let h = `<div class="kc ${cor} ${alergia ? 'com-alergia' : ''} ${troca ? 'com-troca' : ''} ${!ag && !c.naLeva ? 'em-espera' : ''}" data-card="${c.id}"${ag ? '' : ` data-cor="${t0}"`}><div class="kh"><span class="tag ${c.origem}">${tagO}</span>${c.marca === 'ladob' ? '<span class="tag ladob">Lado B</span>' : ''}<span class="ref">${esc(c.ref)}</span>${!ag && c.naLeva ? '<span class="tag leva-tag">LEVA</span>' : ''}<span class="tempo" data-min="${t0}">${m} min</span></div>`;
   if (alergia) h += `<div class="kalerta">${ic('warning')} ALERGIA A GLÚTEN</div>`;
   if (troca) h += `<div class="ktroca-t">${ic('swap_horiz')} TEM TROCA</div>`;
   if (c.nPedido) h += `<div class="npedido">${ordinal(c.nPedido)} pedido com a gente</div>`;
@@ -2145,7 +2295,7 @@ function cardCozinha(c) {
   if (c.origem === 'ifood' && (c.previsao || c.criadoEm)) h += `<div class="kif">${ic('schedule')} pedido ${esc(c.pedidoAs || hora(c.criadoEm))}${c.previsao ? ` · <b>entrega até ${esc(c.previsao)}</b>` : ''}</div>`;
   (c.notas || []).forEach(n => { h += `<div class="knota">${ic('campaign')} ${esc(n.txt)}</div>`; });
   // Na TV, a abreviação da linha de produção (como nas fichas de montagem); sem abreviação, o nome
-  const linhaK = (l, sep) => `<div class="kl ${sep ? 'sep' : ''}">${esc(l.ab || l.nome)}${l.trocas.length ? '<br>' + l.trocas.filter(t => !(l.troca || []).includes(t)).map(t => `<span class="kt">${esc(t)}</span>`).join('') : ''}${(l.troca || []).length ? `<div class="kx">${l.troca.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}${l.alergia ? `<br><span class="ka">${esc(l.alergia)}</span>` : ''}</div>`;
+  const linhaK = (l, sep) => `<div class="kl ${sep ? 'sep' : ''}">${esc(l.ab || l.nome)}${l.partir ? `<div class="kpartir">${ic('content_cut')} PARTIR AO MEIO</div>` : ''}${l.trocas.length ? '<br>' + l.trocas.filter(t => !(l.troca || []).includes(t)).map(t => `<span class="kt">${esc(t)}</span>`).join('') : ''}${(l.troca || []).length ? `<div class="kx">${l.troca.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}${l.alergia ? `<br><span class="ka">${esc(l.alergia)}</span>` : ''}</div>`;
   c.blocos.forEach(b => {
     if (b.combo) {
       let g = null;
@@ -2157,6 +2307,7 @@ function cardCozinha(c) {
   if (ag) h += `<div class="aviso-pg">${ic('hourglass_top')} Aguardando pagamento<small>a base confirma e o tempo começa</small></div>`;
   else {
     if (c.pgPendente) h += `<div class="linha"><span class="tag aviso">pagamento a confirmar na base</span></div>`;
+    if (!c.naLeva) h += `<button class="kleva" data-a="levaAdd" data-id="${c.id}" title="Puxar este pedido para a leva atual">${ic('add')} PÔR NA LEVA</button>`;
     h += `<button class="kfeito" data-a="feito" data-id="${c.id}">✓ FEITO</button>`;
   }
   h += `<div class="kmove"><button data-a="mover" data-id="${c.id}" data-c="-1" title="Adiantar">${ic('arrow_back')}</button>${VIEW === 'base' ? `<button data-a="notaCard" data-id="${c.id}" title="Nota para a cozinha">${ic('edit_note')}</button>` : ''}<button data-a="mover" data-id="${c.id}" data-c="1" title="Atrasar">${ic('arrow_forward')}</button></div></div>`;
@@ -2190,7 +2341,7 @@ function prodLinha(l) {
     const gl = String((p && p.gl) || '');
     if (/\bisca\b/.test(gl)) r.isca = 1;
     r.isca += iscasAdd;
-    if (/\bonion\b/.test(gl) && !semOnion) r.oniB += 2;
+    if (/\bonion\b/.test(gl) && !semOnion) r.oniB += (p && p.oni) || 2;
     r.oniB += adds.filter(c => c === 64).length * 2;
     return r;
   }
@@ -2218,34 +2369,114 @@ function levasDaFila(fila) {
   });
   return { lev, doCard };
 }
-let LEVAS_CARD = {};
-// v22 (JP, 26/11/2026): quando o pedido sai da faixa verde (20 min) e entra na amarela, as proteínas e frituras dele
-// saem da leva: a leva mostra só os pedidos novos. A TV se redesenha sozinha quando um card muda de faixa (sigTempo).
-const ehVerde = c => c.status !== 'aguardando' && corCoz(minDesde(cardInicio(c))) === 'verde';
-function telaLeva(fila, compacta) {
-  const { lev, doCard } = levasDaFila(fila.filter(ehVerde)); LEVAS_CARD = lev.length > 1 ? doCard : {};
-  const a = lev[0]; if (!a) return fila.some(c => c.status !== 'aguardando') ? `<div class="leva${compacta ? ' compacta' : ''}"><div class="lv-t"><span class="lv-n">Leva</span><span class="sub">nenhum pedido novo na faixa verde</span></div></div>` : '';
-  const resto = lev.slice(1); const burgResto = resto.reduce((s, x) => s + x.burg, 0);
+// ---- leva travada (v26, JP 28/11/2026) ----
+// "Leva travada, e se chegarem pedidos novos e quem produz quiser fazer na mesma leva, a opção de adicionar à leva
+// atual; os que não estão na leva ficam em espera." Quem produz toca Começar leva: entram os pedidos da fila, na ordem,
+// até 10 burguers, e os números da leva (proteínas, iscas, onions, fritas) só mudam quando alguém mexe na leva. O que
+// chega depois fica em espera, com o botão + LEVA no card e "Pôr todos na leva" na faixa. A leva acaba sozinha quando
+// todos os pedidos dela são marcados FEITO. A marca fica no card (naLeva): a TV, a base e os tablets veem a mesma leva.
+const LEVA_VAZIA = () => ({ burg: 0, gb: 0, soja: 0, protX: 0, isca: 0, iscaP: 0, bacon: 0, oniB: 0, oniP: 0, P: 0, M: 0, G: 0, meio: 0 });
+function somaLeva(cards) { const x = LEVA_VAZIA(); cards.forEach(c => (c.blocos || []).forEach(b => (b.linhas || []).forEach(l => { const r = prodLinha(l); Object.keys(r).forEach(k => { x[k] += r[k]; }); }))); return x; }
+const prodOk = c => c.status !== 'aguardando';
+const levaAtual = fila => fila.filter(c => prodOk(c) && c.naLeva);
+const levaEspera = fila => fila.filter(c => prodOk(c) && !c.naLeva);
+function proximaLeva(espera) {
+  const out = []; let n = 0;
+  for (const c of espera) { const b = somaLeva([c]).burg; if (out.length && n + b > LEVA_MAX) break; out.push(c); n += b; }
+  return out;
+}
+function chipsLeva(a) {
   const it = (v, t, cls, ic1) => v ? `<span class="lv ${cls || ''}">${ic1 ? ic(ic1) : ''}<b>${v}</b>${t}</span>` : '';
-  const its = [
+  return [
     it(a.gb, 'grão de bico', 'gb', 'grain'), it(a.soja, 'soja', 'soja', 'eco'), it(a.protX, 'proteína extra (ver card)', '', 'add_circle'),
     it(a.isca, a.isca > 1 ? 'recheios de isca' : 'recheio de isca', 'isca', 'set_meal'),
     it(a.bacon, a.bacon > 1 ? 'bacons de shitake' : 'bacon de shitake', 'isca', 'bakery_dining'),
     it(a.oniB, 'onions nos burguers', 'oni', 'donut_large'), it(a.oniP, a.oniP > 1 ? 'porções de onion' : 'porção de onion', 'oni', 'donut_small'),
     it(a.P, 'fritas P', 'fri', 'fastfood'), it(a.M, 'fritas M', 'fri', 'fastfood'), it(a.G, 'fritas G' + (a.meio ? ` <small>(${a.meio} meio a meio)</small>` : ''), 'fri', 'fastfood')
   ].join('');
-  return `<div class="leva${compacta ? ' compacta' : ''}"><div class="lv-t"><span class="lv-n">Leva 1</span><b>${a.burg}</b><span>${a.burg === 1 ? 'burguer' : 'burguers'}${a.burg >= LEVA_MAX ? ' (cheia)' : ''}</span></div>
-    <div class="lv-its">${its || '<span class="sub">só o que já está nos cards</span>'}</div>
-    ${resto.length ? `<div class="lv-prox">${ic('layers')}<span><b>+${resto.length} ${resto.length > 1 ? 'levas' : 'leva'} na fila</b>${burgResto} ${burgResto === 1 ? 'burguer' : 'burguers'}</span></div>` : ''}</div>`;
 }
+const nBurg = n => n + (n === 1 ? ' burguer' : ' burguers');
+function telaLeva(fila, compacta) {
+  const atual = levaAtual(fila), espera = levaEspera(fila); const cls = `leva${compacta ? ' compacta' : ''}`;
+  if (!atual.length && !espera.length) return '';
+  if (!atual.length) {
+    const prox = proximaLeva(espera); const a = somaLeva(prox);
+    return `<div class="${cls} sem-leva"><div class="lv-t"><span class="lv-n">Leva</span><span>nenhuma em produção</span><span style="flex:1"></span><button class="bt-tv lv-go" data-a="levaComecar">${ic('play_arrow')} Começar leva · ${prox.length} ${prox.length > 1 ? 'pedidos' : 'pedido'}</button></div>
+      <div class="lv-its prev"><span class="sub">vai entrar:</span> <b>${nBurg(a.burg)}</b> ${chipsLeva(a)}</div></div>`;
+  }
+  const a = somaLeva(atual); const e = somaLeva(espera);
+  return `<div class="${cls}"><div class="lv-t"><span class="lv-n">Leva</span><b>${a.burg}</b><span>${a.burg === 1 ? 'burguer' : 'burguers'} · ${atual.length} ${atual.length > 1 ? 'pedidos' : 'pedido'}${a.burg >= LEVA_MAX ? ' (cheia)' : ''}</span></div>
+    <div class="lv-its">${chipsLeva(a) || '<span class="sub">só o que já está nos cards</span>'}</div>
+    ${espera.length ? `<div class="lv-prox">${ic('hourglass_top')}<span><b>Em espera: ${espera.length} ${espera.length > 1 ? 'pedidos' : 'pedido'}</b>${nBurg(e.burg)} · toque PÔR NA LEVA no card para puxar um</span><button class="bt-tv" data-a="levaTodos">${ic('add')} Pôr todos na leva</button></div>` : ''}</div>`;
+}
+// Gravação por transação (DB.mutate): aparece na tela na hora mesmo com o canal ao vivo travado (R61)
+const mudaDoc = (c, id, patch) => DB.mutate(c, id, x => x ? Object.assign(x, patch) : undefined);
+const poeNaLeva = cs => { const t = agora(); return Promise.all(cs.map(c => mudaDoc('cards', c.id, { naLeva: true, levaEm: t }))); };
+A.levaComecar = () => { const prox = proximaLeva(levaEspera(filaDe('cozinha'))); if (prox.length) return poeNaLeva(prox); };
+A.levaTodos = () => { const es = levaEspera(filaDe('cozinha')); if (es.length) return poeNaLeva(es); };
+A.levaAdd = d => mudaDoc('cards', d.id, { naLeva: true, levaEm: agora() });
+A.levaTira = d => mudaDoc('cards', d.id, { naLeva: false });
+// Em pausa (v26, JP 28/11/2026): a mesa pediu tudo, mas a comida sai depois; a cozinha vê só uma linha discreta
+function telaPausados() {
+  const ps = S.cards.filter(c => c.setor === 'cozinha' && c.status === 'pausado');
+  if (!ps.length) return '';
+  return `<div class="pausados">${ic('pause_circle')}<b>Em pausa · a mesa pede depois:</b>${ps.map(c => `<span>${esc(String(c.ref || '').split(' · ')[0])} · ${esc(c.blocos.map(b => b.linhas.map(l => l.ab || l.nome).join(', ')).join(' / '))}</span>`).join('')}</div>`;
+}
+// Produção da noite (v26, JP 27 e 29/11/2026): quantos produtos a cozinha e o bar já fizeram; no toque, o detalhe
+function noiteDoCard(c) { return !c.noiteId || c.noiteId === noiteId(); }
+function tipoBar(l) {
+  const t = norm((l.ab || '') + ' ' + (l.nome || ''));
+  if (/sobremesa|brownie|alfajor|doce/.test(t)) return 'sobremesas';
+  if (/\bdose\b/.test(t)) return 'doses';
+  if (/soda/.test(t)) return 'sodas';
+  if (/suco|\bcx\b/.test(t)) return 'sucos';
+  if (/caipi|belo|jorge|drink|dupla|cvodk/.test(t)) return 'drinks';
+  if (/pilsen|cerveja|balance|heineken|\blow\b|0\.0|verace|cerv/.test(t)) return 'cervejas';
+  if (/refrigerante|coca|zero|guarana|\bgua\b/.test(t)) return 'refrigerantes';
+  if (/agua|h2o|hgas/.test(t)) return 'águas';
+  return 'outros';
+}
+const ORDEM_BAR = ['cervejas', 'drinks', 'doses', 'sucos', 'sodas', 'refrigerantes', 'águas', 'sobremesas', 'outros'];
+const ORDEM_COZ = ['hambúrgueres', 'aperitivos', 'acompanhamentos', 'combos'];
+function qtdLinhaBar(l) { const m = String(l.ab || '').match(/^(\d+)\s*x\b/i); if (m) return +m[1]; return /dupla/i.test(l.nome || '') ? 2 : 1; }
+function producao(setor) {
+  const g = {}; const add = (k, n) => { g[k] = (g[k] || 0) + n; }; let total = 0;
+  S.cards.filter(c => c.setor === setor && noiteDoCard(c) && !c.semFazer).forEach(c => {
+    const feito = c.status === 'feito'; const fl = c.feitos || {};
+    (c.blocos || []).forEach((b, bi) => {
+      let algum = false;
+      (b.linhas || []).forEach((l, li) => {
+        if (!feito && !fl[bi + '-' + li]) return; algum = true;
+        if (setor === 'bar') { const n = qtdLinhaBar(l); add(tipoBar(l), n); total += n; return; }
+        const p = prodDaLinha(l);
+        const k = l.chapa === 'burguer' ? 'hambúrgueres' : (l.chapa || (p && p.tipo === 'aperitivo')) ? 'aperitivos' : 'acompanhamentos';
+        add(k, 1); total += 1;
+      });
+      if (setor === 'cozinha' && b.combo && algum && feito) add('combos', 1);
+    });
+  });
+  return { total, g, ordem: setor === 'bar' ? ORDEM_BAR : ORDEM_COZ };
+}
+function chipProducao(setor, rot) { const p = producao(setor); return `<button class="bt-tv prod-n" data-a="verProducao" data-c="${setor}" title="O que já saiu nesta noite">${ic('task_alt')} <b>${p.total}</b> ${rot || 'feitos hoje'}</button>`; }
+function htmlProducao(setor) {
+  const p = producao(setor); const ls = p.ordem.filter(k => p.g[k]);
+  return `<div class="prod-cx"><div class="prod-t">${ic(setor === 'bar' ? 'local_bar' : 'skillet')} ${setor === 'bar' ? 'Bar' : 'Cozinha'} <b>${p.total}</b></div>${ls.map(k => `<div class="total-linha"><span>${k === 'combos' ? 'combos (já contados acima)' : k}</span><b>${p.g[k]}</b></div>`).join('') || '<div class="sub">Nada feito ainda nesta noite.</div>'}</div>`;
+}
+A.verProducao = d => {
+  const ambos = d.c === 'ambos';
+  abrirModal({ render: () => { const tc = producao('cozinha').total, tb = producao('bar').total;
+    return `<div class="entre"><h2>${ic('task_alt')} Produção da noite${ambos ? ` · ${tc + tb}` : ''}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+      <p class="sub" style="margin-top:0">Conta o que foi marcado FEITO nesta noite (no bar, também o item marcado sozinho).</p>
+      ${ambos || d.c === 'cozinha' ? htmlProducao('cozinha') : ''}${ambos || d.c === 'bar' ? htmlProducao('bar') : ''}`; } });
+};
 function telaFilaCozinha(compacta) {
   const fila = filaDe('cozinha'); const s = somaFila(fila.filter(c => c.status !== 'aguardando'));
   const leva = telaLeva(fila, compacta); const nDesp = despachoLista().length;
   const topo = `<div class="tv-topo">${compacta ? '' : `<b style="font-size:20px">Cozinha</b>`}<div class="soma"><div class="s"><b>${s.burguer}</b>hambúrgueres</div><div class="s"><b>${s.quesadilla}</b>quesadillas</div><div class="s"><b>${s.cogumelo}</b>cogumelos</div></div>
-    <span class="esp" style="flex:1"></span>${VIEW === 'cozinha' && !somOk() ? `<button class="bt-tv som" data-a="ligarSom">${ic('volume_off')} Ligar o som</button>` : ''}
+    ${chipProducao('cozinha')}<span class="esp" style="flex:1"></span>${botaoSom()}
     <button class="bt-tv" data-a="receitasTV">${ic('menu_book')} Cardápio</button><button class="bt-tv ${DESPACHO ? 'on' : ''}" data-a="despacho">${ic('package_2')} Despachar${nDesp ? ` <span class="badge">${nDesp}</span>` : ''}</button>
     ${pilulaRede()}<span style="font-size:22px;font-weight:700" data-relogio>${hora(agora())}</span>${compacta ? '' : `<button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button>`}</div>`;
-  const prod = `${leva}${fila.length ? `<div class="fila" id="fila">${fila.map(cardCozinha).join('')}</div>` : '<div class="tv-vazia">Fila vazia</div>'}${telaFrituras(fila, compacta)}`;
+  const prod = `${leva}${fila.length ? `<div class="fila" id="fila">${fila.map(cardCozinha).join('')}</div>` : '<div class="tv-vazia">Fila vazia</div>'}${telaPausados()}${telaFrituras(fila, compacta)}`;
   const rec = receitaNaTela();
   if (DESPACHO) return topo + `<div class="tv-split"><div class="tv-prod">${prod}</div>${telaDespacho()}</div>` + rec;
   return topo + prod + (compacta ? telaFeitosRecentes() : '') + rec;
@@ -2275,19 +2506,27 @@ function despachoLista() {
 function linhasDesp(x) { const out = []; x.cards.forEach(c => (c.blocos || []).forEach(b => (b.linhas || []).forEach(l => out.push({ l, setor: c.setor, combo: b.combo })))); return out; }
 function cardDesp(x) {
   const ls = linhasDesp(x); const m = minDesde(x.t);
-  const it = ({ l, setor }) => `<li><span class="ms">${setor === 'bar' ? 'local_bar' : 'restaurant'}</span><span>${esc(l.nome)}${(l.trocas || []).length ? ` <span class="dt">${esc(l.trocas.join(", "))}</span>` : ""}${(l.troca || []).length ? ` <span class="dx">${esc(l.troca.join(', '))}</span>` : ''}${l.alergia ? ` <span class="da">${esc(l.alergia)}</span>` : ''}</span></li>`;
+  // v26 (JP, 28/11/2026): na mesa, ênfase nos detalhes (partir ao meio, trocas, pão sem glúten, adicionais) para o prato
+  // ir perfeito; no delivery, o pedido completo com bebidas e doces em destaque, para nada ficar fora do pacote.
+  const detalhes = l => `${l.partir ? ` <span class="dp">${ic('content_cut')} PARTIR AO MEIO</span>` : ''}${(l.trocas || []).length ? ` <span class="dt ${x.tipo === 'mesa' ? 'forte' : ''}">${esc(l.trocas.join(', '))}</span>` : ''}${(l.troca || []).length ? ` <span class="dx">${esc(l.troca.join(', '))}</span>` : ''}${l.alergia ? ` <span class="da">${esc(l.alergia)}</span>` : ''}`;
+  const it = ({ l, setor }) => `<li><span class="ms">${setor === 'bar' ? 'local_bar' : 'restaurant'}</span><span>${esc(l.nome)}${detalhes(l)}</span></li>`;
   if (x.tipo === 'mesa') {
     const [mesa, ...nomes] = String(x.ref || '').split(' · ');
+    const temDet = ls.some(({ l }) => l.partir || (l.trocas || []).length || (l.troca || []).length || l.alergia);
     return `<div class="dc mesa"><div class="dc-h"><span class="tag salao">salão</span><b class="dc-dest">${esc(mesa)}</b>${nomes.length ? `<span class="sub">${esc(nomes.join(' · '))}</span>` : ''}<span class="dc-min" data-min="${x.t}">${m} min</span></div>
+      ${temDet ? `<div class="dc-conf">${ic('fact_check')} Confira os detalhes antes de levar</div>` : ''}
       <ul class="dc-its">${ls.map(it).join('')}</ul><button class="dc-ok" data-a="despOk" data-id="${esc(x.id)}">✓ ENTREGUE NA MESA</button></div>`;
   }
+  const coz = ls.filter(y => y.setor !== 'bar'), bar = ls.filter(y => y.setor === 'bar');
   const nomeSaco = x.tipo === 'whatsapp' ? String(x.ref || '').split(' · ')[0] : String(x.ref || '').replace(/^iFood\s*/, '');
   return `<div class="dc pacote"><div class="dc-h"><span class="tag ${x.tipo}">${x.tipo === 'ifood' ? 'iFood' : 'WhatsApp'}</span>${x.marca === 'ladob' ? '<span class="tag ladob">Lado B</span>' : ''}<b class="dc-dest">${esc(x.ref)}</b><span class="dc-min" data-min="${x.t}">${m} min</span></div>
     <div class="dc-ent ${tipoEntrega(x.entrega) || 'indef'}">${ic(icEntrega(x.entrega))} ${x.tipo === 'ifood' && !x.entrega ? 'Entrega iFood' : rotEntrega(x.entrega)}</div>
     ${x.tipo === 'whatsapp' && tipoEntrega(x.entrega) === 'moto' ? (x.codMoto ? `<div class="dc-cod">${ic('pin')} Código da moto: <b>${esc(x.codMoto)}</b></div>` : `<div class="dc-cod falta">${ic('pending')} Código da moto: a base ainda não pôs</div>`) : ''}
     ${x.pedidoEm ? `<div class="dc-prev">${ic('schedule')} pedido ${esc(x.pedidoEm)}${x.previsao ? ` · <b>entrega até ${esc(x.previsao)}</b>` : ''}</div>` : ''}
     <div class="dc-saco">${ic('edit')} No saco: <b>${esc(nomeSaco)}</b></div>
-    <ul class="dc-its">${ls.map(it).join('')}</ul><button class="dc-ok" data-a="despOk" data-id="${esc(x.id)}">✓ PACOTE PRONTO</button></div>`;
+    <ul class="dc-its">${coz.map(it).join('')}</ul>
+    ${bar.length ? `<div class="dc-bar"><div class="dc-bar-t">${ic('local_bar')} Bebidas e doces · não esqueça no pacote (${bar.length})</div><ul class="dc-its">${bar.map(it).join('')}</ul></div>` : ''}
+    <button class="dc-ok" data-a="despOk" data-id="${esc(x.id)}">✓ PACOTE PRONTO</button></div>`;
 }
 function telaDespacho(solo) {
   const l = despachoLista();
@@ -2298,7 +2537,7 @@ function telaDespacho(solo) {
 // Aba "Áreas" da base: cada estação da produção num painel só dela (bebidas, frituras e despachante), para conferir
 // uma de cada vez. É a preparação para os tablets: cada painel abre sozinho em ?v=cozinha&painel=<área>.
 const AREAS = [['bebidas', 'local_bar', 'Bebidas'], ['frituras', 'local_fire_department', 'Frituras'], ['despacho', 'package_2', 'Despachante']];
-const nArea = k => k === 'bebidas' ? filaDe('bar').length : k === 'despacho' ? despachoLista().length : filaDe('cozinha').filter(c => c.status !== 'aguardando' && FRIT.some(([f]) => friturasDoCard(c)[f])).length;
+const nArea = k => k === 'bebidas' ? filaDe('bar').length : k === 'despacho' ? despachoLista().length : filaDe('cozinha').filter(c => c.status !== 'aguardando' && c.naLeva && FRIT.some(([f]) => friturasDoCard(c)[f])).length;
 function painelArea(k) {
   if (k === 'bebidas') return `<div class="area-bebidas">${telaBebidas()}</div>`;
   if (k === 'frituras') return telaFrituras(filaDe('cozinha'), false, true);
@@ -2320,7 +2559,8 @@ A.despOk = async d => {
   if (x.tipo === 'whatsapp') DB.update('delivery', x.id, { embaladoEm: t }).catch(() => {});
   toast(x.tipo === 'mesa' ? 'Entregue: ' + x.ref : 'Pacote pronto: ' + x.ref, () => DB.batch(x.cards.map(c => ({ op: 'update', c: 'cards', id: c.id, data: { despachadoEm: null } }))));
 };
-A.ligarSom = () => { destravarSom(); setTimeout(() => { bip(2); render(); }, 150); };
+A.ligarSom = () => { destravarSom(); SOM_LIGADO = true; LS.set('st-som-tv', true); setTimeout(() => { bip(2); render(); }, 150); };
+A.somTV = () => { SOM_LIGADO = !SOM_LIGADO; LS.set('st-som-tv', SOM_LIGADO); if (SOM_LIGADO) bip(2); render(); };
 // ================= cardápio na TV (v22, JP 26/11/2026) =================
 // Botão "Cardápio": escolhe uma receita (do cardápio, o especial da semana ou o que só sai no iFood, como o Desafio Seu
 // Trem) e a descrição fica no canto da tela para quem produz saber montar. Fecha no X.
@@ -2363,15 +2603,22 @@ function friturasDoCard(c) {
   (c.blocos || []).forEach(b => (b.linhas || []).forEach(l => { const x = prodLinha(l); FRIT.forEach(([k]) => { r[k] += x[k] || 0; }); r.meio += x.meio || 0; }));
   return r;
 }
+// v26 (JP, 28/11/2026): a fritura segue a mesma leva travada da chapa. Os números contam só os pedidos da leva; o que
+// chegou depois aparece em espera, embaixo, com + LEVA para puxar para a leva atual.
 function telaFrituras(fila, compacta, solo) {
-  const lista = fila.filter(c => c.status !== 'aguardando').map(c => ({ c, r: friturasDoCard(c) })).filter(x => FRIT.some(([k]) => x.r[k]));
+  const comFrit = c => ({ c, r: friturasDoCard(c) });
+  const temFrit = x => FRIT.some(([k]) => x.r[k]);
+  const lista = levaAtual(fila).map(comFrit).filter(temFrit);
+  const espera = levaEspera(fila).map(comFrit).filter(temFrit);
   const tot = {}; FRIT.forEach(([k]) => { tot[k] = lista.reduce((s, x) => s + x.r[k], 0); }); const meio = lista.reduce((s, x) => s + x.r.meio, 0);
   const chip = (k, v, ic1, t1, tn) => v ? `<span class="fr-t fr-${k}">${ic(ic1)}<b>${v}</b>${v === 1 ? t1 : tn}${k === 'G' && meio ? ` <small>(${meio} meio a meio)</small>` : ''}</span>` : '';
-  const head = `<div class="fr-cab"><span class="fr-tit">${ic('local_fire_department')} Frituras em aberto</span>${lista.length ? FRIT.map(([k, i1, t1, tn]) => chip(k, tot[k], i1, t1, tn)).join('') : '<span class="sub">nada na fila da fritura</span>'}</div>`;
+  const semLeva = !levaAtual(fila).length && levaEspera(fila).length;
+  const head = `<div class="fr-cab"><span class="fr-tit">${ic('local_fire_department')} Frituras da leva</span>${lista.length ? FRIT.map(([k, i1, t1, tn]) => chip(k, tot[k], i1, t1, tn)).join('') : semLeva ? `<span class="sub">nenhuma leva em produção</span><button class="bt-tv lv-go" data-a="levaComecar">${ic('play_arrow')} Começar leva</button>` : '<span class="sub">nada na leva para a fritura</span>'}</div>`;
+  const esperaH = espera.length ? `<div class="fr-espera">${ic('hourglass_top')}<b>Em espera</b>${espera.map(x => `<span class="fr-e">${esc(x.c.ref)}: ${FRIT.map(([k, , t1, tn]) => x.r[k] ? `${x.r[k]} ${x.r[k] === 1 ? t1 : tn}` : '').filter(Boolean).join(', ')}<button class="tag espera-tag" data-a="levaAdd" data-id="${x.c.id}">+ LEVA</button></span>`).join('')}</div>` : '';
   const fila2 = lista.map((x, n) => { const t0 = cardInicio(x.c); const m = minDesde(t0);
     return `<div class="fr-p c-borda-${corCoz(m)}" data-cor="${t0}" data-pref="c-borda-"><div class="fr-ph"><span class="fr-n">${n + 1}</span><b>${esc(x.c.ref)}</b><span class="fr-min" data-min="${t0}">${m} min</span></div>
       <div class="fr-its">${FRIT.map(([k, , t1, tn]) => x.r[k] ? `<span><b>${x.r[k]}</b> ${x.r[k] === 1 ? t1 : tn}</span>` : '').join('')}</div></div>`; }).join('');
-  return `<div class="frituras${compacta ? ' compacta' : ''}${solo ? ' solo' : ''}">${head}${lista.length ? `<div class="fr-fila" data-rola="frituras">${fila2}</div>` : ''}</div>`;
+  return `<div class="frituras${compacta ? ' compacta' : ''}${solo ? ' solo' : ''}">${head}${lista.length ? `<div class="fr-fila" data-rola="frituras">${fila2}</div>` : ''}${esperaH}</div>`;
 }
 function telaFeitosRecentes() {
   const f = S.cards.filter(c => c.setor === 'cozinha' && c.status === 'feito').sort((a, b) => b.feitoEm - a.feitoEm).slice(0, 10);
@@ -2408,7 +2655,7 @@ function ligarArrastar() {
 
 // ================= WhatsApp do dia (base) =================
 function colunaPedido(d) {
-  if (d.status === 'cancelado') return null;
+  if (d.status === 'cancelado' || d.status === 'mesa') return null; // v26: 'mesa' = foi para uma mesa (consumir no local)
   if (d.status === 'frete') return 'frete';
   if (d.status === 'fim') return 'posvenda';
   if (d.status === 'despachado') return 'despachado';
@@ -2419,13 +2666,14 @@ function colunaPedido(d) {
 }
 // Entrega do delivery (v22): Uber Flash (o cliente chama a moto) ou moto do iFood (a casa chama). Combinada no WhatsApp
 // e marcada na base; vai para a TV, para o painel do despacho e para a mensagem de pronto. 'retirada' (antigo) = Uber Flash.
-const ENTREGAS = [['uber', 'Uber Flash', 'hail'], ['moto', 'Moto iFood', 'two_wheeler']];
+// v26 (JP, 28/11/2026): mais duas: o cliente retira na loja, ou vem consumir no local (o pedido vai para uma mesa)
+const ENTREGAS = [['uber', 'Uber Flash', 'hail'], ['moto', 'Moto iFood', 'two_wheeler'], ['retira', 'Retira', 'storefront'], ['local', 'Consumir no local', 'table_restaurant']];
 // v24 (JP, 27/11/2026): no pedido do iFood, o que a casa precisa saber da entrega: pedir a moto, o iFood já busca a
 // moto sozinho, ou o cliente retira. ('retirada' sem prefixo é o nome antigo do Uber Flash no WhatsApp.)
 const ENTREGAS_IF = [['ifPedir', 'Pedir moto', 'two_wheeler'], ['ifAuto', 'Moto automática iFood', 'autorenew'], ['ifRetira', 'Retirada pelo cliente', 'storefront']];
 const tipoEntrega = t => t === 'retirada' ? 'uber' : (t || '');
-const rotEntrega = t => ({ uber: 'Uber Flash', moto: 'Moto iFood', ifPedir: 'Pedir moto', ifAuto: 'Moto automática iFood', ifRetira: 'Retirada pelo cliente' })[tipoEntrega(t)] || 'entrega a definir';
-const icEntrega = t => ({ uber: 'hail', moto: 'two_wheeler', ifPedir: 'two_wheeler', ifAuto: 'autorenew', ifRetira: 'storefront' })[tipoEntrega(t)] || 'help';
+const rotEntrega = t => ({ uber: 'Uber Flash', moto: 'Moto iFood', retira: 'Retira na loja', local: 'Consumir no local', ifPedir: 'Pedir moto', ifAuto: 'Moto automática iFood', ifRetira: 'Retirada pelo cliente' })[tipoEntrega(t)] || 'entrega a definir';
+const icEntrega = t => ({ uber: 'hail', moto: 'two_wheeler', retira: 'storefront', local: 'table_restaurant', ifPedir: 'two_wheeler', ifAuto: 'autorenew', ifRetira: 'storefront' })[tipoEntrega(t)] || 'help';
 // Mensagens do WhatsApp (JP, 26 e 27/11/2026)
 const MSG_FIM_PEDIDO = 'Eii trem, já finalizei meu pedido 😌\n\nQuais são as formas de pagamento e de frete por favor 🙋';
 const MSG_UBER_PRONTO = 'Seu pedido está pronto. Sua entrega é através do *Uber flash* pode enviar a moto 😊 _por favor me informe o nome do motoboy, a placa e tempo._ ✔️\n\nAo solicitar o Uber se lembre de ativar a opção de código ✅ Assim você aumenta a segurança do frete ⚠️';
@@ -2452,7 +2700,7 @@ function telaWhatsApp() {
   const cols = [['frete', 'Aguardando frete'], ['pagamento', 'Aguardando pagamento'], ['preparo', 'Em preparo'], ['pronto', 'Pronto'], ['despachado', 'Despachado'], ['posvenda', 'Pós-venda']].filter(([k]) => k !== 'frete' || ped.some(d => colunaPedido(d) === 'frete'));
   const linkPedido = BQ + 'v=pedido';
   let h = `<div class="entre" style="margin-bottom:12px"><div><h2 style="margin:0">WhatsApp do dia</h2><div class="sub">Link para a saudação do WhatsApp: ${esc(linkPedido)}</div></div>
-    <div class="linha"><button class="bt" data-a="copiar" data-c="${esc(linkPedido)}">${ic('content_copy')} Copiar link</button><button class="bt ton" data-a="link" data-c="${esc(linkPedido)}">${ic('add')} Lançar pedido</button></div></div><div class="kanban" data-rola="kanban">`;
+    <div class="linha"><button class="bt" data-a="copiar" data-c="${esc(linkPedido)}">${ic('content_copy')} Copiar link</button><button class="bt ton" data-a="lancarPedidoWa">${ic('add')} Lançar pedido</button></div></div><div class="kanban" data-rola="kanban">`;
   cols.forEach(([k, nome]) => {
     const ps = ped.filter(d => colunaPedido(d) === k);
     h += `<div class="kcol"><h3><span>${nome}</span><span>${ps.length}</span></h3>${ps.map(d => cardPedido(d, k)).join('')}</div>`;
@@ -2469,25 +2717,21 @@ function cardPedido(d, col) {
     ${['pagamento', 'preparo', 'pronto'].includes(col) ? `<div class="pd-sec">Entrega</div><div class="chips">${ENTREGAS.map(([k, l, i]) => `<button class="chip ${tipoEntrega(d.entrega.tipo) === k ? 'on' : ''}" data-a="pdEntrega" data-id="${d.id}" data-c="${k}">${ic(i)} ${l}</button>`).join('')}</div>` : ''}
     ${tipoEntrega(d.entrega.tipo) === 'moto' && ['pagamento', 'preparo', 'pronto', 'despachado'].includes(col) ? campoCodMoto(d) : ''}
     <div><b>${R(tot)}</b>${d.frete ? ` <span class="sub">(frete ${R(d.frete)})</span>` : ''}</div>
-    <div class="linha">${pg.ip && pg.ip.paid ? `<span class="tag ok">InfinitePay pago ✓</span>` : ''}${pg.comprovante ? '<span class="tag ok">comprovante ✓</span>' : ''}${pg.confirmado ? `<span class="tag ok">pago · ${esc(pg.forma || '')}</span>` : '<span class="tag aviso">pagamento a confirmar</span>'}</div>`;
-  if (col === 'frete') {
-    const sg = sugestaoFrete(d.entrega.bairro);
-    h += `<div class="linha"><input id="frete-${d.id}" class="inp" style="flex:1" data-f="frete-${d.id}" inputmode="decimal" placeholder="Frete R$" value="${esc(F['frete-' + d.id] || '')}">${sg ? `<button class="chip" data-a="sugFrete" data-id="${d.id}" data-c="${sg.valor}">${R(sg.valor)} (${sg.n})</button>` : ''}</div>
-      <button class="bt pri" data-a="salvarFrete" data-id="${d.id}">${ic('send')} Salvar frete e cobrar</button>`;
-  }
-  if (!pg.confirmado && col !== 'frete') {
-    const fk = 'frete-' + d.id;
-    h += `<div class="pd-sec">Pagamento</div><div class="chips">${[['pix', 'PIX', 'qr_code'], ['cartao', 'Cartão (link)', 'credit_card']].map(([k, l, i]) => `<button class="chip ${d.pagamento === k ? 'on' : ''}" data-a="pdPgto" data-id="${d.id}" data-c="${k}">${ic(i)} ${l}</button>`).join('')}</div>
-      ${tipoEntrega(d.entrega.tipo) === 'moto' ? `<div class="linha" style="margin-top:6px"><input id="${fk}" class="inp" style="flex:1;min-width:0" data-f="${fk}" inputmode="decimal" placeholder="Frete R$ (moto iFood)" value="${esc(F[fk] != null ? F[fk] : (d.frete ? String(d.frete).replace('.', ',') : ''))}"><button class="bt" data-a="pdFrete" data-id="${d.id}">${ic('save')}</button></div>` : ''}
-      <button class="bt" data-a="cobrar" data-id="${d.id}" ${d.pagamento ? '' : 'disabled'}>${ic('send')} Mandar cobrança${d.pagamento ? ' · ' + R(tot) : ''}</button>
-      <label class="sub"><input type="checkbox" data-ch="comprovante" data-id="${d.id}" ${pg.comprovante ? 'checked' : ''}> comprovante recebido no WhatsApp</label>
-      <div class="pd-ok"><span class="sub">Recebeu? Confirme e a cozinha começa:</span><div class="linha">${[['PIX', 'PIX'], ['Cartão (link InfinitePay)', 'Cartão']].map(([f, l]) => `<button class="bt verde" data-a="confPg" data-id="${d.id}" data-c="${f}">${ic('task_alt')} Pago: ${l}</button>`).join('')}</div></div>`;
-    if (d.pagamento === 'cartao' && !pg.link) h += `<button class="bt txt" data-a="gerarLink" data-id="${d.id}">${ic('link')} Gerar link do cartão</button>`;
-  }
-  if (col === 'pronto') h += `<button class="bt verde" data-a="avisarPronto" data-id="${d.id}">${ic('notifications')} Avisar que está pronto</button><button class="bt pri" data-a="despachar" data-id="${d.id}">${ic('local_shipping')} Despachado</button>`;
-  if (col === 'despachado') h += `<button class="bt" data-a="posVenda" data-id="${d.id}">${ic('favorite')} Pós-venda</button>`;
-  h += `<div class="linha"><button class="bt txt" data-a="conversaPd" data-id="${d.id}">${ic('chat')} conversa</button>${['frete', 'pagamento', 'preparo'].includes(col) ? `<button class="bt txt verm" data-a="cancelarPedido" data-id="${d.id}">cancelar</button>` : ''}</div></div>`;
-  return h;
+    <div class="linha">${pg.confirmado ? `<span class="tag ok">pago ✓</span>` : '<span class="tag aviso">pagamento a confirmar</span>'}${d.manual ? '<span class="tag cinza">lançado na base</span>' : ''}</div>`;
+  // v26 (JP, 27 e 28/11/2026): "integração do WhatsApp somente no link onde o cliente faz a compra; o resto na trilha só
+  // como lembrete, sem conexão com o WhatsApp". O pagamento e a conversa ficam com JP no WhatsApp; aqui só se marca:
+  // pago (a cozinha fica verde e o tempo começa), cliente avisado, despachado e pós-venda.
+  const fk = 'frete-' + d.id;
+  const campoFrete = `<div class="linha" style="margin-top:6px"><input id="${fk}" class="inp" style="flex:1;min-width:0" data-f="${fk}" data-enter="pdFrete" data-id="${d.id}" inputmode="decimal" placeholder="Frete pago à moto R$ (opcional)" value="${esc(F[fk] != null ? F[fk] : (d.frete ? String(d.frete).replace('.', ',') : ''))}"><button class="bt" data-a="pdFrete" data-id="${d.id}" title="Salvar o frete">${ic('save')}</button></div>`;
+  if (['uber', 'moto'].includes(tipoEntrega(d.entrega.tipo)) && ['frete', 'pagamento', 'preparo', 'pronto'].includes(col)) h += campoFrete;
+  if (tipoEntrega(d.entrega.tipo) === 'local' && ['frete', 'pagamento', 'preparo', 'pronto'].includes(col)) h += `<button class="bt pri" data-a="pdParaMesa" data-id="${d.id}">${ic('table_restaurant')} Levar para uma mesa</button><div class="sub">Sem mesa ainda? Vai para o slot Consumo no local; quando a pessoa chegar, Trocar de mesa.</div>`;
+  if (!pg.confirmado) h += `<button class="bt verde bloco" data-a="confPg" data-id="${d.id}">${ic('task_alt')} Pago</button><div class="sub">Pagamento combinado no WhatsApp: marque quando cair, e a cozinha começa.</div>`;
+  const lembrete = (k, txt, icn, ok) => `<button class="lembrete ${ok ? 'ok' : ''}" data-a="pdLembrete" data-id="${d.id}" data-c="${k}">${ic(ok ? 'check_circle' : icn)} ${txt}${ok ? ` <small>${hora(ok)}</small>` : ''}</button>`;
+  if (col === 'pronto') h += lembrete('avisadoEm', 'Cliente avisado que está pronto', 'notifications', d.avisadoEm) + `<button class="bt pri" data-a="despachar" data-id="${d.id}">${ic('local_shipping')} Despachado</button>`;
+  if (col === 'despachado') h += `<button class="bt" data-a="posVenda" data-id="${d.id}">${ic('favorite')} Ir para o pós-venda</button>`;
+  if (col === 'posvenda') h += lembrete('avaliacaoEm', 'Pedi a avaliação no Google', 'star', d.avaliacaoEm);
+  if (['frete', 'pagamento', 'preparo'].includes(col)) h += `<div class="linha"><button class="bt txt verm" data-a="cancelarPedido" data-id="${d.id}">cancelar</button></div>`;
+  return h + '</div>';
 }
 const pedidoDe = id => S.delivery.find(x => x.id === id);
 A.sugFrete = d => { F['frete-' + d.id] = String(d.c).replace('.', ','); render(); };
@@ -2497,6 +2741,7 @@ A.pdEntrega = async d => {
   const ops = [{ op: 'update', c: 'delivery', id: d.id, data: { entrega: Object.assign({}, p.entrega, { tipo: novo || null }) } }];
   S.cards.filter(c => c.refId === d.id).forEach(c => ops.push({ op: 'update', c: 'cards', id: c.id, data: { entrega: novo || null } }));
   await DB.batch(ops);
+  if (novo === 'local') A.pdParaMesa({ id: d.id }); // v26: consumir no local pergunta a mesa
 };
 // v23 (JP, 27/11/2026): pedido do WhatsApp que vai pela moto do iFood. Depois de pedir a moto, o iFood dá um código;
 // a base digita aqui e ele aparece no despacho (TV), para quem despacha entregar o pacote certo ao motoboy.
@@ -2529,9 +2774,7 @@ A.salvarFrete = async d => {
   const pago = (p.pg && p.pg.confirmado) || p.nPedido > 1;
   await DB.update('delivery', d.id, { frete: v, status: !pago ? 'pagamento' : p.prontoEm ? 'pronto' : 'preparo' });
   await DB.set('fretes', uid(), { bairro: norm(p.entrega.bairro), valor: v, ts: agora(), por: quem() });
-  const atual = Object.assign({}, p, { frete: v });
-  if (p.pagamento === 'cartao') { try { const link = await criarLinkIP(atual, totalPedido(atual)); atual.pg = Object.assign({}, p.pg, { link }); await DB.update('delivery', d.id, { pg: atual.pg }); } catch (e) { toast(e.message); } }
-  abrirWaCasa(p.cliente.tel, msgCobranca(atual));
+  toast('Frete salvo: ' + R(v)); // v26: a cobrança é com JP no WhatsApp; o sistema não abre conversa
 };
 A.gerarLink = async d => {
   const p = pedidoDe(d.id);
@@ -2540,14 +2783,10 @@ A.gerarLink = async d => {
 };
 A.cobrar = d => { const p = pedidoDe(d.id); if (!p.pagamento) { toast('Marque PIX ou cartão'); return; } abrirWaCasa(p.cliente.tel, msgCobranca(p)); };
 CH.comprovante = (el, d) => { const p = pedidoDe(d.id); DB.update('delivery', d.id, { pg: Object.assign({}, p.pg, { comprovante: el.checked }) }); };
-A.confPg = d => confirmarPagamento(d.id, d.c);
-A.avisarPronto = d => {
-  const p = pedidoDe(d.id);
-  const t = tipoEntrega(p.entrega.tipo);
-  if (!t) { toast('Marque a entrega: Uber Flash ou moto iFood'); return; }
-  const txt = t === 'moto' ? `Oi, ${p.cliente.nome}! Seu pedido ${p.num} está pronto e a moto já vai sair. ${FRASE}` : MSG_UBER_PRONTO;
-  abrirWaCasa(p.cliente.tel, txt); DB.update('delivery', d.id, { avisadoEm: agora() });
-};
+// v26 (JP, 28/11/2026): "o botão que pergunta pago em pix ou cartão muda para um check de pago sem especificar"
+A.confPg = d => confirmarPagamento(d.id, 'WhatsApp');
+// Lembretes da trilha (v26): só marcam no sistema, com a hora; a mensagem ao cliente JP manda à mão no WhatsApp
+A.pdLembrete = d => { if (!['avisadoEm', 'avaliacaoEm'].includes(d.c)) return; const t = agora(); return DB.mutate('delivery', d.id, x => { if (!x) return undefined; x[d.c] = x[d.c] ? null : t; return x; }); };
 A.despachar = async d => {
   const p = pedidoDe(d.id);
   if (!(p.pg && p.pg.confirmado)) { if (!confirm('O pagamento ainda não foi confirmado. Despachar mesmo assim?')) return; }
@@ -2561,11 +2800,7 @@ A.despachar = async d => {
     comprovante: !!(p.pg && p.pg.comprovante), infinitepay: (p.pg && p.pg.ip) || null, abertaEm: p.ts, fechadaEm: agora(), por: quem()
   });
 };
-A.posVenda = d => {
-  const p = pedidoDe(d.id);
-  abrirWaCasa(p.cliente.tel, MSG_POS_VENDA);
-  DB.update('delivery', d.id, { status: 'fim', posVendaEm: agora() });
-};
+A.posVenda = d => mudaDoc('delivery', d.id, { status: 'fim', posVendaEm: agora() });
 A.cancelarPedido = d => pedirAutorizacao('Cancelar o pedido?', async (pe, motivo) => {
   const p = pedidoDe(d.id);
   await DB.update('delivery', d.id, { status: 'cancelado', canceladoPor: pe.nome, canceladoEm: agora(), motivoCancel: motivo });
@@ -2573,6 +2808,101 @@ A.cancelarPedido = d => pedirAutorizacao('Cancelar o pedido?', async (pe, motivo
   await DB.batch(S.cards.filter(c => c.refId === d.id).map(c => ({ op: 'del', c: 'cards', id: c.id })));
   toast('Pedido cancelado');
 });
+// ---- consumir no local (v26, JP 28/11/2026) ----
+// "Pedido feito pelo WhatsApp para consumo no local: a opção de migrar para uma das mesas." Vai para uma mesa livre, junta
+// numa mesa aberta ou fica no slot "No local · Fulano" até a pessoa chegar (depois, Trocar de mesa). Os cards da cozinha
+// e do bar passam a mostrar a mesa; se já foi pago no WhatsApp, o pagamento entra na mesa como recebido.
+A.pdParaMesa = d => {
+  const p0 = pedidoDe(d.id); if (!p0) return; const pago = !!(p0.pg && p0.pg.confirmado); const nome1 = String(p0.cliente.nome || 'Cliente').split(' ')[0];
+  const livres = () => { const n = cfg().mesas || 14; const l = []; for (let i = 1; i <= n; i++) if (!S.mesas[String(i)]) l.push(String(i)); return l; };
+  const abertas = () => Object.keys(S.mesas).filter(k => { const m = S.mesas[k]; return m && !m.vinculo && !m.comandas && !m.grupo; }).sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+  abrirModal({
+    render: () => `<div class="entre"><h2>${ic('table_restaurant')} ${esc(nome1)} vai consumir no local</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+      <p class="sub" style="margin-top:0">O pedido #${p0.num} sai do WhatsApp do dia e entra na mesa, do jeito que já está na cozinha. ${pago ? 'O pagamento feito no WhatsApp entra na mesa como recebido.' : 'O pagamento fica para a mesa.'}</p>
+      <button class="bt pri bloco" data-a="slotLocal">${ic('schedule')} Slot Consumo no local (ainda não chegou)</button>
+      <div class="secao-t">Ou direto numa mesa livre</div><div class="chips mesas-chips">${livres().map(x => `<button class="chip" data-a="paraMesa" data-c="${x}">${x}</button>`).join('') || '<span class="sub">Nenhuma mesa livre.</span>'}</div>
+      ${abertas().length ? `<div class="secao-t">Ou junto de uma mesa aberta</div><div class="chips">${abertas().map(x => `<button class="chip" data-a="paraMesa" data-c="${esc(x)}">${esc(S.mesas[x].label || rotuloMesa(x))}</button>`).join('')}</div>` : ''}`,
+    slotLocal() { let n = 1; while (S.mesas['L' + n]) n++; return levarParaMesa(p0.id, 'L' + n, 'No local · ' + nome1); },
+    paraMesa(dd) { return levarParaMesa(p0.id, dd.c, ''); }
+  });
+};
+async function levarParaMesa(pid, mesaId, label) {
+  const p = pedidoDe(pid); if (!p) return; fecharModal();
+  // tudo calculado antes da transação (dentro dela não se lê S)
+  const t = agora(); const cs = S.cards.filter(c => c.refId === pid); const pago = !!(p.pg && p.pg.confirmado);
+  const nome1 = String(p.cliente.nome || 'Cliente').split(' ')[0]; const existe = !!S.mesas[mesaId];
+  const rot = label || (existe ? (S.mesas[mesaId].label || rotuloMesa(mesaId)) : rotuloMesa(mesaId));
+  // preço do salão quando ainda não pagou (o suco do delivery tem R$ 1 de embalagem); pago, fica o preço que foi pago
+  const itens = itensValidos(p.itens).map(it => { const x = clone(it); const pp = P[x.cod]; if (!pago && pp && pp.precoDelivery && r2(x.base) === r2(pp.precoDelivery)) x.base = pp.preco; x.enviado = true; x.enviadoEm = x.enviadoEm || t; x.cards = cs.filter(c => (c.blocos || []).some(b => b.item === x.uid)).map(c => c.id); return x; });
+  const pg = pago ? { forma: 'WhatsApp', valor: subtotal(p.itens), por: (p.pg && p.pg.por) || quem(), ts: (p.pg && p.pg.em) || t, obs: 'pago no WhatsApp (pedido #' + p.num + ')' } : null;
+  const nomeCard = label ? rot : rot + ' · ' + nome1; // o slot já leva o nome
+  await DB.mutate('mesas', mesaId, (m, ops) => {
+    if (m && (m.vinculo || m.comandas)) return undefined;
+    m = m || { id: mesaId, label: label || '', nomes: [nome1], itens: [], pagamentos: [], dez: !pago, clientes: [], abertaEm: t, por: quem(), log: [logLinha('abriu a mesa para o pedido #' + p.num + ' do WhatsApp')] };
+    m.itens = (m.itens || []).concat(itens); if (pg) m.pagamentos = (m.pagamentos || []).concat(pg);
+    if (p.cliente.tel && !(m.clientes || []).some(c => soDig(c.tel) === soDig(p.cliente.tel))) m.clientes = (m.clientes || []).concat({ nome: p.cliente.nome, tel: p.cliente.tel, ts: t, viaWhatsApp: true });
+    m.log = (m.log || []).concat(logLinha('recebeu o pedido #' + p.num + ' do WhatsApp (consumir no local)' + (pg ? ', já pago: ' + R(pg.valor) : '')));
+    ops.push({ op: 'update', c: 'delivery', id: pid, data: { status: 'mesa', mesa: mesaId, mesaEm: t } });
+    cs.forEach(c => ops.push({ op: 'update', c: 'cards', id: c.id, data: Object.assign({ refId: mesaId, origem: 'salao', ref: nomeCard, entrega: null, pgPendente: false }, c.status === 'aguardando' ? { status: 'fila', inicio: t } : {}) }));
+    return m;
+  });
+  toast('Pedido #' + p.num + ' agora está na ' + rot);
+}
+// ---- lançar pedido do WhatsApp na base (v26, JP 28/11/2026) ----
+// "Uma opção na área do WhatsApp para lançar um pedido manualmente, para casos extraordinários", com a mesma dinâmica de
+// escolhas do app do garçom. O pedido entra no quadro como se tivesse vindo do link (vai para a TV e para o relatório).
+let LP = null;
+const lpNovo = () => ({ itens: [], entrega: '', pago: false });
+A.lancarPedidoWa = () => { if (!LP) { LP = lpNovo(); F.lpNome = ''; F.lpTel = ''; F.lpBusca = ''; } abrirLancar(); };
+function abrirLancar() {
+  abrirModal({
+    foco: F.lpNome ? 'lpBusca' : 'lpNome', largo: true,
+    render() {
+      const tot = subtotal(LP.itens); const res = buscar(F.lpBusca || '');
+      return `<div class="entre"><h2>${ic('add_shopping_cart')} Lançar pedido do WhatsApp</h2><button class="bt-ic" data-a="fecharModal" title="Fechar (o rascunho fica guardado)">${ic('close')}</button></div>
+        <p class="sub" style="margin-top:0">Para o pedido que chegou por fora do link. Fica igual aos do link: TV, despacho e relatório.</p>
+        <div class="linha"><input id="lpNome" class="inp" style="flex:2;min-width:0" data-f="lpNome" autocomplete="off" placeholder="Nome do cliente" value="${esc(F.lpNome || '')}"><input id="lpTel" class="inp" style="flex:1;min-width:0" data-f="lpTel" inputmode="tel" autocomplete="off" placeholder="WhatsApp (opcional)" value="${esc(F.lpTel || '')}"></div>
+        <div class="pd-sec">Entrega</div><div class="chips">${ENTREGAS.map(([k, l, i]) => `<button class="chip ${LP.entrega === k ? 'on' : ''}" data-a="lpEnt" data-c="${k}">${ic(i)} ${l}</button>`).join('')}</div>
+        <div class="busca" style="margin-top:12px">${ic('search')}<input id="lpBusca" data-f="lpBusca" data-vivo autocomplete="off" placeholder="Código, nome ou abreviação do produto" value="${esc(F.lpBusca || '')}" data-enter="lpPrimeiro"></div>
+        ${res.length ? `<div class="resultados">${res.map(p => `<div class="res" data-a="lpProd" data-c="${p.cod}"><span class="cod">${p.cod}</span><span class="nm">${esc(p.nome)}${p.ab ? ` <span class="sub">${esc(p.ab)}</span>` : ''}</span><span class="pr">${R(p.precoDelivery || p.preco)}</span></div>`).join('')}</div>` : ''}
+        <div class="itens" style="margin-top:10px">${LP.itens.map((it, i) => `<div class="item"><div class="corpo"><div class="nm">${esc(it.nome)}</div>${descItem(it).map(l => `<div class="troca">${esc(l)}</div>`).join('')}</div><div class="pr">${R(precoItem(it))}</div><button class="bt-ic" data-a="lpTira" data-c="${i}">${ic('close')}</button></div>`).join('') || '<div class="vazio">Busque e toque nos produtos do pedido.</div>'}</div>
+        <label class="sub" style="display:flex;gap:8px;align-items:center;margin:12px 0"><input type="checkbox" data-f="lpPago" ${LP.pago ? 'checked' : ''} data-ch="lpPago"> Já pago (a cozinha começa na hora)</label>
+        <div class="entre rodape-m"><div><div class="sub">Itens</div><div style="font-size:22px;font-weight:500">${R(tot)}</div></div><div class="linha"><button class="bt txt verm" data-a="lpDescartar">Descartar</button><button class="bt pri grande" data-a="lpOk" ${LP.itens.length ? '' : 'disabled'}>${ic('send')} Lançar</button></div></div>`;
+    },
+    lpEnt(dd) { LP.entrega = LP.entrega === dd.c ? '' : dd.c; pintarModal(); },
+    lpTira(dd) { LP.itens.splice(+dd.c, 1); pintarModal(); },
+    lpPrimeiro() { const r = buscar(F.lpBusca || ''); if (r[0]) return this.lpProd({ c: r[0].cod }); },
+    lpProd(dd) {
+      const p = P[+dd.c]; if (!p) return; F.lpBusca = '';
+      const add = it => { LP.itens.push(it); abrirLancar(); };
+      if (p.tipo === 'adicional') { add(montarItem(Object.assign(novoMI(Object.assign({}, p, { tipo: 'simples' })), { delivery: true }))); return; }
+      if (!precisaModal(p)) { const MI = novoMI(p); MI.delivery = true; add(montarItem(MI)); return; }
+      modalItem(p, add, { delivery: true, botao: 'Pôr no pedido' });
+    },
+    lpDescartar() { LP = null; fecharModal(); },
+    async lpOk() {
+      const nome = String(F.lpNome || '').trim(); const tel = soDig(F.lpTel);
+      if (!nome) { toast('Digite o nome do cliente'); const el = $('#lpNome'); if (el) el.focus(); return; }
+      if (!LP.itens.length) return;
+      const c = await DB.mutate('config', 'main', x => { x.seqPedido = (x.seqPedido || 0) + 1; return x; });
+      const num = c.seqPedido; let nPedido = 1;
+      if (tel.length >= 10) { const cl = await DB.mutate('clientes', telWa(tel), x => { x = x || { nome, tel: telWa(tel), pedidos: 0, visitas: 0, criadoEm: agora() }; x.nome = x.nome || nome; x.pedidos = (x.pedidos || 0) + 1; x.ultimo = agora(); return x; }); nPedido = cl.pedidos; }
+      const id = 'p' + num + '-' + uid().slice(0, 4); const t = agora(); const pago = !!LP.pago;
+      const itens = LP.itens.map(i => Object.assign({}, i, { enviado: true }));
+      const ped = { id, num, ts: t, noiteId: noiteId(), cliente: { nome, tel }, nPedido, itens, entrega: { tipo: LP.entrega || null }, frete: 0, pagamento: null, status: pago ? 'preparo' : 'pagamento', pg: pago ? { confirmado: true, forma: 'WhatsApp', por: quem(), em: t } : { confirmado: false }, obs: '', manual: true, por: quem() };
+      const base = { origem: 'whatsapp', ref: nome.split(' ')[0] + ' · #' + num, refId: id, nPedido, status: pago ? 'fila' : 'aguardando', pgPendente: false, entrega: LP.entrega || null, criadoEm: t, inicio: t, ordem: t };
+      const ops = [];
+      ['cozinha', 'bar'].forEach(s => { const g = itens.filter(i => temSetor(i, s)); if (g.length) { const cd = cardNovo(s, g, base); ops.push({ op: 'set', c: 'cards', id: cd.id, data: cd }); } });
+      ops.push({ op: 'set', c: 'delivery', id, data: ped });
+      await DB.batch(ops);
+      LP = null; F.lpNome = ''; F.lpTel = ''; fecharModal();
+      toast('Pedido #' + num + ' lançado' + (pago ? ': já na cozinha' : ': aguardando o pagamento'));
+      if (ped.entrega.tipo === 'local') A.pdParaMesa({ id });
+    },
+    campo() {}
+  });
+}
+CH.lpPago = el => { if (LP) LP.pago = el.checked; pintarModal(); };
 
 // ================= iFood: colar texto ou print =================
 // Lê o texto copiado do Gestor de Pedidos do iFood (ou o texto de um print). Formato do gestor (noite teste de 23/11):
@@ -2673,13 +3003,20 @@ function lerIfood(txt) {
   }
   return out;
 }
+// v26 (JP, 27/11/2026): "Cogu Poró" do iFood não achava o Coguporó, e "Desafio Seu Trem" virava o combo do Lado B.
+// Agora o nome também se compara sem espaços (cogu poro = coguporo) e as palavras da marca (seu, trem) não contam na
+// comparação por partes: só o nome inteiro pode casar com elas.
+const MARCA_IF = new Set(['seu', 'trem', 'com', 'dos', 'das']);
 function melhorProduto(nome, tipo) {
-  const n = norm(nome); if (!n) return null;
+  const n = norm(nome); if (!n) return null; const nj = n.replace(/[^a-z0-9]/g, '');
   let best = null, bs = 0;
   C.itens.forEach(p => {
     if (tipo && p.tipo !== tipo) return;
-    const pn = norm(p.nome); let s = 0;
-    if (n.includes(pn)) s = 100 + pn.length; else { const ts = pn.split(' ').filter(t => t.length > 2); const hit = ts.filter(t => n.includes(t)).length; s = ts.length ? (hit / ts.length) * 80 : 0; }
+    const pn = norm(p.nome); const pj = pn.replace(/[^a-z0-9]/g, ''); let s = 0;
+    if (n.includes(pn)) s = 100 + pn.length;
+    else if (pj.length > 4 && nj.includes(pj)) s = 99 + pj.length;
+    else { const ts = pn.split(' ').filter(t => t.length > 2 && !MARCA_IF.has(t)); const hit = ts.filter(t => n.includes(t) || nj.includes(t.replace(/[^a-z0-9]/g, ''))).length; s = ts.length ? (hit / ts.length) * 80 : 0; }
+    if (!tipo && p.tipo === 'adicional') s -= 5; // item do pedido: o prato vence o adicional de mesmo nome (Coguporó)
     if (s > bs) { bs = s; best = p; }
   });
   return bs >= 50 ? best : null;
@@ -2819,7 +3156,7 @@ A.verVenda = d => {
         <div class="total-linha"><span>Subtotal</span><span>${R(v.subtotal)}</span></div><div class="total-linha"><span>10%</span><span>${R(v.dez || 0)}</span></div>${v.frete ? `<div class="total-linha"><span>Frete (fora da nota)</span><span>${R(v.frete)}</span></div>` : ''}
         <div class="total-linha forte"><span>Total da NFC-e</span><span>${R(v.total)}</span></div>
         <div class="secao-t">Como pagou</div>
-        ${(v.pagamentos || []).map(p => `<div class="total-linha"><span><b>${esc(formaCurta(p.forma))}</b> · ${esc(p.forma)}${p.ts ? ` <span class="sub">${hora(p.ts)}${p.por ? ' · ' + esc(p.por) : ''}</span>` : ''}</span><b>${R(p.valor)}</b></div>`).join('') || '<div class="sub">Sem pagamento registrado.</div>'}
+        ${(v.pagamentos || []).map(p => `<div class="total-linha"><span><b>${esc(formaCurta(p.forma))}</b> · ${esc(p.forma)}${p.comprovante ? ` <button class="tag ok" data-a="verComp" data-c="${esc(p.comprovante)}">${ic('receipt')} comprovante</button>` : ''}${p.ts ? ` <span class="sub">${hora(p.ts)}${p.por ? ' · ' + esc(p.por) : ''}</span>` : ''}</span><b>${R(p.valor)}</b></div>`).join('') || '<div class="sub">Sem pagamento registrado.</div>'}
         ${(v.pagamentos || []).length ? `<div class="pag-curto">${esc(pagCurto(v))}</div>` : ''}
         ${v.cancelado ? '' : `<button class="bt bloco grande ${nt ? 'verde' : 'pri'}" style="margin-top:12px" data-a="notaFeita">${ic(nt ? 'task_alt' : 'receipt_long')} ${nt ? 'Nota lançada' : 'Marcar a nota como lançada'}</button>${nt ? `<p class="sub" style="text-align:center;margin:6px 0 0">marcada por ${esc(nt.por)} às ${hora(nt.em)} · toque de novo para desmarcar</p>` : ''}`}
         <div class="linha" style="margin-top:12px"><button class="bt" data-a="vizinha" data-c="-1" ${i > 0 ? '' : 'disabled'}>${ic('chevron_left')} Anterior</button><span style="flex:1;text-align:center" class="sub">${i + 1} de ${lista.length}</span><button class="bt" data-a="vizinha" data-c="1" ${i < lista.length - 1 ? '' : 'disabled'}>Próxima ${ic('chevron_right')}</button></div>`;
@@ -2829,8 +3166,10 @@ A.verVenda = d => {
   });
 };
 function telaNoite() {
-  assinarPrecos(); assinarCompras(); // o CSV da noite leva as compras do dia seguinte
-  const n = cfg().noite || {}; const linkG = `${BQ}v=garcom&t=${n.token}`; const linkC = `${BQ}v=cozinha`;
+  const n = cfg().noite || {}; const linkG = `${BQ}v=garcom&t=${n.token}`; const linkC = `${BQ}v=cozinha`; const linkQ = `${BQ}v=conta`;
+  // v26 (JP, 28/11/2026): "pra ambos os acessos, um botão para abrir link"
+  const botoesLink = u => `<div class="linha" style="margin-top:8px"><button class="bt" data-a="copiar" data-c="${esc(u)}">${ic('content_copy')} Copiar</button><button class="bt ton" data-a="abrirLink" data-c="${esc(u)}">${ic('open_in_new')} Abrir link</button></div>`;
+  const pc = producao('cozinha').total, pb = producao('bar').total;
   const vs = S.vendas; const tot = r2(vs.reduce((s, v) => s + v.total, 0));
   const formas = {}; vs.forEach(v => (v.pagamentos || []).forEach(p => { formas[p.forma] = r2((formas[p.forma] || 0) + p.valor); }));
   const canais = {}; vs.forEach(v => { canais[v.canal] = r2((canais[v.canal] || 0) + v.total); });
@@ -2838,10 +3177,14 @@ function telaNoite() {
   const descs = descontosDaNoite(); const totDesc = r2(descs.reduce((s, x) => s + (x.valor || 0), 0));
   let h = `<div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))">
     <div class="card"><h3>${ic('smartphone')} Link dos garçons desta noite</h3><div class="qr" data-qr="${esc(linkG)}"></div><div class="copia">${esc(linkG)}</div>
-      <div class="linha" style="margin-top:8px"><button class="bt" data-a="copiar" data-c="${esc(linkG)}">${ic('content_copy')} Copiar</button></div><p class="sub">O link muda a cada "Nova noite". Cada um entra com o próprio código.</p></div>
+      ${botoesLink(linkG)}<p class="sub">O link muda a cada "Nova noite". Cada um entra com o próprio código.</p></div>
     <div class="card"><h3>${ic('tv')} Cozinha (celular da TV)</h3><div class="qr" data-qr="${esc(linkC)}"></div><div class="copia">${esc(linkC)}</div>
-      <div class="linha" style="margin-top:8px"><button class="bt" data-a="copiar" data-c="${esc(linkC)}">${ic('content_copy')} Copiar</button></div>
+      ${botoesLink(linkC)}
       <p class="sub">Abre no celular da cozinha, entra com um código de cozinha ou gerente e espelha na TV com o celular deitado.</p></div>
+    <div class="card"><h3>${ic('qr_code_2')} QR das plaquinhas (conta)</h3><div class="qr" data-qr="${esc(linkQ)}"></div><div class="copia">${esc(linkQ)}</div>
+      ${botoesLink(linkQ)}
+      <p class="sub">Fixo, para imprimir nas plaquinhas das mesas. O cliente lê, diz a mesa e o nome e manda "quero a conta" no WhatsApp da casa; o pedido aparece em Contas para enviar, com o PDF.</p></div>
+    <button class="card prod-card" data-a="verProducao" data-c="ambos"><h3>${ic('task_alt')} Produção da noite</h3><div class="prod-big">${pc + pb}</div><div class="sub">cozinha ${pc} · bar ${pb} · toque para ver o detalhe</div></button>
     <div class="card"><h3>${ic('dark_mode')} Noite</h3><p>Começou ${dataBR(n.inicio)} às ${hora(n.inicio)}.</p><p class="sub">Nova noite: novo link dos garçons, limpa a fila da cozinha e começa outro relatório. Mesas abertas impedem.</p>
       <button class="bt verm" data-a="novaNoite">${ic('restart_alt')} Nova noite</button></div></div>`;
   if (!podeSensivel()) return h + `<div style="margin-top:20px">${avisoGestor('Relatório da noite e conferência do caixa')}</div>`;
@@ -2869,13 +3212,13 @@ function dadosDaNoite() {
   ok.forEach(v => { (v.itens || []).forEach(i => { itens[i.nome] = (itens[i.nome] || 0) + 1; }); const hh = hora(v.fechadaEm).slice(0, 2) + 'h'; porHora[hh] = (porHora[hh] || 0) + 1; });
   const formas = {}, canais = {}; ok.forEach(v => { (v.pagamentos || []).forEach(p => { formas[p.forma] = r2((formas[p.forma] || 0) + p.valor); }); canais[v.canal] = r2((canais[v.canal] || 0) + v.total); });
   const descs = descontosDaNoite(); const ci = consumoValidos();
-  const amanha = pcDoc(pcDiaSeguinte(inicioDaNoite(S.ui.noiteVer || noiteId()))); const tt = amanha ? pcTotais(amanha) : null;
+  const atual = (S.ui.noiteVer || noiteId()) === noiteId(); const pc = producao('cozinha'), pb = producao('bar');
   return { noite: S.ui.noiteVer || noiteId(), inicio: dataBR(inicioDaNoite(S.ui.noiteVer || noiteId())), vendas: ok.length, canceladas: vs.length - ok.length, total: r2(ok.reduce((s, v) => s + v.total, 0)), dezPorCento: r2(ok.reduce((s, v) => s + (v.dez || 0), 0)),
     ticketMedio: ok.length ? r2(ok.reduce((s, v) => s + v.total, 0) / ok.length) : 0, porCanal: canais, porForma: formas, vendasPorHora: porHora,
     maisVendidos: Object.entries(itens).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([n, q]) => n + ' ×' + q),
     descontos: descs.map(x => (x.nome || '') + ' ' + (x.pct || '') + '% (' + R(x.valor || 0) + ')' + (x.motivo ? ' · ' + x.motivo : '')),
     consumoInterno: ci.map(c => c.qtd + '× ' + c.item + ' · ' + c.tipo + (c.motivo ? ' · ' + c.motivo : '')),
-    comprasDeAmanha: tt ? { previsto: tt.total, locais: tt.locais.length, itens: tt.itens, semPreco: tt.sem, tarefas: (amanha.tarefas || []).length } : null };
+    producao: atual ? { cozinha: Object.assign({ total: pc.total }, pc.g), bar: Object.assign({ total: pb.total }, pb.g) } : null };
 }
 function telaResumoIA() {
   const id = S.ui.noiteVer || noiteId(); assinarResumo(id); const d = S.resumoIA;
@@ -2969,6 +3312,7 @@ function telaConferencia() {
   void inputConf; void dif; void num; void pixOk;
   h += `<div class="card cruza-fiscal" style="margin-bottom:10px"><h3 style="margin-top:0">${ic('fact_check')} PIX e maquininha: o fiscal confere</h3>
     <div class="kpis" style="margin:6px 0 8px"><div class="kpi"><div class="v">${pix.length}</div><div class="l">PIX · ${R(soma(pix))}</div></div><div class="kpi"><div class="v">${R(sysCred)}</div><div class="l">crédito na maquininha (sistema)</div></div><div class="kpi"><div class="v">${R(sysDeb)}</div><div class="l">débito na maquininha (sistema)</div></div></div>
+    ${pix.length ? `<div class="pix-comp">${pix.map(p => `<div class="entre"><span>${p.ts ? hora(p.ts) : ''} · ${esc(p.ref)} · ${esc(p.por || '')} · <b>${R(p.valor)}</b></span>${p.comprovante ? `<button class="tag ok" data-a="verComp" data-c="${esc(p.comprovante)}">${ic('receipt')} ver comprovante</button>` : p.canal === 'salao' ? '<span class="tag aviso">sem foto</span>' : '<span class="sub">' + esc(p.canal) + '</span>'}</div>`).join('')}</div>` : ''}
     <p class="sub" style="margin:0">Vão na <b>Planilha (CSV)</b> da noite: cada PIX com hora, valor e código, os totais da maquininha e o dinheiro de cada garçom, com a orientação para o fiscal conferir no extrato do Itaú e no relatório da maquininha. No fechamento, no Claude, ele aponta qualquer divergência.</p></div>`;
   if (cancelados.length || estornos.length || descs.length) h += `<div class="card" style="margin-bottom:10px"><h3>${ic('gpp_maybe')} Cancelamentos, descontos e pagamentos tirados</h3>
     ${descs.map(x => `<div class="entre" style="padding:4px 0"><span>${esc(x.ref)} · <b>${esc(x.nome)}</b> · desconto de <b>${x.fixo != null ? R(x.fixo) : pctTxt(x.pct)}</b> (de ${R(x.cheio)}) · pediu ${esc(x.pediu || '?')} · autorizou <b>${esc(x.autorizou || '?')}</b>${x.motivo ? ' · ' + esc(x.motivo) : ''}</span><span style="color:var(--laranja)">−${R(x.valor)} ${x.ts ? '<span class="sub">' + hora(x.ts) + '</span>' : ''}</span></div>`).join('')}
@@ -3004,8 +3348,8 @@ function telaCaixa() {
 CH.verNoite = el => { S.ui.noiteVer = el.value; assinarVendas(el.value); render(); };
 A.imprimir = () => window.print();
 // Planilha (CSV) da noite (v22, JP 27/11/2026): um arquivo leva tudo ao fiscal. Orientação dos cruzamentos no topo;
-// vendas com o pagamento do jeito que a mesa passou; consumo interno e descontos; compras e tarefas do dia seguinte
-// (os apontamentos da aba Compras); PIX um a um, maquininha e dinheiro por garçom para o fiscal cruzar.
+// vendas com o pagamento do jeito que a mesa passou; consumo interno e descontos; a produção da noite (v26; as
+// compras saíram do sistema); PIX um a um (com a foto do comprovante), maquininha e dinheiro por garçom para o fiscal cruzar.
 A.csv = () => {
   const id = S.ui.noiteVer || noiteId(); const d = dataBR(inicioDaNoite(id)); const n2 = v => (+v || 0).toFixed(2).replace('.', ',');
   const pgs = pagamentosDaNoite(); const pix = pgs.filter(p => /PIX/.test(p.forma)); const maq = f => r2(pgs.filter(p => p.canal === 'salao' && p.forma === f).reduce((s, p) => s + p.valor, 0));
@@ -3015,7 +3359,7 @@ A.csv = () => {
     ['2. Confira o crédito e o débito da seção "Maquininha" com o relatório da maquininha do dia.'],
     ['3. Confira o dinheiro de cada garçom com o que foi entregue ao gerente.'],
     ['4. Consumo interno, cortesias, bonificações, descontos e perdas: lançar na aba Consumo interno pelo custo (R41), nunca pelo preço do cardápio.'],
-    ['5. Compras e tarefas do dia seguinte: separar o dinheiro de cada compra e, no dia, comparar a nota com o previsto.'],
+    ['5. PIX do salão: a foto do comprovante fica na base (Conferência do caixa); PIX sem foto merece atenção redobrada no extrato.'],
     ['6. No fechamento (no Claude), aponte a JP toda divergência encontrada, com valor e hora.'],
     [],
     ['VENDAS'], ['noite', 'hora', 'canal', 'marca', 'venda', 'pessoas', 'itens', 'subtotal', '10%', 'frete', 'total_nfce', 'como pagou', 'pagamentos (detalhe)']
@@ -3026,16 +3370,14 @@ A.csv = () => {
   ci.forEach(c => linhas.push([d, c.item, String(c.qtd), paraQuem(c), c.tipo, obsConsumo(c)]));
   dsc.forEach(x => linhas.push([d, x.nome, '1', 'Cliente · ' + x.ref + ((x.nomes || []).length ? ' (' + x.nomes.join(', ') + ')' : ''), 'Desconto', [(x.fixo != null ? 'R$ ' + n2(x.fixo) : pctTxt(x.pct)) + ' na conta, −R$ ' + n2(x.valor) + ' pelo cardápio', x.motivo, 'autorizou ' + x.autorizou, 'pediu ' + x.pediu + (x.ts ? ' às ' + hora(x.ts) : '')].filter(Boolean).join(' · ')]));
   if (!ci.length && !dsc.length) linhas.push(['nada lançado nesta noite']);
-  const cid = pcDiaSeguinte(inicioDaNoite(id)); const cd = pcDoc(cid);
-  linhas.push([], ['COMPRAS E TAREFAS DE ' + pcRotuloDia(cid).toUpperCase() + ' (aba Compras e tarefas)']);
-  if (cd && ((cd.locais || []).length || (cd.tarefas || []).length)) {
-    const tt = pcTotais(cd); linhas.push(['local', 'quem compra', 'item', 'previsto', 'fonte do preço', 'comprado', 'gasto real do local']);
-    tt.locais.forEach(({ l, total }) => { (l.itens || []).forEach(i => { const p = pcPreco(i, l.nome); linhas.push([l.nome, l.quem || '', i.txt, p.total != null ? n2(p.total) : 'sem preço', (PC_TAG[p.fonte] || PC_TAG.sem)[1], i.feito ? 'sim' : '', '']); }); linhas.push([l.nome, l.quem || '', 'TOTAL DO LOCAL', n2(total), '', '', l.real ? n2(numBR(l.real)) : 'na nota']); });
-    linhas.push(['', '', 'TOTAL PREVISTO', n2(tt.total)]);
-    (cd.tarefas || []).forEach((t, i) => linhas.push(['tarefa ' + (i + 1), t.quem || '', t.txt, '', '', t.feita ? 'feita' : '']));
-  } else linhas.push(['nenhuma lista para ' + pcDM(cid)]);
-  linhas.push([], ['PIX DA NOITE (conferir no extrato do Itaú)'], ['hora', 'venda', 'garçom', 'valor', 'código', 'QR do sistema']);
-  pix.forEach(p => linhas.push([p.ts ? hora(p.ts) : '', p.ref, p.por || '', n2(p.valor), p.txid || '', p.qr ? 'sim' : '']));
+  // v26 (JP, 28/11/2026): as compras saíram do sistema; no lugar, a produção da noite (só da noite atual: os cards
+  // feitos de noites antigas são apagados na Nova noite)
+  if (id === noiteId()) {
+    linhas.push([], ['PRODUÇÃO DA NOITE (o que foi marcado FEITO)'], ['setor', 'tipo', 'quantidade']);
+    ['cozinha', 'bar'].forEach(s => { const p = producao(s); p.ordem.filter(k => p.g[k]).forEach(k => linhas.push([s, k, String(p.g[k])])); linhas.push([s, 'TOTAL', String(p.total)]); });
+  }
+  linhas.push([], ['PIX DA NOITE (conferir no extrato do Itaú)'], ['hora', 'venda', 'garçom', 'valor', 'código', 'QR do sistema', 'foto do comprovante']);
+  pix.forEach(p => linhas.push([p.ts ? hora(p.ts) : '', p.ref, p.por || '', n2(p.valor), p.txid || '', p.qr ? 'sim' : '', p.comprovante ? 'sim (na base)' : p.canal === 'salao' ? 'não' : '']));
   linhas.push(['', '', 'TOTAL PIX', n2(pix.reduce((s, p) => s + p.valor, 0))]);
   linhas.push([], ['MAQUININHA (salão, conferir no relatório da maquininha)'], ['crédito no sistema', n2(maq('Crédito'))], ['débito no sistema', n2(maq('Débito'))]);
   const din = {}; pgs.forEach(p => { if (p.forma === 'Dinheiro' && p.por) din[p.por] = r2((din[p.por] || 0) + p.valor); });
@@ -3053,7 +3395,7 @@ A.novaNoite = () => {
     const antiga = cfg().noite; const nova = novaNoiteObj();
     await DB.mutate('config', 'main', c => { c.noites = [{ id: antiga.id, inicio: antiga.inicio, fim: agora() }].concat(c.noites || []).slice(0, 60); c.noite = nova; return c; });
     const ops = S.cards.filter(c => c.status === 'feito').map(c => ({ op: 'del', c: 'cards', id: c.id }));
-    S.delivery.filter(d => ['fim', 'cancelado', 'despachado'].includes(d.status)).forEach(d => ops.push({ op: 'del', c: 'delivery', id: d.id }));
+    S.delivery.filter(d => ['fim', 'cancelado', 'despachado', 'mesa'].includes(d.status)).forEach(d => ops.push({ op: 'del', c: 'delivery', id: d.id }));
     await DB.batch(ops);
     S.ui.noiteVer = nova.id; assinarVendas(nova.id);
     toast('Nova noite aberta por ' + p.nome + '. Mande o link novo aos garçons.');
@@ -4340,18 +4682,17 @@ const JORNADA = [
     ['teste', 'Modo de teste: abrir 3 mesas e ver todas as telas funcionando (garçom, cozinha, bebidas)', { a: 'modoTeste', rot: 'Modo de teste' }],
     ['som', 'Som do bip ligado e tela sempre acesa na TV da cozinha'],
     ['abertura', 'Abertura do front ou do back, conforme a função do dia: conferir o material físico e executar']] },
-  { ic: 'shopping_cart', cor: '#e8710a', t: 'Durante a noite', s: 'compras, tarefas e consumo', itens: [
-    ['limpa', 'Limpar a lista de compras e tarefas da noite anterior', { aba: 'compras', rot: 'Compras e tarefas' }],
-    ['quadro', 'Escrever no quadro o que falta para esta noite; o que acabar, avisar para entrar na lista'],
-    ['consumo', 'Consumo interno e perdas sempre em dia (prancheta ou na hora, quando alguém avisar)', { ci: 1, rot: 'Consumo interno' }],
-    ['lista', 'No fim da noite, inserir a lista no sistema para gerar a do dia seguinte, organizada', { aba: 'compras', rot: 'Inserir a lista' }]] },
+  // v26 (JP, 28/11/2026): as listas de compras saíram do sistema; a etapa 4 fica com o que a noite pede de controle
+  { ic: 'shopping_cart', cor: '#e8710a', t: 'Durante a noite', s: 'produção, PIX e consumo', itens: [
+    ['leva', 'Cozinha conduzindo por leva: Começar leva e puxar os pedidos novos com + LEVA', { aba: 'cozinha', rot: 'Cozinha' }],
+    ['pixfoto', 'Todo PIX da mesa com a foto do comprovante (botão embaixo do QR)'],
+    ['consumo', 'Consumo interno e perdas sempre em dia (prancheta ou na hora, quando alguém avisar)', { ci: 1, rot: 'Consumo interno' }]] },
   { ic: 'dark_mode', cor: '#202124', t: 'Fechar a noite', s: 'conferir e encerrar', itens: [
     ['mesas', 'Todas as mesas e comandas fechadas'],
     ['relat', 'Ler o relatório e o resumo da noite (IA)', { aba: 'noite', rot: 'Relatório' }],
     ['caixa', 'Fechar o caixa: PIX no extrato, maquininha e dinheiro de cada garçom', { aba: 'noite', rot: 'Conferência' }],
     ['notas', 'Lançar as notas e exportar a conversa do fiscal para o fechamento'],
     ['areas', 'Conferir o fechamento das áreas (material físico) e executar'],
-    ['listaF', 'Conferir a lista e as tarefas de amanhã', { aba: 'compras', rot: 'Compras e tarefas' }],
     ['carregar', 'Celulares e maquininha para carregar'],
     ['fim', 'Encerrar o expediente']] }
 ];
@@ -4362,12 +4703,12 @@ function dicaJornada(k) {
   if (k === 'noite') return n.inicio ? 'noite atual: ' + dataBR(n.inicio) + ' às ' + hora(n.inicio) : '';
   if (k === 'mesas') { const ab = Object.values(S.mesas).filter(m => !m.vinculo && !m.grupo).length + Object.values(S.mesas).filter(m => m.grupo).length; return ab ? ab + ' aberta(s) agora' : 'nenhuma aberta'; }
   if (k === 'consumo') { const c = consumoValidos().length; return c ? c + ' lançamento(s) nesta noite' : ''; }
-  if (k === 'lista' || k === 'listaF') { const d = pcDoc(pcDiaSeguinte()); const n2 = d ? (d.locais || []).reduce((s, l) => s + (l.itens || []).length, 0) : 0; return n2 ? n2 + ' itens na lista de amanhã' : 'lista de amanhã vazia'; }
+  if (k === 'leva') { const nl = levaAtual(filaDe('cozinha')).length; return nl ? nl + ' pedido(s) na leva agora' : ''; }
   if (k === 'garcom') return (cfg().pessoas || []).filter(p => p.papel === 'garcom').length + ' gerente(s) de mesas na equipe';
   return '';
 }
 function telaJornada() {
-  assinarJornada(noiteId()); assinarCompras();
+  assinarJornada(noiteId());
   const ch = (S.jornada && S.jornada.checks) || {};
   const prog = JORNADA.map(e => ({ feitos: e.itens.filter(i => ch[i[0]]).length, total: e.itens.length }));
   const agoraE = Math.max(0, prog.findIndex(p => p.feitos < p.total)); const fim = prog.every(p => p.feitos === p.total);
@@ -4406,10 +4747,12 @@ TELAS.base = () => {
   if (!S.eu) return telaLogin('Plataforma base', CELULAR ? SOCIOS : ACESSO_TOTAL, CELULAR ? '<p class="sub" style="color:var(--azul-esc)">No celular, a base completa abre só com código de sócio.</p>' : '');
   if (CELULAR && !SOCIOS.includes(S.eu.papel)) return `<div class="pag-estreita" style="padding-top:48px"><div class="card plano" style="text-align:center"><h1>${ic('smartphone')} Base no celular: só sócio</h1><p class="sub">Use a base no computador ou o app do garçom pelo link da noite.</p><button class="bt" data-a="sair">${ic('logout')} Trocar de pessoa</button></div></div>`;
   assinarFicha(); if (FICHA_DB && FICHA_DB.resumoPendente && !resumoRefeito && ACESSO_TOTAL.includes(S.eu.papel)) { resumoRefeito = true; salvarFicha(f => { delete f.resumoPendente; }, 'resumo recalculado depois da importação do fiscal'); }
+  if (S.ui.aba === 'compras') S.ui.aba = 'jornada'; // v26: Compras e tarefas saiu do sistema
+  if (S.ui.aba === 'bebidas') S.ui.aba = 'areas';
   const aba = S.ui.aba || 'jornada';
   const nPg = S.delivery.filter(d => ['frete', 'pagamento'].includes(colunaPedido(d))).length;
   if (S.ui.aba === 'bebidas') S.ui.aba = 'areas'; // a aba Bebidas virou Áreas (v24)
-  const abas = [['jornada', 'route', 'Jornada'], ['mesas', 'table_restaurant', 'Mesas ao vivo'], ['cozinha', 'skillet', 'Cozinha'], ['areas', 'dashboard', 'Áreas', filaDe('bar').length + despachoLista().length], ['whatsapp', 'chat', 'WhatsApp do dia', nPg], ['ifood', 'delivery_dining', 'iFood'], ['noite', 'dark_mode', 'Noite e relatório'], ['compras', 'shopping_cart', 'Compras e tarefas'], ['cardapio', 'menu_book', 'Cardápio'], ['ficha', 'receipt_long', 'Ficha técnica'], ['equipe', 'group', 'Equipe e loja']];
+  const abas = [['jornada', 'route', 'Jornada'], ['mesas', 'table_restaurant', 'Mesas ao vivo'], ['cozinha', 'skillet', 'Cozinha'], ['areas', 'dashboard', 'Áreas', filaDe('bar').length + despachoLista().length], ['whatsapp', 'chat', 'WhatsApp do dia', nPg], ['ifood', 'delivery_dining', 'iFood'], ['noite', 'dark_mode', 'Noite e relatório'], ['cardapio', 'menu_book', 'Cardápio'], ['ficha', 'receipt_long', 'Ficha técnica'], ['equipe', 'group', 'Equipe e loja']];
   let corpo;
   if (aba !== 'noite') assinarConsumo(noiteId());
   if (aba === 'jornada') corpo = `<div class="pag-estreita" style="padding:0;max-width:980px">${telaJornada()}</div>`;
@@ -4421,7 +4764,7 @@ TELAS.base = () => {
   else if (aba === 'whatsapp') corpo = telaWhatsApp();
   else if (aba === 'ifood') corpo = `<div class="pag-estreita" style="padding:0;max-width:760px">${telaIfood()}</div>`;
   else if (aba === 'noite') { if (!S.ui.noiteVer) { S.ui.noiteVer = noiteId(); } assinarVendas(S.ui.noiteVer); assinarConf(S.ui.noiteVer); assinarConsumo(S.ui.noiteVer); corpo = telaNoite(); }
-  else if (aba === 'compras') corpo = telaCompras();
+  // (v26) a aba Compras e tarefas saiu do sistema (JP, 28/11/2026)
   else if (aba === 'cardapio') corpo = telaCardapio();
   else if (aba === 'ficha') corpo = telaFicha();
   else corpo = telaEquipe();
@@ -4455,7 +4798,7 @@ TELAS.cozinha = () => {
   // v24: painel de uma área só, para o tablet de cada estação (?v=cozinha&painel=bebidas|frituras|despacho)
   const painel = AREAS.find(([a]) => a === PARAMS.get('painel'));
   if (!S.eu) return telaLogin(painel ? 'Painel: ' + painel[2] : 'Painel da cozinha', PAPEIS_COZINHA.concat(ACESSO_TOTAL, painel && painel[0] === 'bebidas' ? ['garcom'] : []));
-  if (painel) return `<div class="tv"><div class="tv-topo"><b style="font-size:20px">${ic(painel[1])} ${esc(painel[2])}</b><span class="esp" style="flex:1"></span>${!somOk() ? `<button class="bt-tv som" data-a="ligarSom">${ic('volume_off')} Ligar o som</button>` : ''}${pilulaRede()}<span style="font-size:22px;font-weight:700" data-relogio>${hora(agora())}</span><button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button></div>${painelArea(painel[0])}</div>`;
+  if (painel) return `<div class="tv"><div class="tv-topo"><b style="font-size:20px">${ic(painel[1])} ${esc(painel[2])}</b>${painel[0] === 'bebidas' ? chipProducao('bar') : ''}<span class="esp" style="flex:1"></span>${botaoSom()}${pilulaRede()}<span style="font-size:22px;font-weight:700" data-relogio>${hora(agora())}</span><button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button></div>${painelArea(painel[0])}</div>`;
   return `<div class="tv">${telaFilaCozinha(false)}</div>`;
 };
 
@@ -4489,6 +4832,34 @@ A.cliEntrar = async () => {
   S.ui.feitoCli = nome; render();
   location.href = wa(cfg().whatsapp || WA_CASA, msgContaCli(S.mesaCli, nome));
 };
+// --- plaquinha da mesa: pedir a conta (v26, JP 29/11/2026) ---
+// "Um QR Code para pôr em plaquinhas nas mesas: quando me pedirem a conta, peço para lerem o QR e recebem a conta no
+// WhatsApp. Ao ler, pergunte a mesa e o nome." O cliente escolhe a mesa e diz o nome; o pedido entra em Contas para
+// enviar (base) e abre a conversa com a casa já escrita. JP baixa o PDF da conta (com a divisão) e manda à mão.
+TELAS.conta = () => {
+  const topo = `<div class="cli-topo"><div class="n">${esc(NOME_CURTO)}</div><div class="frase">${esc(FRASE)}</div></div>`;
+  if (S.cfg === undefined) return topo + '<div class="carregando">Carregando…</div>';
+  const casa = cfg().whatsapp || WA_CASA; const n = cfg().mesas || 14; const sel = F.pqMesa || '';
+  if (S.ui.pqFeito) return topo + `<div class="pag-estreita"><div class="card" style="text-align:center"><h2>${ic('check_circle')} Pronto, ${esc(S.ui.pqFeito.nome)}!</h2><p>Mande a mensagem que abriu no WhatsApp: a conta da ${esc(S.ui.pqFeito.rot)} chega em seguida, na sua conversa com o Seu Trem.</p>
+    <a class="bt verde grande bloco" href="${esc(wa(casa, msgPlaquinha(S.ui.pqFeito.rot, S.ui.pqFeito.nome)))}">${ic('chat')} Abrir a conversa com o Seu Trem</a></div></div>`;
+  const mesas = []; for (let i = 1; i <= n; i++) mesas.push(String(i));
+  return topo + `<div class="pag-estreita"><div class="card"><h2 style="margin-top:0">${ic('receipt_long')} Sua conta no WhatsApp</h2>
+    <p class="sub" style="margin-top:0">Em qual mesa vocês estão?</p>
+    <div class="chips mesas-chips">${mesas.map(x => `<button class="chip ${sel === x ? 'on' : ''}" data-a="pqMesa" data-c="${x}">${x}</button>`).join('')}</div>
+    <div style="margin-top:14px">${campo('Seu nome', 'pqNome', '')}</div>
+    <button class="bt verde grande bloco" data-a="pqPedir" ${sel ? '' : 'disabled'}>${ic('chat')} Pedir a conta no WhatsApp</button>
+    <p class="sub" style="margin-bottom:0">A conta chega na sua conversa com o Seu Trem, com a divisão por pessoa. O pagamento é com o atendente, na maquininha ou no PIX.</p></div></div>`;
+};
+const msgPlaquinha = (rot, nome) => 'Oi, quero a conta 🙋 Estou na ' + rot + (nome ? ', sou ' + nome : '') + '.';
+A.pqMesa = d => { F.pqMesa = d.c; render(); };
+A.pqPedir = async () => {
+  const id = F.pqMesa; const nome = String(F.pqNome || '').trim(); if (!id) { toast('Escolha a mesa'); return; }
+  if (!nome) { toast('Diga o seu nome'); const el = document.getElementById('pqNome'); if (el) el.focus(); return; }
+  const rot = 'Mesa ' + id; const t = agora();
+  try { await DB.mutate('mesas', id, m => { if (!m) return undefined; m.clientes = (m.clientes || []).concat({ nome, tel: '', ts: t, pediuEm: t, plaquinha: true }); m.log = (m.log || []).concat({ t, quem: nome, o: 'pediu a conta pela plaquinha da mesa (WhatsApp)' }); return m; }); } catch (e) { console.warn(e); }
+  S.ui.pqFeito = { nome, rot }; render();
+  location.href = wa(cfg().whatsapp || WA_CASA, msgPlaquinha(rot, nome));
+};
 // --- página de pedido (delivery do WhatsApp) ---
 let CARRINHO = LS.get('st-carrinho', []);
 function salvarCarrinho() { LS.set('st-carrinho', CARRINHO); }
@@ -4496,7 +4867,7 @@ function salvarCarrinho() { LS.set('st-carrinho', CARRINHO); }
 const CATS_PEDIDO = {
   'Circuito 2026': { ic: 'emoji_events', cor: '#b06000', bg: '#fef7e0', titulo: 'Circuito 2026 · lançamento' },
   'Burguers': { ic: 'lunch_dining', cor: '#c5221f', bg: '#fce8e6', sub: 'Todos no pão brioche artesanal. Versão sem trigo: pão sem glúten +R$ 5.' },
-  'Combo do burguer': { ic: 'fastfood', cor: '#9334e6', bg: '#f3e8fd', titulo: 'Complete com o combo', sub: 'Na compra de qualquer burguer: fritas + brownie ou alfajor + bebida.' },
+  'Combo do burguer': { ic: 'fastfood', cor: '#9334e6', bg: '#f3e8fd', titulo: 'Complete com o combo', sub: 'Só na compra de um burguer: escolha o burguer e leve junto fritas + brownie ou alfajor + bebida.' },
   'Aperitivos': { ic: 'tapas', cor: '#188038', bg: '#e6f4ea', titulo: 'Aperitivos para começar ou dividir' },
   'Combos da mesa': { ic: 'dinner_dining', cor: '#1a73e8', bg: '#e8f0fe', titulo: 'Combos para dividir' },
   'Acompanhamentos e sobremesas': { ic: 'icecream', cor: '#d01884', bg: '#fde7f3', titulo: 'Acompanhamentos e doces' },
@@ -4540,7 +4911,7 @@ function inclusosDe(p) {
 }
 function precoCard(p) {
   if (p.precoLivre) return 'R$ 17 a 30';
-  if (p.tipo === 'comboBurguer') return '+ ' + R(p.preco);
+  if (p.tipo === 'comboBurguer') return '+ ' + R(p.preco) + ' no burguer';
   if (p.cod === 41 || p.cod === 42) return 'a partir de ' + R(p.preco);
   if (p.grupos && p.grupos.some(g => g.ops.some(o => o.mais))) return 'a partir de ' + R(p.precoDelivery || p.preco);
   return R(p.precoDelivery || p.preco);
@@ -4553,6 +4924,7 @@ function cardProduto(p) {
     <div class="pc-corpo"><div class="pc-nome">${esc(p.nome)}</div>
     ${inc ? htmlInclusos(inc) : (p.desc ? `<div class="pc-desc">${esc(p.desc)}</div>` : '')}
     ${p.economia ? `<div class="pc-eco">${esc(p.economia.split('·').pop().trim())}</div>` : ''}
+    ${p.tipo === 'comboBurguer' ? `<div class="so-burguer">${ic('info')} Só na compra de um burguer</div>` : ''}
     <div class="pc-pe"><b>${precoCard(p)}</b><span class="pc-add">${ic('add')}</span></div></div></button>`;
 }
 function topoPedido(compacto) {
@@ -4598,7 +4970,7 @@ TELAS.pedido = () => {
   h += `<div class="cats-nav" data-rola="cats">${cats.map(c => `<button class="cat-chip" data-a="irCat" data-c="${esc(c.n)}">${ic(CATS_PEDIDO[c.n].ic)} ${esc(c.n)}</button>`).join('')}</div>`;
   h += `<div class="pag-estreita pedido" style="padding-bottom:110px">
     <div class="busca" style="margin:4px 0 14px">${ic('search')}<input id="buscaCli" data-f="buscaCli" data-vivo placeholder="Buscar no cardápio" value="${esc(F.buscaCli || '')}" autocomplete="off"></div>`;
-  if (!q) h += `<div class="sec-t">Destaques da casa</div><div class="destaques" data-rola="destaques">${[P[50], P[30], P[43]].map(p => { const k = CATS_PEDIDO[p.cat]; return `<button class="dq${p.foto ? ' com-foto' : ''}" data-a="cliProd" data-c="${p.cod}" style="background:${k.bg}">${p.foto ? `<div class="dq-foto"><img src="${esc(p.foto)}" alt=""></div>` : `<div class="dq-ic" style="color:${k.cor}">${ic(icProd(p))}</div>`}${p.selo ? `<span class="selo-in">${esc(p.selo)}</span>` : ''}<b class="dq-n">${esc(p.cod === 30 ? 'Combo do burguer' : p.nome)}</b>${htmlInclusos(inclusosDe(p))}${p.economia ? `<div class="pc-eco">${esc(p.economia)}</div>` : ''}<div class="dq-p">${precoCard(p)}</div></button>`; }).join('')}</div>`;
+  if (!q) h += `<div class="sec-t">Destaques da casa</div><div class="destaques" data-rola="destaques">${[P[50], P[30], P[43]].map(p => { const k = CATS_PEDIDO[p.cat]; return `<button class="dq${p.foto ? ' com-foto' : ''}" data-a="cliProd" data-c="${p.cod}" style="background:${k.bg}">${p.foto ? `<div class="dq-foto"><img src="${esc(p.foto)}" alt=""></div>` : `<div class="dq-ic" style="color:${k.cor}">${ic(icProd(p))}</div>`}${p.selo ? `<span class="selo-in">${esc(p.selo)}</span>` : ''}<b class="dq-n">${esc(p.cod === 30 ? 'Combo do burguer' : p.nome)}</b>${p.cod === 30 ? `<div class="so-burguer">${ic('info')} Só na compra de um burguer</div>` : ''}${htmlInclusos(inclusosDe(p))}${p.economia ? `<div class="pc-eco">${esc(p.economia)}</div>` : ''}<div class="dq-p">${precoCard(p)}</div></button>`; }).join('')}</div>`;
   cats.forEach(c => {
     const k = CATS_PEDIDO[c.n];
     h += `<div class="sec" id="cat-${norm(c.n).replace(/\W+/g, '-')}"><div class="sec-t"><span class="sec-ic" style="background:${k.bg};color:${k.cor}">${ic(k.ic)}</span>${esc(k.titulo || c.n)}</div>${k.sub ? `<div class="sec-sub">${esc(k.sub)}</div>` : ''}<div class="grade-p">${c.i.map(cardProduto).join('')}</div></div>`;
@@ -4729,7 +5101,7 @@ async function iniciar() {
   else if (VIEW === 'garcom') { assinar(['config', 'mesas', 'cards']); }
   else if (VIEW === 'cozinha') { assinar(['config', 'cards']); }
   else if (VIEW === 'mesa') { assinar(['config']); DB.listenDoc('mesas', PARAMS.get('m'), m => { S.mesaCli = m; renderDados(); }); }
-  else if (VIEW === 'pedido') { assinar(['config']); }
+  else if (VIEW === 'pedido' || VIEW === 'conta') { assinar(['config']); }
   else if (VIEW === 'pago') { assinar(['config']); iniciarPago(); }
   else if (VIEW === 'lista') { iniciarLista(); }
   // Relógios no lugar, a cada 15 s, só nas telas da equipe; nada se redesenha por tempo (ver tique)
