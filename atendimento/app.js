@@ -2001,7 +2001,7 @@ A.receber = d => {
         <label class="total-linha" style="cursor:pointer"><span><input type="checkbox" data-ch="dez" data-id="${id}" ${m.dez !== false ? 'checked' : ''}> 10% (opcional)</span><span>${R(dez)}</span></label>
         <div class="total-linha forte"><span>Total</span><span>${R(dev)}</span></div>
         ${(m.pagamentos || []).map((p, i) => `<div class="total-linha"><span>${ic('check')} ${esc(p.forma)} <span class="sub">${hora(p.ts)} · ${esc(p.por)}</span></span><span>${R(p.valor)} <button class="bt-ic" data-a="tirarPg" data-i="${i}">${ic('close')}</button></span></div>`).join('')}
-        <div class="total-linha forte" style="color:${falta > 0.004 ? 'var(--vermelho)' : 'var(--verde)'}"><span>${falta > 0.004 ? 'Faltam' : falta < -0.004 ? 'Troco' : 'Tudo pago'}</span><span>${R(Math.abs(falta))}</span></div>`;
+        <div class="total-linha forte" style="color:${Math.abs(falta) > 0.004 ? 'var(--vermelho)' : 'var(--verde)'}"><span>${falta > 0.004 ? 'Faltam' : falta < -0.004 ? 'Passou do total' : 'Tudo pago'}</span><span>${R(Math.abs(falta))}</span></div>`;
       if (falta > 0.004) {
         h += `<div class="secao-t">Como pagou?</div><div class="chips">${['PIX', 'Crédito', 'Débito', 'Dinheiro'].map(f => `<button class="chip ${S.ui.forma === f ? 'on' : ''}" data-a="forma" data-c="${f}">${f}</button>`).join('')}</div>
           <div class="linha" style="margin-top:10px"><input id="valorR" class="inp" style="flex:1;font-size:20px" data-f="valorR" data-vivo inputmode="decimal" placeholder="${R(falta)}" value="${esc(F.valorR)}">
@@ -2013,6 +2013,9 @@ A.receber = d => {
             : `<p class="sub">Cadastre a chave PIX em Equipe e loja (base) para o QR aparecer aqui.</p>`;
         }
         h += `<button class="bt pri bloco grande" style="margin-top:12px" data-a="regPg" ${S.ui.forma && v > 0 ? '' : 'disabled'}>${ic('check')} ${S.ui.forma ? 'Recebido ' + R(v) + ' em ' + S.ui.forma : 'Escolha a forma'}</button>`;
+      } else if (falta < -0.004) {
+        // v25 (fiscal, 27/11/2026): pagamento acima do total não fecha (Mesa 5 de 26/11: R$ 148,50 lançados numa conta de R$ 143,00)
+        h += `<div class="card" style="margin-top:12px;background:var(--vermelho-cl);border-color:var(--vermelho)"><b style="color:var(--vermelho)">${ic('error')} Os pagamentos passam do total em ${R(-falta)}</b><div class="sub" style="margin-top:4px">Confira na maquininha o que foi cobrado de verdade e tire o pagamento errado (no ${ic('close')} ao lado dele, com o código do gerente). A mesa só fecha quando a soma for igual ao total.</div></div>`;
       } else {
         h += `<button class="bt verde bloco grande" style="margin-top:12px" data-a="fecharMesa">${ic('done_all')} Fechar a mesa</button>`;
       }
@@ -2025,10 +2028,14 @@ A.receber = d => {
       const falta = r2(tot + dez - (m.pagamentos || []).reduce((s, p) => s + p.valor, 0));
       const v = r2(F.valorR !== '' ? parseFloat(String(F.valorR).replace(',', '.')) : falta);
       if (!(v > 0)) return;
-      const pg = { forma: S.ui.forma, valor: v, por: quem(), ts: agora() };
+      // v25 (fiscal, 27/11/2026): no cartão e no PIX não existe troco; no dinheiro, o troco fica registrado e o valor é o da conta
+      if (v - falta > 0.004 && S.ui.forma !== 'Dinheiro') { toast('Passa do que falta (' + R(falta) + '). No ' + S.ui.forma + ' não há troco: confira o valor cobrado.'); return; }
+      const troco = S.ui.forma === 'Dinheiro' && v - falta > 0.004 ? r2(v - falta) : 0;
+      const pg = troco ? { forma: 'Dinheiro', valor: falta, recebido: v, troco, por: quem(), ts: agora() } : { forma: S.ui.forma, valor: v, por: quem(), ts: agora() };
+      if (troco) toast('Troco de ' + R(troco) + ' (recebido ' + R(v) + ')');
       if (S.ui.forma === 'PIX') { pg.txid = S.ui.txid; pg.qr = !!pixCopiaCola(v, S.ui.txid); pg.chave = (cfg().pix || {}).chave || ''; }
       const forma = S.ui.forma; F.valorR = ''; S.ui.forma = null; S.ui.txid = null;
-      const pr = DB.mutate('mesas', id, mm => { if (!mm) return undefined; mm.pagamentos = (mm.pagamentos || []).concat(pg); mm.log = (mm.log || []).concat(logLinha('recebeu ' + R(v) + ' em ' + forma + (pg.txid ? ' (PIX ' + pg.txid + ')' : ''))); return mm; });
+      const pr = DB.mutate('mesas', id, mm => { if (!mm) return undefined; mm.pagamentos = (mm.pagamentos || []).concat(pg); mm.log = (mm.log || []).concat(logLinha('recebeu ' + R(pg.valor) + ' em ' + forma + (pg.troco ? ' (pagou ' + R(pg.recebido) + ', troco ' + R(pg.troco) + ')' : '') + (pg.txid ? ' (PIX ' + pg.txid + ')' : ''))); return mm; });
       pintarModal(); await pr; pintarModal();
     },
     tirarPg(dd) {
@@ -2064,6 +2071,7 @@ async function fecharMesa(id) {
     if (!m) { motivo = 'A mesa já não está aberta'; return undefined; }
     const v = vendaDaMesa(m, id, t); const pago = r2((m.pagamentos || []).reduce((s, p) => s + p.valor, 0));
     if (v.total - pago > 0.004) { motivo = 'Ainda faltam ' + R(v.total - pago) + ' para fechar'; return undefined; }
+    if (pago - v.total > 0.004) { motivo = 'Os pagamentos passam do total em ' + R(pago - v.total) + ': tire o pagamento errado antes de fechar'; return undefined; }
     ops.push({ op: 'set', c: 'vendas', id: v.id, data: v }); venda = v; return null;
   });
   if (!venda) { toast(motivo || 'A mesa não fechou'); return false; }
@@ -2968,7 +2976,7 @@ function telaConferencia() {
     ${estornos.map(e => `<div class="entre" style="padding:4px 0"><span>${esc(e.ref)} · pagamento ${esc(e.forma)} tirado por ${esc(e.tiradoPor || '?')} · autorizou <b>${esc(e.autorizou || '?')}</b> · ${esc(e.motivo || '')}</span><span>${R(e.valor)} <span class="sub">${hora(e.tiradoEm)}</span></span></div>`).join('')}</div>`;
   h += `<div class="card sub" style="line-height:1.6"><b style="color:var(--txt)">Regras do antifraude</b><br>
     • O garçom tira um item só antes de enviar. Depois, só gerente ou sócio cancela, com código e motivo.<br>
-    • Pagamento registrado só sai com código do gerente; a mesa só fecha quando a soma bate com o total.<br>
+    • Pagamento registrado só sai com código do gerente; a mesa só fecha quando a soma é igual ao total, nem menos nem mais. No cartão e no PIX não há troco; no dinheiro, o troco fica registrado.<br>
     • Desconto no item (d100, d50, d5…) só com código de gerente ou sócio; aparece aqui com a %, o valor, quem pediu, quem autorizou e o motivo.<br>
     • O QR do PIX sai sempre do sistema, com a chave da casa e um código por cobrança; trocar a chave fica registrado e acende alerta aqui.<br>
     • A cozinha e o bar só produzem o que está na tela: nada sai sem estar lançado.<br>
