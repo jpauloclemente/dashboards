@@ -2,7 +2,9 @@
    Telas: ?v=base (computador) · ?v=garcom&t=TOKEN (celular do garçom) · ?v=cozinha (TV)
           ?v=mesa&m=3&k=... (cliente na mesa) · ?v=pedido (delivery pelo WhatsApp) · ?v=pago (volta da InfinitePay)
           ?v=lista&d=DIA&k=CHAVE (lista de compras e tarefas para quem compra, gerada na base)
-   Dados: Firebase Firestore (nuvem) ou modo local (ensaio num navegador só). */
+   Dados: Firebase Firestore (nuvem) ou modo local (ensaio num navegador só).
+   ARQUIVO GERADO (29/11/2026): não edite o app.js. Edite as partes em ..\app-partes e rode montar.ps1;
+   o MAPA-DO-CODIGO.md de lá diz o que mora em cada parte. */
 (function () {
 'use strict';
 
@@ -633,7 +635,7 @@ function aoMudarCards() {
   const atual = { cozinha: idsProd('cozinha'), bar: idsProd('bar') };
   if (vistos) {
     const novo = s => [...atual[s]].some(id => !vistos[s].has(id));
-    const painel = PARAMS.get('painel');
+    const painel = PARAMS.get('painel') || (S.eu && S.eu.papel === 'barista' ? 'bebidas' : null);
     if (VIEW === 'cozinha' && SOM_LIGADO && novo(painel === 'bebidas' ? 'bar' : 'cozinha')) bip(2);
     if (VIEW === 'garcom' && novo('bar')) { try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} bip(1); }
   }
@@ -709,7 +711,8 @@ const ACESSO_TOTAL = ['gestor', 'gerente', 'socio'];
 const SOCIOS = ['gestor', 'socio'];
 const ehGestor = () => !!(S.eu && S.eu.papel === 'gestor');
 // Hierarquia da equipe (JP, 23/11): sócio > gerente > chefe de chapa e chefe de fritura (painel da cozinha) > gerente de mesas (app do garçom)
-const PAPEIS = [['gestor', 'Sócio gestor do sistema'], ['socio', 'Sócio (acesso total)'], ['gerente', 'Gerente (acesso total)'], ['cozinha', 'Chefe de chapa (cozinha)'], ['fritura', 'Chefe de fritura (cozinha)'], ['garcom', 'Gerente de mesas (garçom)']];
+// Barista (v27, JP 29/11/2026): vê só a fila de bebidas pendentes (bebidas e sobremesas), no painel de bebidas
+const PAPEIS = [['gestor', 'Sócio gestor do sistema'], ['socio', 'Sócio (acesso total)'], ['gerente', 'Gerente (acesso total)'], ['cozinha', 'Chefe de chapa (cozinha)'], ['fritura', 'Chefe de fritura (cozinha)'], ['barista', 'Barista (bebidas e sobremesas)'], ['garcom', 'Gerente de mesas (garçom)']];
 const PAPEIS_COZINHA = ['cozinha', 'fritura'];
 const ordemPapel = p => { const i = PAPEIS.findIndex(x => x[0] === p); return i < 0 ? 99 : i; };
 function equipeOrdenada() { return (cfg().pessoas || []).slice().sort((a, b) => ordemPapel(a.papel) - ordemPapel(b.papel) || a.nome.localeCompare(b.nome, 'pt-BR')); }
@@ -760,7 +763,7 @@ async function chegadaTeste() {
 // teste apaga o que ficou de testes anteriores (mesas, cards da TV, pedidos, vendas, consumo, conferências, jornada,
 // compras, clientes e fretes) e zera a numeração dos pedidos. Fica só o que faz a loja funcionar: equipe e cardápio.
 // Só roda na loja de ensaio; a loja real nunca passa por aqui.
-const COLS_TESTE = ['mesas', 'cards', 'delivery', 'vendas', 'consumo', 'conferencias', 'jornada', 'compras', 'resumos', 'clientes', 'fretes', 'comprovantes'];
+const COLS_TESTE = ['mesas', 'cards', 'delivery', 'vendas', 'consumo', 'conferencias', 'jornada', 'compras', 'resumos', 'clientes', 'fretes', 'comprovantes', 'ranking', 'relatos'];
 async function limparLojaTeste() {
   if (!MODO_TESTE || LOJA === 'st1') return 0;
   let n = 0;
@@ -2188,7 +2191,7 @@ function vendaDaMesa(m, id, t) {
   const tot = subtotal(m.itens), dez = m.dez !== false ? r2(tot * 0.1) : 0;
   return {
     id: 'm' + id + '-' + m.abertaEm, noiteId: noiteId(), canal: 'salao', marca: 'st', ref: m.label || rotuloMesa(id), nomes: m.nomes || [], clientes: m.clientes || [],
-    itens: itensValidos(m.itens).map(i => Object.assign({ cod: i.cod, nome: i.nome, preco: precoItem(i), desc: descItem(i) }, temDesc(i) ? Object.assign({ cheio: precoCheio(i), descPct: i.desconto.pct }, i.desconto.fixo != null ? { descFixo: i.desconto.fixo } : {}) : {})),
+    itens: itensValidos(m.itens).map(i => Object.assign({ cod: i.cod, nome: i.nome, preco: precoItem(i), desc: descItem(i), pt: ptVenda(i) }, temDesc(i) ? Object.assign({ cheio: precoCheio(i), descPct: i.desconto.pct }, i.desconto.fixo != null ? { descFixo: i.desconto.fixo } : {}) : {})),
     descontos: itensValidos(m.itens).filter(temDesc).map(i => ({ nome: i.nome, pct: i.desconto.pct, fixo: i.desconto.fixo != null ? i.desconto.fixo : null, cheio: precoCheio(i), valor: r2(precoCheio(i) - precoItem(i)), pediu: i.desconto.pediu, autorizou: i.desconto.autorizou, motivo: i.desconto.motivo || '', ts: i.desconto.ts })),
     cancelados: (m.itens || []).filter(i => i.cancelado).map(i => Object.assign({ nome: i.nome }, typeof i.cancelado === 'object' ? i.cancelado : {})),
     tiradosAntes: (m.log || []).filter(l => /tirou .* \(antes de enviar\)/.test(l.o)).length,
@@ -2308,16 +2311,17 @@ function cardCozinha(c) {
   else {
     if (c.pgPendente) h += `<div class="linha"><span class="tag aviso">pagamento a confirmar na base</span></div>`;
     if (!c.naLeva) h += `<button class="kleva" data-a="levaAdd" data-id="${c.id}" title="Puxar este pedido para a leva atual">${ic('add')} PÔR NA LEVA</button>`;
+    else h += `<button class="kleva tira" data-a="levaTira" data-id="${c.id}" title="Tirar este pedido da leva (volta para a espera)">${ic('remove')} TIRAR DA LEVA</button>`;
     h += `<button class="kfeito" data-a="feito" data-id="${c.id}">✓ FEITO</button>`;
   }
   h += `<div class="kmove"><button data-a="mover" data-id="${c.id}" data-c="-1" title="Adiantar">${ic('arrow_back')}</button>${VIEW === 'base' ? `<button data-a="notaCard" data-id="${c.id}" title="Nota para a cozinha">${ic('edit_note')}</button>` : ''}<button data-a="mover" data-id="${c.id}" data-c="1" title="Atrasar">${ic('arrow_forward')}</button></div></div>`;
   return h;
 }
 // ================= leva de produção (JP, 24/11/2026) =================
-// Uma pessoa produz até 10 burguers por leva. O painel mostra o que a leva da vez pede: proteínas de grão de bico e
-// de soja, recheios de iscas, onion rings dos burguers, porções de onion e as fritas P, M e G. Passou de 10, o resto
-// fica para a próxima leva, com o aviso ao lado. As porções entram na leva em que estão na fila.
-const LEVA_MAX = 10;
+// O painel mostra o que a leva da vez pede: proteínas de grão de bico e de soja, recheios de iscas, bacon de shitake,
+// onion rings dos burguers, porções de onion e as fritas P, M e G.
+// Leva livre (v27, JP 29/11/2026): saiu o teto de 10 burguers. Quem está na chapa põe e tira quantos pedidos quiser;
+// os números (os de cima da TV, os da faixa da leva e os da fritura) contam só o que está na leva.
 // O produto da linha: pelo código (cards novos) ou, nos cards antigos, pela abreviação ou pelo nome
 function prodDaLinha(l) {
   if (l.cod && P[l.cod]) return P[l.cod];
@@ -2353,23 +2357,7 @@ function prodLinha(l) {
   if (oniEsc || (p && !p.escolha && /oniprato/.test(p.gl || ''))) r.oniP += 1;
   return r;
 }
-// Divide a fila em levas de até 10 burguers; devolve o resumo de cada leva e as levas de cada card
-function levasDaFila(fila) {
-  const lev = []; const doCard = {}; let L = 0, n = 0;
-  const nova = () => ({ burg: 0, gb: 0, soja: 0, protX: 0, isca: 0, iscaP: 0, bacon: 0, oniB: 0, oniP: 0, P: 0, M: 0, G: 0, meio: 0 });
-  fila.filter(c => c.status !== 'aguardando').forEach(c => {
-    (c.blocos || []).forEach(b => (b.linhas || []).forEach(l => {
-      const r = prodLinha(l);
-      if (r.burg && n >= LEVA_MAX) { L++; n = 0; }
-      if (r.burg) n++;
-      const x = lev[L] = lev[L] || nova();
-      Object.keys(r).forEach(k => { x[k] += r[k]; });
-      (doCard[c.id] = doCard[c.id] || new Set()).add(L);
-    }));
-  });
-  return { lev, doCard };
-}
-// ---- leva travada (v26, JP 28/11/2026) ----
+// ---- leva travada (v26, JP 28/11/2026; livre desde a v27) ----
 // "Leva travada, e se chegarem pedidos novos e quem produz quiser fazer na mesma leva, a opção de adicionar à leva
 // atual; os que não estão na leva ficam em espera." Quem produz toca Começar leva: entram os pedidos da fila, na ordem,
 // até 10 burguers, e os números da leva (proteínas, iscas, onions, fritas) só mudam quando alguém mexe na leva. O que
@@ -2380,11 +2368,8 @@ function somaLeva(cards) { const x = LEVA_VAZIA(); cards.forEach(c => (c.blocos 
 const prodOk = c => c.status !== 'aguardando';
 const levaAtual = fila => fila.filter(c => prodOk(c) && c.naLeva);
 const levaEspera = fila => fila.filter(c => prodOk(c) && !c.naLeva);
-function proximaLeva(espera) {
-  const out = []; let n = 0;
-  for (const c of espera) { const b = somaLeva([c]).burg; if (out.length && n + b > LEVA_MAX) break; out.push(c); n += b; }
-  return out;
-}
+// Começar leva puxa todos os pedidos em espera (sem teto); quem produz tira os que não quiser com TIRAR DA LEVA
+const proximaLeva = espera => espera.slice();
 function chipsLeva(a) {
   const it = (v, t, cls, ic1) => v ? `<span class="lv ${cls || ''}">${ic1 ? ic(ic1) : ''}<b>${v}</b>${t}</span>` : '';
   return [
@@ -2405,9 +2390,9 @@ function telaLeva(fila, compacta) {
       <div class="lv-its prev"><span class="sub">vai entrar:</span> <b>${nBurg(a.burg)}</b> ${chipsLeva(a)}</div></div>`;
   }
   const a = somaLeva(atual); const e = somaLeva(espera);
-  return `<div class="${cls}"><div class="lv-t"><span class="lv-n">Leva</span><b>${a.burg}</b><span>${a.burg === 1 ? 'burguer' : 'burguers'} · ${atual.length} ${atual.length > 1 ? 'pedidos' : 'pedido'}${a.burg >= LEVA_MAX ? ' (cheia)' : ''}</span></div>
+  return `<div class="${cls}"><div class="lv-t"><span class="lv-n">Leva</span><b>${a.burg}</b><span>${a.burg === 1 ? 'burguer' : 'burguers'} · ${atual.length} ${atual.length > 1 ? 'pedidos' : 'pedido'}</span></div>
     <div class="lv-its">${chipsLeva(a) || '<span class="sub">só o que já está nos cards</span>'}</div>
-    ${espera.length ? `<div class="lv-prox">${ic('hourglass_top')}<span><b>Em espera: ${espera.length} ${espera.length > 1 ? 'pedidos' : 'pedido'}</b>${nBurg(e.burg)} · toque PÔR NA LEVA no card para puxar um</span><button class="bt-tv" data-a="levaTodos">${ic('add')} Pôr todos na leva</button></div>` : ''}</div>`;
+    ${espera.length ? `<div class="lv-prox">${ic('hourglass_top')}<span><b>Em espera: ${espera.length} ${espera.length > 1 ? 'pedidos' : 'pedido'}</b>${nBurg(e.burg)} · PÔR NA LEVA ou TIRAR DA LEVA no card</span><button class="bt-tv" data-a="levaTodos">${ic('add')} Pôr todos na leva</button></div>` : ''}</div>`;
 }
 // Gravação por transação (DB.mutate): aparece na tela na hora mesmo com o canal ao vivo travado (R61)
 const mudaDoc = (c, id, patch) => DB.mutate(c, id, x => x ? Object.assign(x, patch) : undefined);
@@ -2459,8 +2444,9 @@ function producao(setor) {
 }
 function chipProducao(setor, rot) { const p = producao(setor); return `<button class="bt-tv prod-n" data-a="verProducao" data-c="${setor}" title="O que já saiu nesta noite">${ic('task_alt')} <b>${p.total}</b> ${rot || 'feitos hoje'}</button>`; }
 function htmlProducao(setor) {
-  const p = producao(setor); const ls = p.ordem.filter(k => p.g[k]);
-  return `<div class="prod-cx"><div class="prod-t">${ic(setor === 'bar' ? 'local_bar' : 'skillet')} ${setor === 'bar' ? 'Bar' : 'Cozinha'} <b>${p.total}</b></div>${ls.map(k => `<div class="total-linha"><span>${k === 'combos' ? 'combos (já contados acima)' : k}</span><b>${p.g[k]}</b></div>`).join('') || '<div class="sub">Nada feito ainda nesta noite.</div>'}</div>`;
+  // v27 (JP, 29/11/2026): os combos ficam separados, só como informação: os itens de cada combo já estão nas linhas de cima
+  const p = producao(setor); const ls = p.ordem.filter(k => p.g[k] && k !== 'combos'); const nc = p.g.combos || 0;
+  return `<div class="prod-cx"><div class="prod-t">${ic(setor === 'bar' ? 'local_bar' : 'skillet')} ${setor === 'bar' ? 'Bar' : 'Cozinha'} <b>${p.total}</b></div>${ls.map(k => `<div class="total-linha"><span>${k}</span><b>${p.g[k]}</b></div>`).join('') || '<div class="sub">Nada feito ainda nesta noite.</div>'}${nc ? `<div class="prod-info">${ic('info')}<span><b>${nc} ${nc === 1 ? 'combo' : 'combos'}</b> · só informação, não soma: os itens de cada combo já estão contados nas linhas de cima</span></div>` : ''}</div>`;
 }
 A.verProducao = d => {
   const ambos = d.c === 'ambos';
@@ -2470,9 +2456,10 @@ A.verProducao = d => {
       ${ambos || d.c === 'cozinha' ? htmlProducao('cozinha') : ''}${ambos || d.c === 'bar' ? htmlProducao('bar') : ''}`; } });
 };
 function telaFilaCozinha(compacta) {
-  const fila = filaDe('cozinha'); const s = somaFila(fila.filter(c => c.status !== 'aguardando'));
+  // v27: os números de cima contam só o que está na leva (antes, a fila toda)
+  const fila = filaDe('cozinha'); const s = somaFila(levaAtual(fila));
   const leva = telaLeva(fila, compacta); const nDesp = despachoLista().length;
-  const topo = `<div class="tv-topo">${compacta ? '' : `<b style="font-size:20px">Cozinha</b>`}<div class="soma"><div class="s"><b>${s.burguer}</b>hambúrgueres</div><div class="s"><b>${s.quesadilla}</b>quesadillas</div><div class="s"><b>${s.cogumelo}</b>cogumelos</div></div>
+  const topo = `<div class="tv-topo">${compacta ? '' : `<b style="font-size:20px">Cozinha</b>`}<div class="soma" title="Só o que está na leva"><div class="s"><b>${s.burguer}</b>hambúrgueres na leva</div><div class="s"><b>${s.quesadilla}</b>quesadillas</div><div class="s"><b>${s.cogumelo}</b>cogumelos</div></div>
     ${chipProducao('cozinha')}<span class="esp" style="flex:1"></span>${botaoSom()}
     <button class="bt-tv" data-a="receitasTV">${ic('menu_book')} Cardápio</button><button class="bt-tv ${DESPACHO ? 'on' : ''}" data-a="despacho">${ic('package_2')} Despachar${nDesp ? ` <span class="badge">${nDesp}</span>` : ''}</button>
     ${pilulaRede()}<span style="font-size:22px;font-weight:700" data-relogio>${hora(agora())}</span>${compacta ? '' : `<button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button>`}</div>`;
@@ -2793,7 +2780,7 @@ A.despachar = async d => {
   await DB.update('delivery', d.id, { status: 'despachado', despachadoEm: agora() });
   await DB.set('vendas', 'w' + p.id, {
     id: 'w' + p.id, noiteId: noiteId(), canal: 'whatsapp', marca: 'st', ref: 'Pedido ' + p.num + ' · ' + p.cliente.nome, cliente: p.cliente,
-    itens: itensValidos(p.itens).map(i => ({ cod: i.cod, nome: i.nome, preco: precoItem(i), desc: descItem(i) })),
+    itens: itensValidos(p.itens).map(i => ({ cod: i.cod, nome: i.nome, preco: precoItem(i), desc: descItem(i), pt: ptVenda(i) })),
     subtotal: subtotal(p.itens), dez: 0, frete: p.frete || 0, total: subtotal(p.itens),
     entrega: tipoEntrega(p.entrega.tipo) || null,
     pagamentos: [{ forma: (p.pg && p.pg.forma) || (p.pagamento === 'pix' ? 'PIX' : 'Cartão'), valor: totalPedido(p), por: (p.pg && p.pg.por) || quem(), ts: (p.pg && p.pg.em) || agora(), txid: p.pagamento === 'pix' ? 'P' + p.num : null }],
@@ -3123,7 +3110,7 @@ A.ifConfirmar = async () => {
   const base = { origem: 'ifood', marca: it.marca, entrega: it.entrega, ref, refId: 'if-' + (F.ifNum || uid()), cliente: nome || null, previsao: prev || null, pedidoAs: /^\d{1,2}:\d{2}$/.test(F.ifHora || '') ? F.ifHora.padStart(5, '0') : hora(ts), criadoEm: ts, inicio: ts, ordem: ts };
   const ops = [];
   ['cozinha', 'bar'].forEach(s => { const g = itens.filter(i => temSetor(i, s)); if (g.length) { const c = cardNovo(s, g, base); ops.push({ op: 'set', c: 'cards', id: c.id, data: c }); } });
-  ops.push({ op: 'set', c: 'vendas', id: 'i' + base.refId, data: { id: 'i' + base.refId, noiteId: noiteId(), canal: 'ifood', marca: it.marca, ref: 'iFood ' + ref, itens: itens.map(i => ({ cod: i.cod, nome: i.nome, preco: precoItem(i), desc: descItem(i) })), subtotal: subtotal(itens), dez: 0, frete: 0, total: subtotal(itens), referencia: true, pagamentos: [{ forma: 'iFood', valor: subtotal(itens) }], abertaEm: ts, fechadaEm: agora(), por: quem() } });
+  ops.push({ op: 'set', c: 'vendas', id: 'i' + base.refId, data: { id: 'i' + base.refId, noiteId: noiteId(), canal: 'ifood', marca: it.marca, ref: 'iFood ' + ref, itens: itens.map(i => ({ cod: i.cod, nome: i.nome, preco: precoItem(i), desc: descItem(i), pt: ptVenda(i) })), subtotal: subtotal(itens), dez: 0, frete: 0, total: subtotal(itens), referencia: true, pagamentos: [{ forma: 'iFood', valor: subtotal(itens) }], abertaEm: ts, fechadaEm: agora(), por: quem() } });
   await DB.batch(ops);
   S.ui.ifood = null; F.ifoodTxt = ''; F.ifNum = ''; F.ifHora = ''; F.ifNome = ''; F.ifPrev = ''; render(); toast('Pedido do iFood na fila');
 };
@@ -3136,10 +3123,11 @@ function itensAgrupados(itens) { const g = []; (itens || []).forEach(i => { cons
 // Vendas da noite para as notas (v22, JP 27/11/2026): "as mesas da noite em uma lista com o nome de cada mesa; ao
 // clicar, abre a mesa: produtos, valores e como a conta foi paga, exatamente como a mesa passou". JP lança as NFC-e à
 // mão no fim do dia, uma a uma, e marca cada nota lançada (fica gravado na conferência da noite).
+// ETAPA 3 (JP, 29/11/2026): virou o miolo da caixa "Vendas da noite · notas"; a contagem de notas vai no título da caixa
+function notasLancadas(vs) { const notas = (S.conf || {}).notas || {}; const ok = vs.filter(v => !v.cancelado); return { feitas: ok.filter(v => notas[v.id]).length, total: ok.length }; }
 function telaVendasNota(vs) {
-  const notas = (S.conf || {}).notas || {}; const ok = vs.filter(v => !v.cancelado); const feitas = ok.filter(v => notas[v.id]).length;
-  return `<div class="entre" style="margin:18px 0 8px;gap:8px;flex-wrap:wrap"><h3 style="margin:0">${ic('receipt_long')} Vendas da noite · notas</h3><span class="tag ${feitas === ok.length && ok.length ? 'ok' : 'cinza'}">${feitas} de ${ok.length} notas lançadas</span></div>
-    <div class="vendas-nota">${vs.map(v => { const nt = notas[v.id]; const nomes = (v.nomes || []).join(', ');
+  const notas = (S.conf || {}).notas || {};
+  return `<div class="vendas-nota">${vs.map(v => { const nt = notas[v.id]; const nomes = (v.nomes || []).join(', ');
       return `<button class="vn ${v.cancelado ? 'cancelada' : ''} ${nt ? 'ok' : ''}" data-a="verVenda" data-id="${esc(v.id)}"><span class="vn-h">${hora(v.fechadaEm)}</span>
         <span class="vn-n"><b>${esc(v.ref)}</b><small><span class="tag ${v.canal}">${v.canal === 'salao' ? 'salão' : v.canal}</span>${v.marca === 'ladob' ? ' <span class="tag ladob">Lado B</span>' : ''}${nomes ? ' ' + esc(nomes) : ''}</small></span>
         <span class="vn-v"><b>${R(v.total)}</b><small>${esc(pagCurto(v)) || (v.cancelado ? 'cancelada' : '—')}</small></span><span class="ms vn-ok">${nt ? 'task_alt' : 'chevron_right'}</span></button>`; }).join('') || '<div class="card vazio">Nenhuma venda fechada ainda.</div>'}</div>`;
@@ -3166,7 +3154,7 @@ A.verVenda = d => {
   });
 };
 function telaNoite() {
-  const n = cfg().noite || {}; const linkG = `${BQ}v=garcom&t=${n.token}`; const linkC = `${BQ}v=cozinha`; const linkQ = `${BQ}v=conta`;
+  const n = cfg().noite || {}; const linkG = `${BQ}v=garcom&t=${n.token}`; const linkC = `${BQ}v=cozinha`; const linkQ = `${BQ}v=conta`; const linkB = `${BQ}v=cozinha&painel=bebidas`;
   // v26 (JP, 28/11/2026): "pra ambos os acessos, um botão para abrir link"
   const botoesLink = u => `<div class="linha" style="margin-top:8px"><button class="bt" data-a="copiar" data-c="${esc(u)}">${ic('content_copy')} Copiar</button><button class="bt ton" data-a="abrirLink" data-c="${esc(u)}">${ic('open_in_new')} Abrir link</button></div>`;
   const pc = producao('cozinha').total, pb = producao('bar').total;
@@ -3181,28 +3169,381 @@ function telaNoite() {
     <div class="card"><h3>${ic('tv')} Cozinha (celular da TV)</h3><div class="qr" data-qr="${esc(linkC)}"></div><div class="copia">${esc(linkC)}</div>
       ${botoesLink(linkC)}
       <p class="sub">Abre no celular da cozinha, entra com um código de cozinha ou gerente e espelha na TV com o celular deitado.</p></div>
+    <div class="card"><h3>${ic('local_bar')} Painel de bebidas (barista)</h3><div class="qr" data-qr="${esc(linkB)}"></div><div class="copia">${esc(linkB)}</div>
+      ${botoesLink(linkB)}
+      <p class="sub">Só a fila de bebidas e sobremesas pendentes. Entra com o código do barista (ou de garçom, gerente e sócio).</p></div>
     <div class="card"><h3>${ic('qr_code_2')} QR das plaquinhas (conta)</h3><div class="qr" data-qr="${esc(linkQ)}"></div><div class="copia">${esc(linkQ)}</div>
       ${botoesLink(linkQ)}
       <p class="sub">Fixo, para imprimir nas plaquinhas das mesas. O cliente lê, diz a mesa e o nome e manda "quero a conta" no WhatsApp da casa; o pedido aparece em Contas para enviar, com o PDF.</p></div>
     <button class="card prod-card" data-a="verProducao" data-c="ambos"><h3>${ic('task_alt')} Produção da noite</h3><div class="prod-big">${pc + pb}</div><div class="sub">cozinha ${pc} · bar ${pb} · toque para ver o detalhe</div></button>
     <div class="card"><h3>${ic('dark_mode')} Noite</h3><p>Começou ${dataBR(n.inicio)} às ${hora(n.inicio)}.</p><p class="sub">Nova noite: novo link dos garçons, limpa a fila da cozinha e começa outro relatório. Mesas abertas impedem.</p>
       <button class="bt verm" data-a="novaNoite">${ic('restart_alt')} Nova noite</button></div></div>`;
+  // ETAPA 3B: a contagem da noite se guarda com qualquer pessoa da base na aba Noite (não só com o gestor no relatório)
+  assinarRank(); guardarRank(S.ui.noiteVer || noiteId()); rankEmDia();
   if (!podeSensivel()) return h + `<div style="margin-top:20px">${avisoGestor('Relatório da noite e conferência do caixa')}</div>`;
-  h += `<div class="entre nao-imprimir" style="margin:20px 0 10px"><h2 style="margin:0">Relatório da noite</h2><div class="linha">
-      <select class="inp" style="width:auto" data-ch="verNoite">${[n.id].concat((cfg().noites || []).map(x => x.id)).map(id => `<option ${id === S.ui.noiteVer ? 'selected' : ''} value="${id}">${id === n.id ? 'Noite atual' : id}</option>`).join('')}</select>
-      <button class="bt" data-a="imprimir">${ic('print')} Imprimir / PDF</button><button class="bt" data-a="csv">${ic('download')} Planilha (CSV)</button><button class="bt" data-a="fiscalExportar" title="Toda terça: a semana de quarta a segunda">${ic('outbox')} Semana para o fiscal</button></div></div>
-    <div class="kpis"><div class="kpi"><div class="v">${R(tot)}</div><div class="l">Total para NFC-e (com 10%)</div></div><div class="kpi"><div class="v">${vs.filter(v => !v.cancelado).length}</div><div class="l">Vendas fechadas</div></div><div class="kpi"><div class="v">${R(dez)}</div><div class="l">10% incluído</div></div>${descs.length ? `<div class="kpi" style="border-color:var(--laranja)"><div class="v" style="color:var(--laranja)">−${R(totDesc)}</div><div class="l">${descs.length} desconto${descs.length > 1 ? 's' : ''} nas contas (pelo cardápio)</div></div>` : ''}
+  // ETAPA 3 (JP, 29/11/2026): "cada demonstrativo coloque como uma caixa retangular que ao clicar se abre as informações,
+  // na caixa coloque o título da categoria". Fechadas por padrão; no Imprimir / PDF saem todas abertas.
+  const nl = notasLancadas(vs);
+  h += `<div class="nao-imprimir rel-topo"><div class="entre" style="flex-wrap:wrap"><h2 style="margin:0">Relatório da noite</h2>
+      <select class="inp" style="width:auto;max-width:100%" data-ch="verNoite">${[n.id].concat((cfg().noites || []).map(x => x.id)).map(id => `<option ${id === S.ui.noiteVer ? 'selected' : ''} value="${id}">${id === n.id ? 'Noite atual' : id}</option>`).join('')}</select></div>
+      <div class="linha" style="margin-top:8px"><button class="bt" data-a="imprimir">${ic('print')} Imprimir / PDF</button><button class="bt" data-a="csv">${ic('download')} Planilha (CSV)</button><button class="bt" data-a="fiscalExportar" title="Toda terça: a semana de quarta a segunda">${ic('outbox')} Semana para o fiscal</button><button class="bt" data-a="rkDiaAnos">${ic('stacked_line_chart')} Este dia nos anos</button><button class="bt-link" style="margin-left:auto" data-a="relTodas">${REL_CX.every(k => (S.ui.relCx || {})[k]) ? 'fechar todas' : 'abrir todas'}</button></div></div>
+    <div class="rel-lista">
+    ${caixaRel('numeros', 'monitoring', 'Números da noite', `${R(tot)} · ${nl.total} venda${nl.total === 1 ? '' : 's'}`, `<div class="kpis" style="margin:0"><div class="kpi"><div class="v">${R(tot)}</div><div class="l">Total para NFC-e (com 10%)</div></div><div class="kpi"><div class="v">${nl.total}</div><div class="l">Vendas fechadas</div></div><div class="kpi"><div class="v">${R(dez)}</div><div class="l">10% incluído</div></div>${descs.length ? `<div class="kpi" style="border-color:var(--laranja)"><div class="v" style="color:var(--laranja)">−${R(totDesc)}</div><div class="l">${descs.length} desconto${descs.length > 1 ? 's' : ''} nas contas (pelo cardápio)</div></div>` : ''}
       ${Object.entries(canais).map(([k, v]) => `<div class="kpi"><div class="v">${R(v)}</div><div class="l">${k === 'salao' ? 'Salão' : k === 'ifood' ? 'iFood (pelo cardápio)' : 'WhatsApp'}</div></div>`).join('')}
       ${Object.entries(formas).map(([k, v]) => `<div class="kpi"><div class="v">${R(v)}</div><div class="l">${esc(k)}</div></div>`).join('')}</div>
-    <div class="nao-imprimir">${telaVendasNota(vs)}</div>
-    <div class="card so-imprimir" style="overflow-x:auto"><table class="tab"><tr><th>Hora</th><th>Venda</th><th>Itens</th><th class="n">Subtotal</th><th class="n">10%</th><th class="n">Total NFC-e</th><th>Pagamentos</th></tr>
+      <p class="sub" style="margin:10px 0 0">iFood entra pelo preço do cardápio (referência); o valor real e as taxas ficam na planilha de Gestão do iFood. O 10% está dentro do total da NFC-e até a contadora responder.</p>`)}
+    ${caixaRel('vendas', 'receipt_long', 'Vendas da noite · notas', `<span class="tag ${nl.feitas === nl.total && nl.total ? 'ok' : 'cinza'}">${nl.feitas} de ${nl.total} notas</span>`, telaVendasNota(vs), 'nao-imprimir')}
+    ${telaRanking()}${telaComparativo()}`;
+  // a tabela das vendas fica só no papel (Imprimir / PDF); na tela, a lista das vendas acima
+  const impressao = `<div class="card so-imprimir" style="overflow-x:auto"><table class="tab"><tr><th>Hora</th><th>Venda</th><th>Itens</th><th class="n">Subtotal</th><th class="n">10%</th><th class="n">Total NFC-e</th><th>Pagamentos</th></tr>
     ${vs.map(v => `<tr><td>${hora(v.fechadaEm)}</td><td><span class="tag ${v.canal}">${v.canal === 'salao' ? 'salão' : v.canal}</span>${v.marca === 'ladob' ? ' <span class="tag ladob">Lado B</span>' : ''}<br>${esc(v.ref)}${v.nomes && v.nomes.length ? '<br><span class="sub">' + esc(v.nomes.join(', ')) + '</span>' : ''}</td>
       <td>${v.itens.map(i => `${esc(i.nome)} <span class="sub">${i.descPct ? `<s>${R(i.cheio)}</s> ` : ''}${R(i.preco)}</span>${i.descPct ? ` <span class="tag desc">−${i.descFixo != null ? R(i.descFixo) : pctTxt(i.descPct)}</span>` : ''}`).join('<br>')}${v.frete ? `<br><span class="sub">frete ${R(v.frete)} (fora da nota)</span>` : ''}</td><td class="n">${R(v.subtotal)}</td><td class="n">${R(v.dez)}</td><td class="n"><b>${R(v.total)}</b></td>
-      <td>${(v.pagamentos || []).map(p => `${esc(p.forma)} ${R(p.valor)}`).join('<br>')}${v.comprovante ? '<br><span class="tag ok">comprovante</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="vazio">Nenhuma venda fechada ainda.</td></tr>'}</table></div>
-    <p class="sub">iFood entra pelo preço do cardápio (referência); o valor real e as taxas ficam na planilha de Gestão do iFood. O 10% está dentro do total da NFC-e até a contadora responder.</p>`;
+      <td>${(v.pagamentos || []).map(p => `${esc(p.forma)} ${R(p.valor)}`).join('<br>')}${v.comprovante ? '<br><span class="tag ok">comprovante</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="vazio">Nenhuma venda fechada ainda.</td></tr>'}</table></div>`;
   // v22 (JP, 27/11/2026): as compras ficam só na aba Compras e tarefas; os apontamentos delas vão no CSV da noite
-  return h + telaResumoIA() + telaRelConsumo() + telaConferencia();
+  // ETAPA 3B: no fim da aba, o relatório escrito da noite (JP)
+  return h + telaResumoIA() + telaRelConsumo() + telaConferencia() + '</div>' + telaRelato() + impressao;
 }
+// --- caixas do relatório (ETAPA 3, JP 29/11/2026): título sempre à vista, conteúdo no toque. O que está aberto mora em
+// S.ui.relCx (a tela repinta a cada venda nova e a caixa aberta continua aberta). O corpo vai sempre no HTML, escondido,
+// para o Imprimir / PDF sair com tudo.
+const REL_CX = ['numeros', 'vendas', 'ranking', 'comparativo', 'ia', 'consumo', 'garcons', 'pix', 'ocorr', 'regras'];
+function caixaRel(k, icone, titulo, resumo, corpo, cls) {
+  const ab = !!(S.ui.relCx || {})[k];
+  return `<section class="rel-cx ${ab ? 'aberta' : ''} ${cls || ''}"><button class="rel-cx-t" data-a="relCx" data-c="${k}" aria-expanded="${ab}"><span class="ms rel-cx-ic">${icone}</span><span class="rel-cx-nome">${titulo}</span>${resumo ? `<span class="rel-cx-res">${resumo}</span>` : ''}<span class="ms rel-cx-seta">expand_more</span></button><div class="rel-cx-corpo">${corpo}</div></section>`;
+}
+A.relCx = d => { S.ui.relCx = Object.assign({}, S.ui.relCx); S.ui.relCx[d.c] = !S.ui.relCx[d.c]; render(); };
+A.relTodas = () => { const abrir = !REL_CX.every(k => (S.ui.relCx || {})[k]); S.ui.relCx = {}; REL_CX.forEach(k => { S.ui.relCx[k] = abrir; }); render(); };
+// linha de lista no lugar das tabelas largas: hora · o que foi (com o detalhe pequeno embaixo) · valor; o toque abre o detalhe
+function linhaRel(o) {
+  const tag = o.a ? 'button' : 'div';
+  return `<${tag} class="rl-i ${o.cls || ''}"${o.a ? ` data-a="${o.a}" data-c="${esc(o.c)}"` : ''}><span class="rl-h">${o.h || ''}</span><span class="rl-n"><b>${o.t}</b>${o.s ? `<small>${o.s}</small>` : ''}</span><span class="rl-v">${o.v || ''}${o.a ? '<span class="ms">chevron_right</span>' : ''}</span></${tag}>`;
+}
+const linhaDet = (k, v) => v === '' || v == null ? '' : `<div class="total-linha"><span class="sub">${k}</span><span style="text-align:right">${v}</span></div>`;
+
+// ================= ranking de vendas (ETAPA 3, JP 29/11/2026) e comparativo ano a ano (ETAPA 3B, JP 29/11/2026) =================
+// "Ranking de vendas dentro do sistema": guarda, por noite, o que foi vendido, tirado das vendas já registradas (vendas
+// canceladas não contam; cada item da conta é uma unidade), em ranking/<noite>, com o dia comercial (a noite que passa da
+// meia-noite conta no dia em que começou: recuo de 6 h, como no rk_extrair).
+// ETAPA 3B (regra de JP, 29/11/2026): registrar TUDO o que é vendido; duas visões, e a tela diz sempre qual está mostrando:
+// · Visão geral: tudo o que é vendido, todas as categorias e canais, por noite, com quantidade e valor; o que vai dentro dos
+//   combos e os adicionais aparecem como informação (já estão no preço do item: não somam duas vezes). Consumo interno
+//   (coleção consumo) e cortesias (item com desconto de 100%) ficam fora das vendas.
+// · Base comparável: só hambúrguer e aperitivo, contados como nas anotações de JP de 2024 a 2026 (grupo SEU TREM). No
+//   combo conta cada hambúrguer e aperitivo de dentro; bebida, sobremesa e fritas de acompanhamento não contam.
+// O histórico (Documentos\Histórico de vendas\historico-vendas.json, que não vai ao GitHub) entra pelo botão Importar
+// histórico, um documento por mês (ranking/hist-AAAA-MM). Num dia com anotação do histórico, vale a anotação.
+// Nenhuma noite fica sem registro: a base confere, uma vez por sessão, as noites fechadas sem ranking e as monta
+// (rankEmDia), e a Nova noite grava a que fecha (mesmo sem venda).
+const diaComercial = ts => ymd(new Date(ts - 6 * 3600e3));
+function addDias(dia, n) { const [y, m, d] = dia.split('-').map(Number); return ymd(new Date(y, m - 1, d + n, 12)); }
+function anoAntes(dia, modo) { if (modo === 'semana') return addDias(dia, -364); const [y, m, d] = dia.split('-'); return m === '02' && d === '29' ? `${y - 1}-02-28` : `${y - 1}-${m}-${d}`; }
+const diaBR = dia => dia.slice(8, 10) + '/' + dia.slice(5, 7);
+const DSEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const dsemDe = dia => { const [y, m, d] = dia.split('-').map(Number); return DSEM[new Date(y, m - 1, d, 12).getDay()]; };
+const MESES_C = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const n1 = x => String(Math.round(x * 10) / 10).replace('.', ',');
+const RK_VERSAO = 2;
+const ehCirc = cod => cod != null && !!P[cod] && /circuito/i.test(P[cod].cat || '');
+// O que é cada parte do item (a mesma regra para a venda nova, que já traz as partes, e para a antiga, refeita pelo cardápio)
+function classeParte(p) {
+  const pr = p.cod != null ? P[p.cod] : null; const nm = p.nome || '';
+  if (p.chapa === 'burguer' || (pr && pr.tipo === 'burguer')) return 'burguer';
+  if (p.chapa === 'quesadilla' || p.espeto || (pr && pr.tipo === 'aperitivo') || /filezinho|quesadilla|espetinho/i.test(nm)) return 'aperitivo';
+  if (p.fritas || /^(fritas|onions?)\b/i.test(nm)) return 'fritas';
+  if ((pr && /sobremesa/i.test(pr.cat || '')) || /brownie|sobremesa|alfajor|doce|açaí/i.test(nm)) return 'sobremesa';
+  if (p.bebida || p.setor === 'bar') return 'bebida';
+  return 'outro';
+}
+const ROT_PARTE = { burguer: 'hambúrguer', aperitivo: 'aperitivo', fritas: 'fritas', sobremesa: 'sobremesa', bebida: 'bebida', outro: 'outro' };
+// Partes do item, guardadas na venda (v27): { n: nome, k: classe, c: código, a: códigos dos adicionais, x: extra }
+function ptVenda(i) {
+  return (i.partes || []).map(p => { const o = { n: p.nome || '', k: classeParte(p) }; if (p.cod != null) o.c = p.cod; const a = (p.adds || []).map(x => x.cod).filter(x => x != null); if (a.length) o.a = a; if (p.extra) o.x = 1; return o; });
+}
+// Venda antiga (sem as partes): refeita pelo cardápio e pelas linhas do detalhe ("+ Cheddar", "Fritas (combo)")
+function addsDoTexto(desc) {
+  const out = []; const ads = Object.values(P).filter(x => x.tipo === 'adicional');
+  (desc || []).forEach(l => { const re = /(?:^|[(,]\s?)\+ ([^,()]+)/g; let m; while ((m = re.exec(l))) { const nm = m[1].trim(); const ad = ads.find(a => norm(a.nome) === norm(nm)); out.push(ad ? ad.cod : nm); } });
+  return out;
+}
+function ptLegado(i) {
+  const pr = i.cod != null ? P[i.cod] : null; const desc = (i.desc || []).filter(l => !/^desconto de /.test(l));
+  const nomeDe = l => /^Fritas \(combo\)/.test(l) ? 'Fritas (combo)' : l.split(' (')[0].trim();
+  const adds = addsDoTexto(desc); const comA = o => adds.length ? Object.assign(o, { a: adds }) : o;
+  if (!pr) return [{ n: i.nome || '', k: classeParte({ nome: i.nome }) }];
+  if (pr.tipo === 'burguer' || pr.tipo === 'comboBurguer') {
+    const bNome = pr.tipo === 'burguer' ? pr.nome : String(i.nome || '').split(' + ')[0];
+    const b = pr.tipo === 'burguer' ? pr : Object.values(P).find(x => x.tipo === 'burguer' && x.nome === bNome);
+    const out = [comA(Object.assign({ n: bNome, k: 'burguer' }, b ? { c: b.cod } : {}))];
+    if (pr.tipo === 'comboBurguer' || / \+ combo/.test(i.nome || '')) desc.slice(1).forEach(l => out.push({ n: nomeDe(l), k: classeParte({ nome: nomeDe(l), setor: 'bar' }) }));
+    return out;
+  }
+  if (pr.tipo === 'comboMesa') {
+    const K = { burguer: 'burguer', quesadilla: 'aperitivo', espeto: 'aperitivo', sobremesaFamilia: 'sobremesa' }; const varias = pr.partes.length > 1;
+    const out = pr.partes.map((d, k) => ({ n: varias && desc[k] ? nomeDe(desc[k]) : (varias ? d.t : i.nome || d.t), k: K[d.t] || 'outro' }));
+    const ex = /\+ (\d+) hamb/.exec(i.nome || ''); for (let k = 0; k < (ex ? +ex[1] : 0); k++) { const l = desc[pr.partes.length + k]; out.push({ n: l ? nomeDe(l) : 'Hambúrguer extra', k: 'burguer', x: 1 }); }
+    return out;
+  }
+  if (pr.tipo === 'comboFixo') return pr.fixas.map(x => { const o = { n: x.nome, k: classeParte(x) }; if (x.cod != null) o.c = x.cod; if (x.burguer) comA(o); return o; });
+  return [comA({ c: pr.cod, n: pr.nome, k: classeParte({ cod: pr.cod, nome: pr.nome, setor: pr.setor, fritas: pr.fritas }) })];
+}
+const pecasDoItem = i => Array.isArray(i.pt) && i.pt.length ? i.pt : ptLegado(i);
+function contarVendas(vs) {
+  const m = {}, dentro = {}, adds = {}, circ = {}, cats = {}; const base = { burguer: 0, aperitivo: 0, q: 0, circ: 0 }; let q = 0, v = 0, n = 0, cort = 0;
+  vs.filter(x => !x.cancelado).forEach(x => { n++; const canal = x.canal || 'outro';
+    (x.itens || []).forEach(i => {
+      const p = +i.preco || 0;
+      if (p <= 0 && (i.descPct >= 100 || i.descFixo > 0)) { cort++; return; } // cortesia dada na conta: fora das vendas
+      const pr = i.cod != null ? P[i.cod] : null; const cat = (pr && pr.cat) || 'Outros'; const ci = ehCirc(i.cod);
+      const o = m[i.nome] = m[i.nome] || { n: i.nome, cat, q: 0, v: 0, c: {} }; o.q++; o.v = r2(o.v + p); o.c[canal] = (o.c[canal] || 0) + 1; q++; v = r2(v + p);
+      const ct = cats[cat] = cats[cat] || { q: 0, v: 0 }; ct.q++; ct.v = r2(ct.v + p);
+      if (ci) { const z = circ[i.nome] = circ[i.nome] || { n: i.nome, q: 0, v: 0 }; z.q++; z.v = r2(z.v + p); }
+      const pt = pecasDoItem(i);
+      pt.forEach(pp => {
+        if (pp.k === 'burguer' || pp.k === 'aperitivo') { base[pp.k]++; base.q++; if (ci || ehCirc(pp.c)) base.circ++; }
+        if (pt.length > 1) { const k = pp.n + '|' + pp.k; const d = dentro[k] = dentro[k] || { n: pp.n, k: pp.k, q: 0 }; d.q++; }
+        (pp.a || []).forEach(a => { const ad = typeof a === 'number' ? P[a] : null; const nm = ad ? ad.nome : String(a); const z = adds[nm] = adds[nm] || { n: nm, q: 0, v: 0 }; z.q++; z.v = r2(z.v + (ad ? +ad.preco || 0 : 0)); });
+      });
+    }); });
+  const ord = o => Object.values(o).sort((a, b) => b.q - a.q || String(a.n).localeCompare(String(b.n)));
+  return { itens: ord(m), dentro: ord(dentro), adds: ord(adds), circ: ord(circ), cats, base, q, v, vendas: n, cortesias: cort };
+}
+function rankDoc(id, vs) { return Object.assign({ noiteId: id, dia: diaComercial(inicioDaNoite(id)), em: agora(), por: S.eu ? quem() : 'sistema', versao: RK_VERSAO }, contarVendas(vs.filter(v => v.noiteId === id))); }
+// assinatura só com texto e números (a nuvem devolve os mapas em outra ordem; comparar objetos regravaria sem parar)
+const sigRank = d => d ? [d.versao || 1, d.vendas, d.dia, (d.itens || []).map(i => i.n + ':' + i.q + ':' + i.v).join(','), d.base ? d.base.q + ':' + d.base.circ : '', (d.adds || []).map(i => i.n + ':' + i.q).join(','), (d.dentro || []).map(i => i.n + ':' + i.q).join(',')].join('|') : '';
+let rankOff = null, rankTimer = null, rankChecado = false; S.rank = undefined;
+function assinarRank() { if (rankOff) return; rankOff = DB.listen('ranking', a => { S.rank = a; renderDados(); }); }
+// grava a contagem da noite em tela se ela mudou (espera 2,5 s: várias vendas seguidas viram uma gravação só)
+function guardarRank(id) {
+  if (S.rank === undefined || vendasNoite !== id || !S.eu) return;
+  const muda = () => { const d = rankDoc(id, S.vendas); const salvo = S.rank.find(r => r.id === id); return d.vendas && sigRank(d) !== sigRank(salvo) ? d : null; };
+  if (!muda()) return;
+  clearTimeout(rankTimer); rankTimer = setTimeout(() => { const d = muda(); if (d) Promise.resolve(DB.set('ranking', id, d)).catch(e => console.warn('ranking', e)); }, 2500);
+}
+// Nenhuma noite sem registro (ETAPA 3B): uma vez por sessão da base, monta as noites fechadas sem ranking (ou da versão antiga)
+async function rankEmDia() {
+  assinarRank(); if (rankChecado || S.rank === undefined || !S.cfg || !S.eu) return; rankChecado = true;
+  const tem = {}; S.rank.forEach(r => { tem[r.id] = r; });
+  const ids = (cfg().noites || []).map(x => x.id).filter((id, i, a) => id && id !== 'sem-noite' && a.indexOf(id) === i && !(tem[id] && tem[id].versao >= RK_VERSAO));
+  for (const id of ids) { try { const vs = await lerUmaVez('vendas', ['noiteId', id]); await DB.set('ranking', id, rankDoc(id, vs)); } catch (e) { console.warn('ranking', id, e); } }
+}
+// --- somar noites: acumulado com mapas (produtos, dentro dos combos, adicionais, circuito, categorias e a base)
+const novoAcum = () => ({ m: {}, dentro: {}, adds: {}, circ: {}, cats: {}, base: null, q: 0, v: 0, vendas: 0, dias: 0 });
+function somaLista(alvo, lista, chave) { (lista || []).forEach(i => { const k = chave ? chave(i) : i.n; const o = alvo[k] = alvo[k] || Object.assign({}, i, { q: 0, v: 0, c: {} }); o.q += i.q || 0; o.v = r2((o.v || 0) + (i.v || 0)); Object.entries(i.c || {}).forEach(([c, x]) => { o.c[c] = (o.c[c] || 0) + x; }); }); }
+function acumular(a, r) {
+  const L = x => Array.isArray(x) ? x : Object.values(x || {});
+  a.q += r.q || 0; a.v = r2(a.v + (r.v || 0)); a.vendas += r.vendas || 0;
+  somaLista(a.m, L(r.itens || r.m)); somaLista(a.dentro, L(r.dentro), i => i.n + '|' + i.k); somaLista(a.adds, L(r.adds)); somaLista(a.circ, L(r.circ));
+  Object.entries(r.cats || {}).forEach(([k, x]) => { const o = a.cats[k] = a.cats[k] || { q: 0, v: 0 }; o.q += x.q || 0; o.v = r2(o.v + (x.v || 0)); });
+  if (r.base) { const b = a.base = a.base || { burguer: 0, aperitivo: 0, q: 0, circ: 0 }; ['burguer', 'aperitivo', 'q', 'circ'].forEach(k => { b[k] += r.base[k] || 0; }); }
+}
+// dia -> acumulado do sistema (a noite em tela entra ao vivo, por cima do que estiver guardado)
+function rankDias() {
+  const id = S.ui.noiteVer || noiteId(); const dias = {};
+  (S.rank || []).filter(r => r.id !== id && r.tipo !== 'hist').concat([rankDoc(id, S.vendas)]).forEach(r => { if (!r.dia || !r.vendas) return; acumular(dias[r.dia] = dias[r.dia] || novoAcum(), r); });
+  return dias;
+}
+function juntarPeriodo(dias, fim, n) { const out = novoAcum(); for (let i = 0; i < n; i++) { const d = dias[addDias(fim, -i)]; if (!d) continue; out.dias++; acumular(out, d); } return out; }
+// anotações do histórico importado: dia -> { q, circ, nota }
+let histCache = { ref: null, m: {} };
+function histNoites() { if (histCache.ref === S.rank) return histCache.m; const m = {}; (S.rank || []).filter(r => r.tipo === 'hist').forEach(r => (r.noites || []).forEach(n => { m[n.dia] = n; })); histCache = { ref: S.rank, m }; return m; }
+// base comparável de um dia: a anotação do histórico vale; sem ela, a contagem do sistema
+function baseDia(dia, dias) {
+  const h = histNoites()[dia]; if (h) return { q: +h.q || 0, circ: +h.circ || 0, nota: h.nota || '', fonte: 'histórico' };
+  const d = dias[dia]; if (d && d.base) return { q: d.base.q, circ: d.base.circ, b: d.base.burguer, a: d.base.aperitivo, fonte: 'sistema' };
+  return null;
+}
+function juntarBase(dias, fim, n) { const o = { q: 0, circ: 0, b: 0, a: 0, noites: 0, split: true }; for (let i = 0; i < n; i++) { const b = baseDia(addDias(fim, -i), dias); if (!b) continue; o.noites++; o.q += b.q; o.circ += b.circ; if (b.b != null) { o.b += b.b; o.a += b.a; } else o.split = false; } return o; }
+function rankContexto() {
+  const id = S.ui.noiteVer || noiteId(); const dias = rankDias(); const fim = diaComercial(inicioDaNoite(id));
+  const per = +S.ui.rkPer || 1; const cmp = S.ui.rkCmp || 'data'; const fimAnt = anoAntes(fim, cmp);
+  return { dias, fim, per, cmp, fimAnt, atual: juntarPeriodo(dias, fim, per), antes: juntarPeriodo(dias, fimAnt, per) };
+}
+const rotPeriodo = (fim, per) => per === 1 ? 'noite de ' + diaBR(fim) : diaBR(addDias(fim, -(per - 1))) + ' a ' + diaBR(fim);
+function deltaRank(q, qa, temAnt) {
+  if (!temAnt) return '';
+  if (!qa) return '<span class="rk-d sobe">novo</span>';
+  const d = q - qa; return `<span class="rk-d ${d > 0 ? 'sobe' : d < 0 ? 'desce' : 'igual'}">${d > 0 ? '+' + d : d < 0 ? '−' + Math.abs(d) : '='} vs ${qa}</span>`;
+}
+const pctTag = (a, b) => { if (!b) return ''; const p = Math.round((a - b) / b * 100); return ` <b style="color:var(${p >= 0 ? '--verde' : '--vermelho'})">${p >= 0 ? '+' : '−'}${Math.abs(p)}%</b>`; };
+function chipUi(k, v, rot, def) { return `<button class="chip ${String(S.ui[k] == null ? def : S.ui[k]) === String(v) ? 'on' : ''}" data-a="rkOp" data-k="${k}" data-c="${v}">${rot}</button>`; }
+const VISAO = { geral: ['Visão geral', 'tudo o que é vendido, em todas as categorias e canais (consumo interno e cortesias ficam fora)'], base: ['Base comparável', 'só hambúrguer e aperitivo, contados como nas anotações de 2024 a 2026 (no combo, cada hambúrguer e aperitivo de dentro)'] };
+function chipsVisao() {
+  const v = S.ui.rkVisao || 'geral';
+  return `<div class="rk-ctl">${chipUi('rkVisao', 'geral', VISAO.geral[0], 'geral')}${chipUi('rkVisao', 'base', VISAO.base[0], 'geral')}</div>
+    <div class="rk-mostra">${ic(v === 'base' ? 'compare_arrows' : 'storefront')}<span>Mostrando: <b>${VISAO[v][0]}</b>, ${VISAO[v][1]}.</span></div>`;
+}
+const kpiRk = (v, l, extra) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}${extra || ''}</div></div>`;
+function telaRanking() {
+  assinarRank(); const id = S.ui.noiteVer || noiteId(); guardarRank(id);
+  const visao = S.ui.rkVisao || 'geral'; const x = rankContexto(); const { atual, antes, per, cmp, fim, fimAnt } = x; const anoA = fimAnt.slice(0, 4);
+  const ctl = chipsVisao() + `<div class="rk-ctl">${chipUi('rkPer', 1, 'Noite', 1)}${chipUi('rkPer', 7, '7 dias', 1)}${chipUi('rkPer', 30, '30 dias', 1)}<span class="sep-v"></span>${chipUi('rkCmp', 'data', 'mesma data', 'data')}${chipUi('rkCmp', 'semana', 'mesmo dia da semana', 'data')}</div>`;
+  const rodape = `<div class="linha" style="margin-top:12px"><button class="bt" data-a="rkMontar" ${S.ui.rkMontando ? 'disabled' : ''}>${ic('history')} ${S.ui.rkMontando ? 'Montando… ' + S.ui.rkMontando : 'Montar com as vendas já registradas'}</button><span class="sub">${(S.rank || []).filter(r => r.tipo !== 'hist').length} noites guardadas</span></div>`;
+  let corpo, resumo;
+  if (visao === 'base') {
+    const a = juntarBase(x.dias, fim, per), b = juntarBase(x.dias, fimAnt, per);
+    const linhas = []; if (per > 1) for (let i = 0; i < per; i++) { const dia = addDias(fim, -i); const da = anoAntes(dia, cmp); const ba = baseDia(dia, x.dias), bb = baseDia(da, x.dias); if (ba || bb) linhas.push({ dia, da, ba, bb }); }
+    const mx = Math.max(1, ...linhas.map(l => Math.max(l.ba ? l.ba.q : 0, l.bb ? l.bb.q : 0)));
+    corpo = ctl + `<div class="kpis">${kpiRk(a.q, `hambúrgueres e aperitivos · ${rotPeriodo(fim, per)}${a.noites > 1 ? ` · ${a.noites} noites` : ''}`)}${a.noites && a.split ? kpiRk(a.b, 'hambúrgueres') + kpiRk(a.a, 'aperitivos') : ''}${kpiRk(a.circ, 'do circuito (já dentro do total)')}${b.noites ? kpiRk(b.q, `${anoA} · ${rotPeriodo(fimAnt, per)}`, pctTag(a.q, b.q)) : ''}</div>
+      ${!a.noites ? '<div class="vazio sub" style="padding:8px 0">Nenhuma noite registrada neste período.</div>' : ''}
+      ${!b.noites ? `<p class="sub">Sem registro em ${anoA} (${rotPeriodo(fimAnt, per)}) para comparar${Object.keys(histNoites()).length ? '' : ': importe o histórico em Comparativo ano a ano'}.</p>` : ''}
+      ${linhas.length ? `<div class="rk-leg"><span><i></i>${fim.slice(0, 4)}</span><span><i class="ant"></i>${anoA}</span></div><div class="rk">${linhas.map(l => `<div class="rk-l" style="cursor:default"><span class="rk-pos" style="width:auto;padding:0 6px;border-radius:8px;font-size:11px">${dsemDe(l.dia)}</span><span class="rk-mid"><span class="rk-nome">${diaBR(l.dia)}${l.bb ? ` <span class="sub">· ${anoA}: ${diaBR(l.da)} ${l.bb.q}</span>` : ''}</span><span class="rk-b" style="width:${l.ba ? Math.max(2, l.ba.q / mx * 100) : 0}%"></span><span class="rk-b ant" style="width:${l.bb ? Math.max(2, l.bb.q / mx * 100) : 0}%"></span></span><span class="rk-q"><b>${l.ba ? l.ba.q : '—'}</b>${l.ba && l.bb ? deltaRank(l.ba.q, l.bb.q, true) : ''}</span></div>`).join('')}</div>` : ''}
+      <p class="sub" style="margin:10px 0 0">Em dia com anotação do histórico, vale a anotação de JP; nos outros, a contagem do sistema pelas vendas.</p>`;
+    resumo = `${a.q} na base`;
+  } else {
+    const temAnt = antes.dias > 0;
+    const lista = Object.values(atual.m).sort((a, b) => b.q - a.q || b.v - a.v || a.n.localeCompare(b.n));
+    const max = Math.max(1, ...lista.map(p => Math.max(p.q, ((antes.m[p.n] || {}).q) || 0)));
+    const mostra = S.ui.rkTodos ? lista : lista.slice(0, 10);
+    const cats = Object.entries(atual.cats).sort((a, b) => b[1].v - a[1].v);
+    const dentro = Object.values(atual.dentro).sort((a, b) => b.q - a.q); const adds = Object.values(atual.adds).sort((a, b) => b.q - a.q);
+    corpo = ctl + `<div class="rk-sum"><div><b>${atual.q}</b> itens · <b>${R(atual.v)}</b> · ${atual.vendas} venda${atual.vendas === 1 ? '' : 's'} · ${rotPeriodo(fim, per)}</div>
+      <div class="sub">${temAnt ? `${anoA} (${rotPeriodo(fimAnt, per)}): ${antes.q} itens · ${R(antes.v)}${pctTag(atual.q, antes.q)}` : `Sem vendas do sistema em ${anoA} (${rotPeriodo(fimAnt, per)}): a visão geral começa agora; para comparar com 2024 a 2026, use a Base comparável.`}</div></div>
+      ${lista.length ? `<div class="rk-leg"><span><i></i>${per === 1 ? 'esta noite' : 'este período'}</span>${temAnt ? `<span><i class="ant"></i>${anoA}</span>` : ''}<span>toque no produto para o detalhe</span></div>
+      <div class="rk">${mostra.map((p, i) => { const qa = (antes.m[p.n] || {}).q || 0;
+        return `<button class="rk-l" data-a="rkProd" data-c="${esc(p.n)}"><span class="rk-pos">${i + 1}</span><span class="rk-mid"><span class="rk-nome">${esc(p.n)}</span><span class="rk-b" style="width:${Math.max(2, p.q / max * 100)}%"></span>${temAnt ? `<span class="rk-b ant" style="width:${qa ? Math.max(2, qa / max * 100) : 0}%"></span>` : ''}</span><span class="rk-q"><b>${p.q}</b>${deltaRank(p.q, qa, temAnt)}</span></button>`; }).join('')}</div>
+      ${lista.length > 10 ? `<button class="bt" style="margin-top:8px" data-a="rkTodos">${S.ui.rkTodos ? 'Ver só os 10 primeiros' : `Ver todos os ${lista.length} produtos`}</button>` : ''}` : '<div class="vazio sub" style="padding:12px 0">Nenhuma venda neste período.</div>'}
+      ${cats.length ? `<div class="secao-t">Por categoria</div><div class="rl">${cats.map(([k, c]) => linhaRel({ t: esc(k), s: Math.round(c.v / (atual.v || 1) * 100) + '% do valor', v: `<span><b>${c.q}</b>&nbsp;· ${R(c.v)}</span>` })).join('')}</div>` : ''}
+      ${dentro.length ? `<div class="secao-t">Dentro dos combos (informação)</div><div class="rl">${dentro.map(d => linhaRel({ t: esc(d.n), s: `<span class="tag cinza">${ROT_PARTE[d.k] || d.k}</span>`, v: `<b>${d.q}</b>` })).join('')}</div><p class="sub" style="margin:6px 0 0">Já estão no valor dos combos: não somam de novo.</p>` : ''}
+      ${adds.length ? `<div class="secao-t">Adicionais (informação)</div><div class="rl">${adds.map(d => linhaRel({ t: esc(d.n), v: `<span><b>${d.q}</b>${d.v ? '&nbsp;· ' + R(d.v) : ''}</span>` })).join('')}</div><p class="sub" style="margin:6px 0 0">Já estão no preço dos itens: não somam de novo.</p>` : ''}`;
+    resumo = lista.length ? `1º ${esc(lista[0].n)}` : 'sem vendas';
+  }
+  corpo += `<div class="prod-info" style="margin-top:12px">${ic('radar')}<span><b>No radar</b>: calendário comercial, datas especiais, jogos e eventos. Por enquanto, escreva-os no Relatório escrito da noite, no fim desta aba: aparecem no gráfico deste dia em todos os anos.</span></div>` + rodape;
+  return caixaRel('ranking', 'leaderboard', 'Ranking de vendas', resumo, corpo, 'nao-imprimir');
+}
+A.rkOp = d => { S.ui[d.k] = d.k === 'rkPer' ? +d.c : d.c; render(); };
+A.rkTodos = () => { S.ui.rkTodos = !S.ui.rkTodos; render(); };
+A.rkMontar = async () => {
+  const ids = [noiteId()].concat((cfg().noites || []).map(x => x.id)).filter((y, i, a) => y && y !== 'sem-noite' && a.indexOf(y) === i);
+  let k = 0, n = 0; S.ui.rkMontando = '0 de ' + ids.length; render();
+  try {
+    for (const id of ids) {
+      const vs = await lerUmaVez('vendas', ['noiteId', id]).catch(() => []); k++;
+      const d = rankDoc(id, vs); if (d.vendas) n++; if (d.vendas || id !== noiteId()) await DB.set('ranking', id, d);
+      S.ui.rkMontando = k + ' de ' + ids.length; render();
+    }
+  } finally { S.ui.rkMontando = null; render(); }
+  toast(n ? `Ranking montado: ${n} noite${n > 1 ? 's' : ''} com vendas` : 'Nenhuma venda registrada nas noites guardadas');
+};
+A.rkProd = d => {
+  const nome = d.c;
+  abrirModal({ render() {
+    const x = rankContexto(); const p = x.atual.m[nome] || { q: 0, v: 0, c: {} }; const pa = x.antes.m[nome]; const temAnt = x.antes.dias > 0;
+    const serie = []; for (let i = 13; i >= 0; i--) { const dia = addDias(x.fim, -i); const dd = x.dias[dia]; serie.push({ dia, q: dd && dd.m[nome] ? dd.m[nome].q : 0 }); }
+    const mx = Math.max(1, ...serie.map(s => s.q)); const canal = { salao: 'Salão', whatsapp: 'WhatsApp', ifood: 'iFood' };
+    return `<div class="entre"><h2 style="margin:0">${esc(nome)}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+      <p class="sub" style="margin:4px 0 10px">Visão geral · ${rotPeriodo(x.fim, x.per)}${p.cat ? ' · ' + esc(p.cat) : ''}</p>
+      <div class="kpis"><div class="kpi"><div class="v">${p.q}</div><div class="l">vendidos</div></div><div class="kpi"><div class="v">${R(p.v)}</div><div class="l">pelo preço da conta</div></div>${temAnt ? `<div class="kpi"><div class="v">${pa ? pa.q : 0}</div><div class="l">${x.fimAnt.slice(0, 4)} · ${rotPeriodo(x.fimAnt, x.per)}</div></div>` : ''}</div>
+      ${Object.keys(p.c).length ? `<div class="secao-t">Por canal</div>${Object.entries(p.c).sort((a, b) => b[1] - a[1]).map(([k, q]) => linhaDet(canal[k] || k, `<b>${q}</b>`)).join('')}` : ''}
+      <div class="secao-t">Últimos 14 dias</div><div class="rk-serie">${serie.map(s => `<span class="${s.q ? '' : 'zero'}" style="height:${s.q ? Math.max(6, s.q / mx * 100) : 3}%" title="${diaBR(s.dia)}: ${s.q}"></span>`).join('')}</div>
+      <div class="entre sub" style="font-size:12px"><span>${diaBR(serie[0].dia)}</span><span>${diaBR(x.fim)}</span></div>`; } });
+};
+// --- comparativo ano a ano (ETAPA 3B): importar o histórico, este dia em todos os anos, meses lado a lado, circuito por noite
+function telaComparativo() {
+  assinarRank(); assinarRelatos();
+  const visao = S.ui.rkVisao || 'geral'; const h = histNoites(); const ds = Object.keys(h).sort(); const docs = (S.rank || []).filter(r => r.tipo === 'hist').sort((a, b) => (b.em || 0) - (a.em || 0));
+  const imp = podeSensivel() ? `<label class="bt">${ic('upload_file')} Importar histórico<input type="file" accept=".json,application/json" data-ch="histArquivo" style="display:none"></label>` : '';
+  const status = ds.length ? `Histórico: ${ds.length} noites, de ${diaBR(ds[0])}/${ds[0].slice(0, 4)} a ${diaBR(ds[ds.length - 1])}/${ds[ds.length - 1].slice(0, 4)} · importado ${dataBR(docs[0].em)} por ${esc(docs[0].por || '')}.`
+    : `Histórico ainda não importado.${imp ? ' Toque em Importar histórico e escolha o arquivo historico-vendas.json (pasta Documentos\\Histórico de vendas).' : ' Só o sócio gestor importa.'}`;
+  const corpo = chipsVisao() + `<div class="linha">${imp}<button class="bt" data-a="rkDiaAnos">${ic('stacked_line_chart')} Este dia em todos os anos</button></div><p class="sub" style="margin:8px 0 0">${status}</p>
+    <div class="secao-t">Meses lado a lado</div>${tabelaMeses(visao)}
+    <div class="secao-t">Circuito por noite (análise à parte)</div>${telaCircuito()}`;
+  return caixaRel('comparativo', 'calendar_month', 'Comparativo ano a ano', ds.length ? `desde ${ds[0].slice(0, 4)}` : 'importar histórico', corpo, 'nao-imprimir');
+}
+CH.histArquivo = el => {
+  const f = el.files && el.files[0]; if (!f) return; if (!podeSensivel()) { toast('Só o sócio gestor importa o histórico'); return; }
+  const rd = new FileReader();
+  rd.onload = async () => {
+    try {
+      const d = JSON.parse(rd.result); if (d.tipo !== 'st-historico-vendas' || !Array.isArray(d.noites)) throw new Error('não é o historico-vendas.json');
+      const meses = {}; const mes = k => meses[k] = meses[k] || { noites: [], nfce: null };
+      d.noites.forEach(n => { if (/^\d{4}-\d{2}-\d{2}$/.test(n.dia || '')) mes(n.dia.slice(0, 7)).noites.push({ dia: n.dia, q: +n.q || 0, circ: +n.circ || 0, nota: String(n.nota || '') }); });
+      (d.meses || []).forEach(m => { if (/^\d{4}-\d{2}$/.test(m.mes || '')) mes(m.mes).nfce = (m.itens || []).map(i => ({ n: String(i.n || ''), cat: String(i.cat || ''), q: +i.q || 0, v: +i.v || 0 })); });
+      const ops = Object.entries(meses).map(([k, x]) => ({ op: 'set', c: 'ranking', id: 'hist-' + k, data: { tipo: 'hist', mes: k, escopo: d.escopo || 'hamburguer+aperitivo', noites: x.noites, nfce: x.nfce, geradoEm: d.geradoEm || null, em: agora(), por: quem() } }));
+      await DB.batch(ops);
+      toast(`Histórico importado: ${d.noites.length} noites em ${ops.length} meses`);
+    } catch (e) { toast('Arquivo não lido: ' + (e.message || e)); }
+    el.value = ''; render();
+  };
+  rd.readAsText(f, 'utf-8');
+};
+// meses lado a lado por ano, pela soma real das noites
+function mesesPorAno(visao) {
+  const dias = rankDias(); const t = {}; const cel = dia => { const y = dia.slice(0, 4), m = +dia.slice(5, 7); return ((t[y] = t[y] || {})[m] = t[y][m] || { q: 0, v: 0, n: 0 }); };
+  if (visao === 'base') new Set(Object.keys(histNoites()).concat(Object.keys(dias))).forEach(dia => { const b = baseDia(dia, dias); if (b && b.q) { const o = cel(dia); o.q += b.q; o.n++; } });
+  else {
+    Object.entries(dias).forEach(([dia, d]) => { if (d.q) { const o = cel(dia); o.q += d.q; o.v = r2(o.v + d.v); o.n++; } });
+    // as NFC-e do mês (set a nov/2026, do fiscal) entram como referência: são emitidas em lote, não servem noite a noite
+    (S.rank || []).filter(r => r.tipo === 'hist' && r.nfce && r.nfce.length).forEach(r => { const o = cel(r.mes + '-01'); o.nfv = r2(r.nfce.reduce((s, i) => s + i.v, 0)); o.nfq = r.nfce.reduce((s, i) => s + i.q, 0); });
+  }
+  return t;
+}
+function tabelaMeses(visao) {
+  const t = mesesPorAno(visao); const anos = Object.keys(t).sort();
+  if (!anos.length) return `<div class="vazio sub" style="padding:8px 0">${visao === 'base' ? 'Sem noites registradas: importe o histórico.' : 'Sem vendas do sistema guardadas ainda.'}</div>`;
+  const meses = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter(m => anos.some(y => t[y][m]));
+  const td = o => {
+    if (!o || (!o.n && !o.nfv)) return '<td class="vz">—</td>';
+    if (visao === 'base') return `<td><b>${o.q}</b><small>${o.n} noite${o.n === 1 ? '' : 's'}</small><small>média ${n1(o.q / o.n)}</small></td>`;
+    return `<td>${o.n ? `<b>${R(o.v)}</b><small>${o.q} itens · ${o.n} noite${o.n === 1 ? '' : 's'}</small><small>média ${R(o.v / o.n)}</small>` : ''}${o.nfv ? `<small class="nf">NFC-e do mês: ${R(o.nfv)}</small>` : ''}</td>`;
+  };
+  const totAno = y => Object.values(t[y]).reduce((a, o) => ({ q: a.q + o.q, v: r2(a.v + o.v), n: a.n + o.n, nfv: r2((a.nfv || 0) + (o.nfv || 0)) }), { q: 0, v: 0, n: 0, nfv: 0 });
+  return `<div class="rk-tab-w"><table class="rk-tab"><tr><th>Mês</th>${anos.map(y => `<th>${y}</th>`).join('')}</tr>
+    ${meses.map(m => `<tr><th>${MESES_C[m - 1]}</th>${anos.map(y => td(t[y][m])).join('')}</tr>`).join('')}
+    <tr class="tot"><th>Ano</th>${anos.map(y => td(totAno(y))).join('')}</tr></table></div>
+    <p class="sub" style="margin:6px 0 0">${visao === 'base' ? 'Hambúrgueres e aperitivos: soma real das noites registradas; média por noite.' : 'Visão geral: valor e itens vendidos pelo sistema, soma das noites; média por noite. A NFC-e do mês é só referência (notas emitidas em lote).'} Role a tabela para o lado se não couber.</p>`;
+}
+// produtos do circuito por noite, à parte (já estão dentro do total da noite)
+function telaCircuito() {
+  const dias = rankDias(); const porAno = {};
+  new Set(Object.keys(histNoites()).concat(Object.keys(dias))).forEach(dia => {
+    const b = baseDia(dia, dias); const d = dias[dia]; const prods = d ? Object.values(d.circ).sort((a, c) => c.q - a.q) : []; const c = b ? b.circ : 0;
+    if (c || prods.length) (porAno[dia.slice(0, 4)] = porAno[dia.slice(0, 4)] || []).push({ dia, c, q: b ? b.q : 0, prods });
+  });
+  const anos = Object.keys(porAno).sort(); if (!anos.length) return '<div class="vazio sub" style="padding:8px 0">Nenhuma noite com produto do circuito registrada.</div>';
+  const ano = anos.includes(String(S.ui.rkCircAno)) ? String(S.ui.rkCircAno) : anos[anos.length - 1]; const l = porAno[ano].sort((a, b) => b.dia.localeCompare(a.dia));
+  const tc = l.reduce((s, n) => s + n.c, 0), tq = l.reduce((s, n) => s + n.q, 0);
+  return `<div class="rk-ctl">${anos.map(y => chipUi('rkCircAno', y, y, ano)).join('')}</div>
+    <div class="kpis">${kpiRk(l.length, 'noites com circuito')}${kpiRk(tc, 'hambúrgueres e aperitivos do circuito')}${tq ? kpiRk(Math.round(tc / tq * 100) + '%', 'da base dessas noites') : ''}</div>
+    <div class="rl">${l.map(n => linhaRel({ h: dsemDe(n.dia) + ' ' + diaBR(n.dia), t: `${n.c} do circuito${n.q ? ` de ${n.q}` : ''}`, s: n.prods.length ? n.prods.map(p => `${p.q}× ${esc(p.n)}`).join(' · ') : '', v: n.q ? Math.round(n.c / n.q * 100) + '%' : '' })).join('')}</div>
+    <p class="sub" style="margin:6px 0 0">Os produtos do circuito já estão dentro do total da noite; aqui ficam à parte, como os combos. O número é da base comparável; embaixo, nas noites do sistema, os produtos do circuito vendidos (visão geral, com combo e sobremesa).</p>`;
+}
+// --- este dia em todos os anos (botão no painel Noite)
+A.rkDiaAnos = () => abrirModal({ render() {
+  assinarRelatos();
+  const id = S.ui.noiteVer || noiteId(); const fim = diaComercial(inicioDaNoite(id)); const cmp = S.ui.rkCmp || 'data'; const dias = rankDias();
+  const datas = Object.keys(histNoites()).concat(Object.keys(dias)).sort(); const a0 = +((datas[0] || fim).slice(0, 4)); const linhas = [];
+  for (let dia = fim, k = 0; k < 20 && +dia.slice(0, 4) >= a0; k++, dia = anoAntes(dia, cmp)) linhas.push({ dia, b: baseDia(dia, dias), d: dias[dia], rel: relatosDoDia(dia) });
+  const mx = Math.max(1, ...linhas.map(l => l.b ? l.b.q : 0));
+  return `<div class="entre"><h2 style="margin:0">Este dia em todos os anos</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+    <p class="sub" style="margin:4px 0 10px">Noite de ${dsemDe(fim)} ${diaBR(fim)}. Mostrando a <b>Base comparável</b> (hambúrguer e aperitivo, a única contada desde 2024); nos anos do sistema, a <b>Visão geral</b> vem embaixo.</p>
+    <div class="rk-ctl">${chipUi('rkCmp', 'data', 'mesma data', 'data')}${chipUi('rkCmp', 'semana', 'mesmo dia da semana', 'data')}</div>
+    <div class="rk-leg"><span><i></i>base comparável</span><span><i class="circ"></i>do circuito (dentro)</span></div>
+    <div class="rk-anos">${linhas.map((l, i) => { const ant = linhas[i + 1] && linhas[i + 1].b; const q = l.b ? l.b.q : null;
+      return `<div class="rk-ano"><div class="entre"><span><b>${l.dia.slice(0, 4)}</b> <span class="sub">${dsemDe(l.dia)} ${diaBR(l.dia)}</span></span><span><b class="rk-ano-q">${q == null ? '—' : q}</b>${q != null && ant ? deltaRank(q, ant.q, true) : ''}</span></div>
+        <div class="rk-ano-bar">${q ? `<span class="b" style="width:${Math.max(3, q / mx * 100)}%">${l.b.circ ? `<span class="c" style="width:${Math.min(100, l.b.circ / q * 100)}%"></span>` : ''}</span>` : ''}</div>
+        <div class="sub">${q == null ? 'sem registro nesta noite' : `${l.b.circ ? l.b.circ + ' do circuito · ' : ''}fonte: ${l.b.fonte}`}${l.d && l.d.q ? ` · Visão geral: ${l.d.q} itens, ${R(l.d.v)}, ${l.d.vendas} vendas` : ''}</div>
+        ${l.b && l.b.nota ? `<div class="rk-nota">${ic('sticky_note_2')}<span><b>Anotação do histórico:</b> ${esc(l.b.nota)}</span></div>` : ''}
+        ${l.rel.map(r => `<div class="rk-nota rel">${ic('edit_note')}<span><b>Relatório da noite:</b> ${esc(r.texto)}</span></div>`).join('')}</div>`; }).join('')}</div>`; } });
+// --- relatório escrito da noite (ETAPA 3B): o time, o calendário comercial e as particularidades, guardado por noite
+let relOff = null; S.relatos = undefined;
+function assinarRelatos() { if (relOff) return; relOff = DB.listen('relatos', a => { S.relatos = a; renderDados(); }); }
+const relatoDe = id => (S.relatos || []).find(r => r.id === id);
+const relatosDoDia = dia => (S.relatos || []).filter(r => r.dia === dia && r.texto);
+function telaRelato() {
+  assinarRelatos(); const id = S.ui.noiteVer || noiteId(); const r = relatoDe(id); const k = 'relato:' + id; const val = F[k] != null ? F[k] : (r && r.texto) || '';
+  const h = histNoites()[diaComercial(inicioDaNoite(id))];
+  return `<section class="card relato"><h3>${ic('edit_note')} Relatório escrito da noite</h3>
+    <p class="sub">Breve: o time da noite, o calendário comercial (data especial, jogo, evento, clima) e as particularidades. Fica guardado nesta noite, aparece ao rever a noite e no gráfico deste dia em todos os anos, junto da anotação do histórico.</p>
+    ${h && h.nota ? `<div class="rk-nota">${ic('sticky_note_2')}<span><b>Anotação do histórico:</b> ${esc(h.nota)}</span></div>` : ''}
+    <textarea id="relato-noite" class="inp nao-imprimir" rows="5" data-f="${esc(k)}" data-ch="relato" data-id="${esc(id)}" placeholder="Ex.: time com Yuri na chapa e Eduardo no bar; véspera de feriado; chuva forte às 20h; mesa grande de aniversário.">${esc(val)}</textarea>
+    <div class="so-imprimir resumo-txt">${esc(val) || '—'}</div>
+    <p class="sub nao-imprimir" style="margin:6px 0 0">${r && r.em ? `Guardado ${dataBR(r.em)} às ${hora(r.em)} por ${esc(r.por || '')}.` : 'Salva sozinho ao sair da caixa de texto.'}</p></section>`;
+}
+CH.relato = async (el, d) => {
+  const id = d.id; const texto = el.value.trim(); const r = relatoDe(id); if (r ? r.texto === texto : !texto) return;
+  await DB.set('relatos', id, { noiteId: id, dia: diaComercial(inicioDaNoite(id)), texto, por: quem(), em: agora() });
+  toast('Relatório da noite guardado');
+};
 // --- resumo da noite pela IA (JP, 25/11/2026): para ler em 30 segundos. Vai para a IA só o que é da operação
 // (itens, valores, canais, horários, descontos, consumo, cancelamentos, compras de amanhã); nome e telefone de cliente não.
 let resumoOff = null, resumoNoite = null; S.resumoIA = undefined;
@@ -3222,9 +3563,9 @@ function dadosDaNoite() {
 }
 function telaResumoIA() {
   const id = S.ui.noiteVer || noiteId(); assinarResumo(id); const d = S.resumoIA;
-  return `<div class="card resumo-ia nao-imprimir" style="margin-top:14px"><div class="entre"><h3 style="margin:0">${ic('auto_awesome')} Resumo da noite</h3>
-      <span class="linha">${d && d.texto ? `<button class="bt" data-a="copiar" data-c="${esc(d.texto)}">${ic('content_copy')} Copiar</button>` : ''}<button class="bt ${d && d.texto ? '' : 'pri'}" data-a="resumoIA" ${S.ui.resumindo ? 'disabled' : ''}>${ic('auto_awesome')} ${S.ui.resumindo ? 'Escrevendo…' : d && d.texto ? 'Refazer' : 'Gerar com a IA'}</button></span></div>
-    ${d && d.texto ? `<div class="resumo-txt">${esc(d.texto)}</div><p class="sub" style="margin:6px 0 0">Gerado ${dataBR(d.em)} ${hora(d.em)} por ${esc(d.por || '')} · ${esc(d.modelo || 'IA')} · com os números do relatório desta noite.</p>` : `<p class="sub" style="margin:6px 0 0">Em 30 segundos: quanto vendeu e por onde, o que mais saiu, descontos, consumo, cancelamentos, o que chama atenção e uma sugestão para a próxima noite. Só com os números do relatório (sem nome nem telefone de cliente).</p>`}</div>`;
+  const corpo = `<div class="resumo-ia"><div class="linha">${d && d.texto ? `<button class="bt" data-a="copiar" data-c="${esc(d.texto)}">${ic('content_copy')} Copiar</button>` : ''}<button class="bt ${d && d.texto ? '' : 'pri'}" data-a="resumoIA" ${S.ui.resumindo ? 'disabled' : ''}>${ic('auto_awesome')} ${S.ui.resumindo ? 'Escrevendo…' : d && d.texto ? 'Refazer' : 'Gerar com a IA'}</button></div>
+    ${d && d.texto ? `<div class="resumo-txt" style="margin-top:10px">${esc(d.texto)}</div><p class="sub" style="margin:6px 0 0">Gerado ${dataBR(d.em)} ${hora(d.em)} por ${esc(d.por || '')} · ${esc(d.modelo || 'IA')} · com os números do relatório desta noite.</p>` : `<p class="sub" style="margin:8px 0 0">Em 30 segundos: quanto vendeu e por onde, o que mais saiu, descontos, consumo, cancelamentos, o que chama atenção e uma sugestão para a próxima noite. Só com os números do relatório (sem nome nem telefone de cliente).</p>`}</div>`;
+  return caixaRel('ia', 'auto_awesome', 'Resumo da noite (IA)', S.ui.resumindo ? 'escrevendo…' : d && d.texto ? 'pronto' : 'a gerar', corpo, 'nao-imprimir');
 }
 A.resumoIA = async () => {
   const dados = dadosDaNoite(); if (!dados.vendas && !dados.consumoInterno.length) { toast('Ainda não há vendas nesta noite'); return; }
@@ -3253,16 +3594,25 @@ function telaRelConsumo() {
   const obsD = x => [(x.fixo != null ? R(x.fixo) : pctTxt(x.pct)) + ' na conta, −' + R(x.valor) + ' pelo cardápio', x.motivo, 'autorizou ' + x.autorizou, 'pediu ' + x.pediu + (x.ts ? ' às ' + hora(x.ts) : '') + ' (sistema)'].filter(Boolean).join(' · ');
   const grupo = [consumoGrupo(val)].concat(dsc.map(x => ['CI', x.nome, 1, paraD(x), 'Desconto', (x.fixo != null ? R(x.fixo) : pctTxt(x.pct)) + (x.motivo ? ', ' + x.motivo : '')].join(' | '))).filter(Boolean).join('\n');
   const plan = [consumoPlanilha(val, id)].concat(dsc.map(x => [dData, x.nome, 1, paraD(x), 'Desconto', obsD(x)].map(y => String(y).replace(/[\t\r\n]+/g, ' ')).join('\t'))).filter(Boolean).join('\n');
-  let h = `<div class="entre" style="margin:28px 0 10px"><h2 style="margin:0">${ic('inventory_2')} Consumo interno e perdas</h2><span class="sub">não é venda · o fiscal valora pelo custo (R41)</span></div>
-    <div class="kpis">${CI_TIPOS.map(([t]) => { const n = (porTipo[t] || 0) + (t === 'Desconto' ? dsc.length : 0); return `<div class="kpi"${t === 'Desconto' && dsc.length ? ' style="border-color:var(--laranja)"' : ''}><div class="v">${n}</div><div class="l">${t}${t === 'Desconto' && dsc.length ? ` <span class="sub">(${dsc.length} nas contas · −${R(dsc.reduce((s, x) => s + (x.valor || 0), 0))})</span>` : ''}</div></div>`; }).join('')}<div class="kpi"><div class="v">${val.reduce((s, c) => s + (+c.qtd || 1), 0) + dsc.length}</div><div class="l">Itens no total (contagem, sem valor)</div></div></div>
-    <div class="card" style="overflow-x:auto"><table class="tab"><tr><th>Hora</th><th>Item</th><th class="n">Qtd</th><th>Tipo</th><th>Para quem</th><th>Motivo</th><th>Pedido</th><th>Lançou</th></tr>
-    ${todos.map(c => `<tr class="${c.apagado ? 'apagado' : ''}"><td>${hora(c.ts)}</td><td>${esc(c.item)}${c.livre ? ' <span class="tag cinza">livre</span>' : ''}</td><td class="n">${c.qtd}</td><td>${esc(c.tipo)}</td><td>${esc(paraQuem(c))}</td><td>${esc(c.motivo || '')}${c.apagado ? `<br><span class="sub">apagado: pediu ${esc(c.apagado.pediu)}, autorizou ${esc(c.apagado.autorizou)} · ${esc(c.apagado.motivo)}</span>` : ''}</td><td>${esc(c.pedido || '')}</td><td>${esc(c.por)}</td></tr>`).join('') || '<tr><td colspan="8" class="vazio">Nada lançado nesta noite.</td></tr>'}</table></div>`;
+  // ETAPA 3 (JP, 29/11/2026): a tabela de 8 colunas virou lista (hora · quantidade e item · tipo e para quem); o resto no toque
+  const nItens = val.reduce((s, c) => s + (+c.qtd || 1), 0) + dsc.length;
+  let h = `<div class="kpis">${CI_TIPOS.map(([t]) => { const n = (porTipo[t] || 0) + (t === 'Desconto' ? dsc.length : 0); return `<div class="kpi"${t === 'Desconto' && dsc.length ? ' style="border-color:var(--laranja)"' : ''}><div class="v">${n}</div><div class="l">${t}${t === 'Desconto' && dsc.length ? ` <span class="sub">(${dsc.length} nas contas · −${R(dsc.reduce((s, x) => s + (x.valor || 0), 0))})</span>` : ''}</div></div>`; }).join('')}<div class="kpi"><div class="v">${nItens}</div><div class="l">Itens no total (contagem, sem valor)</div></div></div>
+    <div class="rl">${todos.map(c => linhaRel({ a: 'relCI', c: c.id, cls: c.apagado ? 'apagado' : '', h: hora(c.ts), t: `${c.qtd}× ${esc(c.item)}`,
+      s: `<span class="tag ${c.apagado ? 'cinza' : 'ci-consumo'}">${c.apagado ? 'apagado' : esc(c.tipo)}</span> ${esc(paraQuem(c))}${c.livre ? ' <span class="tag cinza">livre</span>' : ''}` })).join('') || '<div class="vazio sub" style="padding:10px 0">Nada lançado nesta noite.</div>'}</div>
+    <p class="sub" style="margin:8px 0 0">Não é venda: o fiscal valora pelo custo (R41).</p>`;
   // v22 (JP, 27/11/2026): a Planilha (CSV) da noite já leva tudo ao fiscal (consumo, descontos, compras e a orientação
   // dos cruzamentos); as cópias para o grupo saíram daqui. grupo e plan seguem calculados para quem ainda quiser colar.
   void grupo; void plan;
-  if (dsc.length) h += `<p class="sub" style="margin:8px 0 0">${ic('sell')} Descontos nas contas das mesas: ${dsc.length} (−${R(dsc.reduce((s, x) => s + (x.valor || 0), 0))} pelo cardápio). Já contam no quadro Desconto acima e vão na Planilha (CSV) da noite como tipo Desconto; o detalhe está na Conferência do caixa.</p>`;
-  return h;
+  if (dsc.length) h += `<p class="sub" style="margin:8px 0 0">${ic('sell')} Descontos nas contas das mesas: ${dsc.length} (−${R(dsc.reduce((s, x) => s + (x.valor || 0), 0))} pelo cardápio). Já contam no quadro Desconto acima e vão na Planilha (CSV) da noite como tipo Desconto; o detalhe está em Cancelamentos, descontos e pagamentos tirados.</p>`;
+  return caixaRel('consumo', 'inventory_2', 'Consumo interno e perdas', `${nItens} ${nItens === 1 ? 'item' : 'itens'}`, h);
 }
+A.relCI = d => abrirModal({ render() {
+  const c = (S.consumo || []).find(x => x.id === d.c); if (!c) return '<div class="vazio">Lançamento não encontrado.</div><button class="bt bloco" data-a="fecharModal">OK</button>';
+  return `<div class="entre"><h2 style="margin:0">${c.qtd}× ${esc(c.item)}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+    <p class="sub" style="margin:4px 0 10px">Consumo interno e perdas · ${hora(c.ts)}${c.apagado ? ' · <b style="color:var(--vermelho)">apagado</b>' : ''}</p>
+    ${linhaDet('Tipo', esc(c.tipo))}${linhaDet('Para quem', esc(paraQuem(c)))}${linhaDet('Motivo', esc(c.motivo || ''))}${linhaDet('Pedido', esc(c.pedido || ''))}${linhaDet('Item livre', c.livre ? 'sim' : '')}${linhaDet('Lançou', esc(c.por || ''))}
+    ${c.apagado ? `<div class="secao-t">Apagado</div>${linhaDet('Pediu', esc(c.apagado.pediu || ''))}${linhaDet('Autorizou', esc(c.apagado.autorizou || ''))}${linhaDet('Motivo', esc(c.apagado.motivo || ''))}` : ''}
+    <p class="sub" style="margin:12px 0 0">Vai ao fiscal na Planilha (CSV) da noite, aba Consumo interno, pelo custo (R41).</p>`; } });
 
 // ================= antifraude: conferência do caixa da noite =================
 function pagamentosDaNoite() {
@@ -3272,19 +3622,15 @@ function pagamentosDaNoite() {
 }
 function chavePg(p) { return p.venda + ':' + p.i; }
 function descontosDaNoite() { const out = []; S.vendas.forEach(v => (v.descontos || []).forEach(x => out.push(Object.assign({ ref: v.ref, nomes: v.nomes || [] }, x)))); return out.sort((a, b) => (a.ts || 0) - (b.ts || 0)); }
-function telaConferencia() {
-  const cf = S.conf || {}; const pgs = pagamentosDaNoite();
-  const ehMaq = p => p.canal === 'salao' && (p.forma === 'Crédito' || p.forma === 'Débito');
-  const pix = pgs.filter(p => /PIX/.test(p.forma));
-  const soma = (arr) => r2(arr.reduce((s, p) => s + p.valor, 0));
-  const sysCred = soma(pgs.filter(p => ehMaq(p) && p.forma === 'Crédito')), sysDeb = soma(pgs.filter(p => ehMaq(p) && p.forma === 'Débito'));
-  const num = k => { const v = parseFloat(String((cf.valores || {})[k] == null ? '' : cf.valores[k]).replace(',', '.')); return isNaN(v) ? null : v; };
-  const inputConf = (k, ph, st) => { const fk = 'cv-' + k.replace(/[^\w]/g, '_'); const v = F[fk] != null ? F[fk] : ((cf.valores || {})[k] || ''); return `<input id="${fk}" class="inp" style="${st}" inputmode="decimal" placeholder="${esc(ph)}" data-f="${fk}" data-ch="confV" data-k="${esc(k)}" value="${esc(v)}">`; };
-  const dif = (real, sist) => real == null ? '<span class="sub">a conferir</span>' : Math.abs(real - sist) < 0.01 ? '<span class="tag ok">bateu ✓</span>' : `<span class="tag" style="background:var(--vermelho-cl);color:var(--vermelho)">diferença ${R(real - sist)}</span>`;
-  // por garçom
+// helpers da conferência (fora da tela para a janela de cada garçom usar os mesmos)
+function numConf(k) { const cf = S.conf || {}; const v = parseFloat(String((cf.valores || {})[k] == null ? '' : cf.valores[k]).replace(',', '.')); return isNaN(v) ? null : v; }
+function inputConf(k, ph, st) { const cf = S.conf || {}; const fk = 'cv-' + k.replace(/[^\w]/g, '_'); const v = F[fk] != null ? F[fk] : ((cf.valores || {})[k] || ''); return `<input id="${fk}" class="inp" style="${st}" inputmode="decimal" placeholder="${esc(ph)}" data-f="${fk}" data-ch="confV" data-k="${esc(k)}" value="${esc(v)}">`; }
+const difConf = (real, sist) => real == null ? '<span class="tag cinza">a conferir</span>' : Math.abs(real - sist) < 0.01 ? '<span class="tag ok">bateu ✓</span>' : `<span class="tag" style="background:var(--vermelho-cl);color:var(--vermelho)">diferença ${R(real - sist)}</span>`;
+// por garçom: o que cada um recebeu e o que acende alerta
+function porGarcom() {
   const gs = {};
   const g = n => (gs[n] = gs[n] || { PIX: 0, 'Crédito': 0, 'Débito': 0, Dinheiro: 0, outros: 0, cancel: 0, cancelV: 0, semDez: 0, estornos: 0, tirados: 0, desc: 0, descV: 0 });
-  pgs.forEach(p => { if (!p.por || p.canal === 'ifood') return; const x = g(p.por); if (p.forma === 'PIX' || p.forma === 'Crédito' || p.forma === 'Débito' || p.forma === 'Dinheiro') x[p.forma] = r2(x[p.forma] + p.valor); else x.outros = r2(x.outros + p.valor); });
+  pagamentosDaNoite().forEach(p => { if (!p.por || p.canal === 'ifood') return; const x = g(p.por); if (p.forma === 'PIX' || p.forma === 'Crédito' || p.forma === 'Débito' || p.forma === 'Dinheiro') x[p.forma] = r2(x[p.forma] + p.valor); else x.outros = r2(x.outros + p.valor); });
   S.vendas.forEach(v => {
     (v.cancelados || []).forEach(c => { if (typeof c !== 'object') return; const x = g(c.pediu || v.por || '?'); x.cancel++; x.cancelV = r2(x.cancelV + (c.valor || 0)); });
     if (v.semDez) (v.garcons || [v.por]).forEach(n => { g(n).semDez++; });
@@ -3292,41 +3638,72 @@ function telaConferencia() {
     if (v.tiradosAntes) g(v.por || '?').tirados += v.tiradosAntes;
     (v.descontos || []).forEach(x => { const y = g(x.pediu || v.por || '?'); y.desc++; y.descV = r2(y.descV + (x.valor || 0)); });
   });
-  const descs = descontosDaNoite();
-  const cancelados = []; S.vendas.forEach(v => (v.cancelados || []).forEach(c => { if (typeof c === 'object') cancelados.push(Object.assign({ ref: v.ref }, c)); }));
-  const estornos = []; S.vendas.forEach(v => (v.estornos || []).forEach(e => estornos.push(Object.assign({ ref: v.ref }, e))));
+  Object.values(gs).forEach(x => {
+    x.total = r2(x.PIX + x['Crédito'] + x['Débito'] + x.Dinheiro + x.outros);
+    x.alertas = [x.cancel ? `${x.cancel} cancelamento(s) ${R(x.cancelV)}` : '', x.desc ? `${x.desc} desconto(s) −${R(x.descV)}` : '', x.estornos ? `${x.estornos} pagamento(s) tirado(s)` : '', x.semDez ? `${x.semDez} mesa(s) sem 10%` : '', x.tirados ? `${x.tirados} item(ns) tirado(s) antes de enviar` : ''].filter(Boolean);
+  });
+  return gs;
+}
+// cancelamentos, descontos e pagamentos tirados numa lista só, por hora
+function ocorrenciasDaNoite() {
+  const out = [];
+  descontosDaNoite().forEach(x => out.push({ tipo: 'Desconto', ts: x.ts, ref: x.ref, nome: x.nome, valor: -(x.valor || 0), pediu: x.pediu, autorizou: x.autorizou, motivo: x.motivo, extra: `${x.fixo != null ? R(x.fixo) : pctTxt(x.pct)} (de ${R(x.cheio)})` }));
+  S.vendas.forEach(v => (v.cancelados || []).forEach(c => { if (typeof c === 'object') out.push({ tipo: 'Cancelamento', ts: c.ts, ref: v.ref, nome: c.nome, valor: c.valor || 0, pediu: c.pediu, autorizou: c.autorizou, motivo: c.motivo }); }));
+  S.vendas.forEach(v => (v.estornos || []).forEach(e => out.push({ tipo: 'Pagamento tirado', ts: e.tiradoEm, ref: v.ref, nome: e.forma, valor: e.valor || 0, pediu: e.tiradoPor, autorizou: e.autorizou, motivo: e.motivo })));
+  return out.sort((a, b) => (a.ts || 0) - (b.ts || 0)).map((o, i) => Object.assign(o, { k: String(i) }));
+}
+function telaConferencia() {
+  const cf = S.conf || {}; const pgs = pagamentosDaNoite();
+  const ehMaq = p => p.canal === 'salao' && (p.forma === 'Crédito' || p.forma === 'Débito');
+  const pix = pgs.filter(p => /PIX/.test(p.forma));
+  const soma = (arr) => r2(arr.reduce((s, p) => s + p.valor, 0));
+  const sysCred = soma(pgs.filter(p => ehMaq(p) && p.forma === 'Crédito')), sysDeb = soma(pgs.filter(p => ehMaq(p) && p.forma === 'Débito'));
+  const gs = porGarcom(); const oc = ocorrenciasDaNoite();
   const ini = (cfg().noite || {}).inicio || 0;
   const trocaChave = (cfg().logLoja || []).filter(l => l.t >= ini && /chave PIX/.test(l.o));
-  const pixOk = pix.filter(p => (cf.pix || {})[chavePg(p)]).length;
-  let h = `<div class="entre" style="margin:28px 0 10px"><h2 style="margin:0">${ic('verified_user')} Conferência do caixa</h2><span class="sub">${cf.por ? 'por ' + esc(cf.por) + ' · ' + hora(cf.em) : 'antifraude'}</span></div>
-    <p class="sub">Garante que tudo o que os garçons receberam chegou às contas da empresa: cada PIX no extrato, a maquininha e o dinheiro de cada um. Quem conferiu e quando fica registrado.</p>`;
-  if (trocaChave.length) h += `<div class="card" style="background:var(--vermelho-cl);border-color:var(--vermelho);margin-bottom:10px"><b>${ic('warning')} A chave PIX foi alterada durante a noite</b>${trocaChave.map(l => `<div class="sub">${hora(l.t)} · ${esc(l.quem)}: ${esc(l.o)}</div>`).join('')}</div>`;
-  h += `<div class="card" style="overflow-x:auto;margin-bottom:10px"><h3>Por garçom</h3><table class="tab"><tr><th>Quem</th><th class="n">PIX</th><th class="n">Crédito</th><th class="n">Débito</th><th class="n">Dinheiro</th><th class="n">Dinheiro entregue</th><th>Alertas</th></tr>
-    ${Object.entries(gs).map(([n, x]) => { const k = 'din:' + n; const ent = num(k); const al = [x.cancel ? `${x.cancel} cancelamento(s) ${R(x.cancelV)}` : '', x.desc ? `${x.desc} desconto(s) −${R(x.descV)}` : '', x.estornos ? `${x.estornos} pagamento(s) tirado(s)` : '', x.semDez ? `${x.semDez} mesa(s) sem 10%` : '', x.tirados ? `${x.tirados} item(ns) tirado(s) antes de enviar` : ''].filter(Boolean);
-      return `<tr><td><b>${esc(n)}</b></td><td class="n">${R(x.PIX)}</td><td class="n">${R(x['Crédito'])}</td><td class="n">${R(x['Débito'])}</td><td class="n">${R(x.Dinheiro)}</td>
-      <td class="n">${x.Dinheiro ? `${inputConf(k, 'R$', 'width:110px;min-height:36px')} ${dif(ent, x.Dinheiro)}` : '—'}</td>
-      <td>${al.map(a => `<span class="tag aviso">${esc(a)}</span>`).join(' ') || '<span class="sub">nenhum</span>'}</td></tr>`; }).join('') || '<tr><td colspan="7" class="sub">Sem pagamentos ainda.</td></tr>'}</table></div>`;
+  // ETAPA 3 (JP, 29/11/2026): as três partes da conferência viraram caixas; a tabela larga por garçom virou lista
+  // (nome · total recebido · alertas), com o detalhe e o dinheiro entregue no toque
+  let h = `<div class="rel-grupo"><span>${ic('verified_user')} Conferência do caixa</span><span>${cf.por ? 'por ' + esc(cf.por) + ' · ' + hora(cf.em) : 'antifraude'}</span></div>`;
+  if (trocaChave.length) h += `<div class="card" style="background:var(--vermelho-cl);border-color:var(--vermelho)"><b>${ic('warning')} A chave PIX foi alterada durante a noite</b>${trocaChave.map(l => `<div class="sub">${hora(l.t)} · ${esc(l.quem)}: ${esc(l.o)}</div>`).join('')}</div>`;
+  const ents = Object.entries(gs); const nAl = ents.reduce((s, [, x]) => s + x.alertas.length, 0);
+  const listaG = ents.map(([n, x]) => { const din = x.Dinheiro ? difConf(numConf('din:' + n), x.Dinheiro) : '';
+    return linhaRel({ a: 'relGarcom', c: n, h: '', t: esc(n), s: `${x.alertas.length ? `<span class="tag aviso">${x.alertas.length} alerta${x.alertas.length > 1 ? 's' : ''}</span>` : '<span class="tag ok">sem alerta</span>'}${x.Dinheiro ? ' dinheiro ' + din : ''}`, v: `<b>${R(x.total)}</b>` }); }).join('');
+  h += caixaRel('garcons', 'badge', 'Por garçom', `${ents.length} ${ents.length === 1 ? 'pessoa' : 'pessoas'}${nAl ? ` · <span style="color:var(--laranja)">${nAl} alerta${nAl > 1 ? 's' : ''}</span>` : ''}`,
+    `<p class="sub" style="margin:0 0 6px">Garante que tudo o que os garçons receberam chegou às contas da empresa. Toque no nome para ver PIX, crédito, débito e dinheiro e digitar o dinheiro entregue.</p><div class="rl">${listaG || '<div class="sub" style="padding:10px 0">Sem pagamentos ainda.</div>'}</div>`, nAl ? 'alerta' : '');
   // v22 (JP, 27/11/2026): "esses cruzamentos o fiscal vai fazer". O PIX de cada venda (hora, valor, código) e os totais de
   // crédito e débito da maquininha vão na Planilha (CSV) da noite, com a orientação ao fiscal; no fechamento ele aponta
   // a JP toda divergência. Aqui fica só o resumo.
-  void inputConf; void dif; void num; void pixOk;
-  h += `<div class="card cruza-fiscal" style="margin-bottom:10px"><h3 style="margin-top:0">${ic('fact_check')} PIX e maquininha: o fiscal confere</h3>
-    <div class="kpis" style="margin:6px 0 8px"><div class="kpi"><div class="v">${pix.length}</div><div class="l">PIX · ${R(soma(pix))}</div></div><div class="kpi"><div class="v">${R(sysCred)}</div><div class="l">crédito na maquininha (sistema)</div></div><div class="kpi"><div class="v">${R(sysDeb)}</div><div class="l">débito na maquininha (sistema)</div></div></div>
-    ${pix.length ? `<div class="pix-comp">${pix.map(p => `<div class="entre"><span>${p.ts ? hora(p.ts) : ''} · ${esc(p.ref)} · ${esc(p.por || '')} · <b>${R(p.valor)}</b></span>${p.comprovante ? `<button class="tag ok" data-a="verComp" data-c="${esc(p.comprovante)}">${ic('receipt')} ver comprovante</button>` : p.canal === 'salao' ? '<span class="tag aviso">sem foto</span>' : '<span class="sub">' + esc(p.canal) + '</span>'}</div>`).join('')}</div>` : ''}
-    <p class="sub" style="margin:0">Vão na <b>Planilha (CSV)</b> da noite: cada PIX com hora, valor e código, os totais da maquininha e o dinheiro de cada garçom, com a orientação para o fiscal conferir no extrato do Itaú e no relatório da maquininha. No fechamento, no Claude, ele aponta qualquer divergência.</p></div>`;
-  if (cancelados.length || estornos.length || descs.length) h += `<div class="card" style="margin-bottom:10px"><h3>${ic('gpp_maybe')} Cancelamentos, descontos e pagamentos tirados</h3>
-    ${descs.map(x => `<div class="entre" style="padding:4px 0"><span>${esc(x.ref)} · <b>${esc(x.nome)}</b> · desconto de <b>${x.fixo != null ? R(x.fixo) : pctTxt(x.pct)}</b> (de ${R(x.cheio)}) · pediu ${esc(x.pediu || '?')} · autorizou <b>${esc(x.autorizou || '?')}</b>${x.motivo ? ' · ' + esc(x.motivo) : ''}</span><span style="color:var(--laranja)">−${R(x.valor)} ${x.ts ? '<span class="sub">' + hora(x.ts) + '</span>' : ''}</span></div>`).join('')}
-    ${cancelados.map(c => `<div class="entre" style="padding:4px 0"><span>${esc(c.ref)} · <b>${esc(c.nome)}</b> · pediu ${esc(c.pediu || '?')} · autorizou <b>${esc(c.autorizou || '?')}</b> · ${esc(c.motivo || '')}</span><span>${c.valor ? R(c.valor) : ''} ${c.ts ? '<span class="sub">' + hora(c.ts) + '</span>' : ''}</span></div>`).join('')}
-    ${estornos.map(e => `<div class="entre" style="padding:4px 0"><span>${esc(e.ref)} · pagamento ${esc(e.forma)} tirado por ${esc(e.tiradoPor || '?')} · autorizou <b>${esc(e.autorizou || '?')}</b> · ${esc(e.motivo || '')}</span><span>${R(e.valor)} <span class="sub">${hora(e.tiradoEm)}</span></span></div>`).join('')}</div>`;
-  h += `<div class="card sub" style="line-height:1.6"><b style="color:var(--txt)">Regras do antifraude</b><br>
+  const semFoto = pix.filter(p => !p.comprovante && p.canal === 'salao').length;
+  h += caixaRel('pix', 'fact_check', 'PIX e maquininha: o fiscal confere', `${pix.length} PIX · ${R(soma(pix))}${semFoto ? ` · <span style="color:var(--laranja)">${semFoto} sem foto</span>` : ''}`,
+    `<div class="kpis" style="margin:0 0 8px"><div class="kpi"><div class="v">${pix.length}</div><div class="l">PIX · ${R(soma(pix))}</div></div><div class="kpi"><div class="v">${R(sysCred)}</div><div class="l">crédito na maquininha (sistema)</div></div><div class="kpi"><div class="v">${R(sysDeb)}</div><div class="l">débito na maquininha (sistema)</div></div></div>
+    ${pix.length ? `<div class="rl">${pix.map(p => linhaRel({ h: p.ts ? hora(p.ts) : '', t: esc(p.ref), s: esc(p.por || '') + (p.canal !== 'salao' ? ' · ' + esc(p.canal) : ''), v: `<b>${R(p.valor)}</b>` + (p.comprovante ? ` <button class="tag ok" data-a="verComp" data-c="${esc(p.comprovante)}">${ic('receipt')} foto</button>` : p.canal === 'salao' ? ' <span class="tag aviso">sem foto</span>' : '') })).join('')}</div>` : ''}
+    <p class="sub" style="margin:8px 0 0">Vão na <b>Planilha (CSV)</b> da noite: cada PIX com hora, valor e código, os totais da maquininha e o dinheiro de cada garçom, com a orientação para o fiscal conferir no extrato do Itaú e no relatório da maquininha. No fechamento, no Claude, ele aponta qualquer divergência.</p>`);
+  if (oc.length) h += caixaRel('ocorr', 'gpp_maybe', 'Cancelamentos, descontos e pagamentos tirados', `<span style="color:var(--laranja)">${oc.length}</span>`,
+    `<div class="rl">${oc.map(o => linhaRel({ a: 'relOcorr', c: o.k, h: o.ts ? hora(o.ts) : '', t: `${esc(o.ref)} · ${esc(o.nome || '')}`, s: `<span class="tag ${o.tipo === 'Desconto' ? 'desc' : 'aviso'}">${o.tipo}</span> autorizou ${esc(o.autorizou || '?')}`, v: `<b${o.valor < 0 ? ' style="color:var(--laranja)"' : ''}>${o.valor < 0 ? '−' + R(-o.valor) : R(o.valor)}</b>` })).join('')}</div>`, 'alerta');
+  h += caixaRel('regras', 'rule', 'Regras do antifraude', '', `<div class="sub" style="line-height:1.6">
     • O garçom tira um item só antes de enviar. Depois, só gerente ou sócio cancela, com código e motivo.<br>
     • Pagamento registrado só sai com código do gerente; a mesa só fecha quando a soma é igual ao total, nem menos nem mais. No cartão e no PIX não há troco; no dinheiro, o troco fica registrado.<br>
     • Desconto no item (d100, d50, d5…) só com código de gerente ou sócio; aparece aqui com a %, o valor, quem pediu, quem autorizou e o motivo.<br>
     • O QR do PIX sai sempre do sistema, com a chave da casa e um código por cobrança; trocar a chave fica registrado e acende alerta aqui.<br>
     • A cozinha e o bar só produzem o que está na tela: nada sai sem estar lançado.<br>
-    • No fim da noite: digitar o dinheiro entregue por cada garçom e baixar a Planilha (CSV) para o fiscal, que cruza PIX e maquininha e aponta as divergências no fechamento.</div>`;
+    • No fim da noite: digitar o dinheiro entregue por cada garçom e baixar a Planilha (CSV) para o fiscal, que cruza PIX e maquininha e aponta as divergências no fechamento.</div>`);
   return h;
 }
+A.relGarcom = d => abrirModal({ render() {
+  const x = porGarcom()[d.c]; if (!x) return '<div class="vazio">Sem pagamentos desta pessoa.</div><button class="bt bloco" data-a="fecharModal">OK</button>';
+  const k = 'din:' + d.c;
+  return `<div class="entre"><h2 style="margin:0">${esc(d.c)}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+    <p class="sub" style="margin:4px 0 10px">O que recebeu nesta noite (iFood não entra)</p>
+    ${['PIX', 'Crédito', 'Débito', 'Dinheiro'].map(f => linhaDet(f, R(x[f]))).join('')}${x.outros ? linhaDet('Outros', R(x.outros)) : ''}
+    <div class="total-linha forte"><span>Total</span><span>${R(x.total)}</span></div>
+    ${x.Dinheiro ? `<div class="secao-t">Dinheiro entregue ao gerente</div><div class="linha">${inputConf(k, 'R$ entregue', 'width:150px')} ${difConf(numConf(k), x.Dinheiro)}</div><p class="sub" style="margin:6px 0 0">No sistema: ${R(x.Dinheiro)}. Digite o que foi entregue; fica gravado com quem conferiu.</p>` : ''}
+    <div class="secao-t">Alertas</div>${x.alertas.map(a => `<div style="margin:4px 0"><span class="tag aviso">${esc(a)}</span></div>`).join('') || '<span class="sub">nenhum</span>'}`; } });
+A.relOcorr = d => abrirModal({ render() {
+  const o = ocorrenciasDaNoite().find(y => y.k === d.c); if (!o) return '<div class="vazio">Não encontrado.</div><button class="bt bloco" data-a="fecharModal">OK</button>';
+  return `<div class="entre"><h2 style="margin:0">${esc(o.tipo)}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+    <p class="sub" style="margin:4px 0 10px">${esc(o.ref)}${o.ts ? ' · ' + hora(o.ts) : ''}</p>
+    ${linhaDet(o.tipo === 'Pagamento tirado' ? 'Forma' : 'Item', esc(o.nome || ''))}${o.extra ? linhaDet('Desconto', esc(o.extra)) : ''}${linhaDet('Valor', o.valor < 0 ? '−' + R(-o.valor) : R(o.valor))}
+    ${linhaDet(o.tipo === 'Pagamento tirado' ? 'Tirou' : 'Pediu', esc(o.pediu || '?'))}${linhaDet('Autorizou', '<b>' + esc(o.autorizou || '?') + '</b>')}${linhaDet('Motivo', esc(o.motivo || ''))}`; } });
 async function salvarConf(fn) {
   const id = S.ui.noiteVer || noiteId();
   await DB.mutate('conferencias', id, c => { c = c || { noiteId: id, valores: {}, pix: {} }; fn(c); c.por = quem(); c.em = agora(); return c; });
@@ -3393,9 +3770,14 @@ A.novaNoite = () => {
   if (abertas) { toast(abertas + ' mesa(s) aberta(s). Feche antes da nova noite.'); return; }
   pedirPIN('Começar uma nova noite?', ACESSO_TOTAL, async p => {
     const antiga = cfg().noite; const nova = novaNoiteObj();
+    // ranking: a contagem da noite que fecha fica guardada (calculada antes de a noite virar). ETAPA 3B: se a tela estiver
+    // mostrando outra noite, as vendas da que fecha se leem da nuvem; e a noite sem venda também fica registrada.
+    const vsA = (S.ui.noiteVer || noiteId()) === antiga.id ? S.vendas : await lerUmaVez('vendas', ['noiteId', antiga.id]).catch(() => []);
+    const rk = rankDoc(antiga.id, vsA);
     await DB.mutate('config', 'main', c => { c.noites = [{ id: antiga.id, inicio: antiga.inicio, fim: agora() }].concat(c.noites || []).slice(0, 60); c.noite = nova; return c; });
     const ops = S.cards.filter(c => c.status === 'feito').map(c => ({ op: 'del', c: 'cards', id: c.id }));
     S.delivery.filter(d => ['fim', 'cancelado', 'despachado', 'mesa'].includes(d.status)).forEach(d => ops.push({ op: 'del', c: 'delivery', id: d.id }));
+    ops.push({ op: 'set', c: 'ranking', id: antiga.id, data: rk });
     await DB.batch(ops);
     S.ui.noiteVer = nova.id; assinarVendas(nova.id);
     toast('Nova noite aberta por ' + p.nome + '. Mande o link novo aos garçons.');
@@ -3410,7 +3792,7 @@ const ehJP = () => !!S.eu && /^joao paulo/.test(norm(S.eu.nome));
 const avisoGestor = (o) => `<div class="card trava-gestor">${ic('lock')}<div><b>${esc(o)}: acesso do sócio gestor do sistema</b><div class="sub">Por segurança, só o sócio gestor (JP) vê e muda esta parte. Fale com ele.</div></div></div>`;
 function telaEquipe() {
   const c = cfg(); const pode = podeSensivel(); const cods = S.ui.codigos || null;
-  const chipsPapel = [['socio', 'Sócio'], ['gerente', 'Gerente'], ['cozinha', 'Chefe de chapa'], ['fritura', 'Chefe de fritura'], ['garcom', 'Gerente de mesas']].concat(ehGestor() ? [['gestor', 'Sócio gestor']] : []);
+  const chipsPapel = [['socio', 'Sócio'], ['gerente', 'Gerente'], ['cozinha', 'Chefe de chapa'], ['fritura', 'Chefe de fritura'], ['barista', 'Barista'], ['garcom', 'Gerente de mesas']].concat(ehGestor() ? [['gestor', 'Sócio gestor']] : []);
   const assumir = !temGestor() && ehJP() ? `<div class="card" style="border-color:var(--azul);background:var(--azul-cl);margin-bottom:12px"><b>${ic('shield_person')} Sócio gestor do sistema</b><p class="sub" style="margin:4px 0 8px">Relatórios, antifraude, equipe, códigos e dados da loja passam a ser só seus. Para criar outro gestor, só com o seu código.</p><button class="bt pri" data-a="assumirGestor">${ic('verified_user')} Assumir com o meu código</button></div>` : '';
   return `${assumir}<div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))"><div class="card"><div class="entre"><h2 style="margin:0">Equipe</h2>${pode ? `<button class="bt ${cods ? 'ton' : ''}" data-a="verCodigos">${ic(cods ? 'visibility_off' : 'visibility')} ${cods ? 'Esconder códigos' : 'Ver códigos'}</button>` : ''}</div>
     <p class="sub">Cada pessoa tem um código de 4 números. Ele identifica quem fez cada mudança (não é senha de banco). ${pode ? 'Para trocar o código de alguém, toque na chave.' : 'Funções e códigos só o sócio gestor muda.'}</p>
@@ -4747,6 +5129,7 @@ TELAS.base = () => {
   if (!S.eu) return telaLogin('Plataforma base', CELULAR ? SOCIOS : ACESSO_TOTAL, CELULAR ? '<p class="sub" style="color:var(--azul-esc)">No celular, a base completa abre só com código de sócio.</p>' : '');
   if (CELULAR && !SOCIOS.includes(S.eu.papel)) return `<div class="pag-estreita" style="padding-top:48px"><div class="card plano" style="text-align:center"><h1>${ic('smartphone')} Base no celular: só sócio</h1><p class="sub">Use a base no computador ou o app do garçom pelo link da noite.</p><button class="bt" data-a="sair">${ic('logout')} Trocar de pessoa</button></div></div>`;
   assinarFicha(); if (FICHA_DB && FICHA_DB.resumoPendente && !resumoRefeito && ACESSO_TOTAL.includes(S.eu.papel)) { resumoRefeito = true; salvarFicha(f => { delete f.resumoPendente; }, 'resumo recalculado depois da importação do fiscal'); }
+  rankEmDia(); // ETAPA 3B: nenhuma noite sem registro (monta, uma vez por sessão, as noites fechadas sem ranking)
   if (S.ui.aba === 'compras') S.ui.aba = 'jornada'; // v26: Compras e tarefas saiu do sistema
   if (S.ui.aba === 'bebidas') S.ui.aba = 'areas';
   const aba = S.ui.aba || 'jornada';
@@ -4796,8 +5179,10 @@ TELAS.cozinha = () => {
   if (S.cfg === undefined) return '<div class="carregando">Carregando…</div>';
   if (!S.cfg) return '<div class="vazio">O sistema ainda não foi configurado na base.</div>';
   // v24: painel de uma área só, para o tablet de cada estação (?v=cozinha&painel=bebidas|frituras|despacho)
-  const painel = AREAS.find(([a]) => a === PARAMS.get('painel'));
-  if (!S.eu) return telaLogin(painel ? 'Painel: ' + painel[2] : 'Painel da cozinha', PAPEIS_COZINHA.concat(ACESSO_TOTAL, painel && painel[0] === 'bebidas' ? ['garcom'] : []));
+  let painel = AREAS.find(([a]) => a === PARAMS.get('painel'));
+  // v27: o barista entra por qualquer link da cozinha e vê só o painel de bebidas (bebidas e sobremesas)
+  if (!S.eu) return telaLogin(painel ? 'Painel: ' + painel[2] : 'Painel da cozinha', PAPEIS_COZINHA.concat(ACESSO_TOTAL, ['barista'], painel && painel[0] === 'bebidas' ? ['garcom'] : []));
+  if (S.eu.papel === 'barista') painel = AREAS.find(([a]) => a === 'bebidas');
   if (painel) return `<div class="tv"><div class="tv-topo"><b style="font-size:20px">${ic(painel[1])} ${esc(painel[2])}</b>${painel[0] === 'bebidas' ? chipProducao('bar') : ''}<span class="esp" style="flex:1"></span>${botaoSom()}${pilulaRede()}<span style="font-size:22px;font-weight:700" data-relogio>${hora(agora())}</span><button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button></div>${painelArea(painel[0])}</div>`;
   return `<div class="tv">${telaFilaCozinha(false)}</div>`;
 };
