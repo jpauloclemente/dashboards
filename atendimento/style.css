@@ -984,3 +984,103 @@ button.rl-i{cursor:pointer}
 .rk-nota.rel{background:var(--azul-cl);color:var(--azul-esc)}
 .card.relato{margin-top:14px}
 .card.relato textarea{margin-top:8px}
+
+/* ================= lista de compras (ETAPA 4, JP 29/11/2026) ================= */
+.lc-card{margin-bottom:12px}
+.lc-card-t{flex-wrap:wrap}
+.lc-ult{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid #f1f3f4;margin-top:10px;padding-top:10px}
+.lc-ult-t{flex:1 1 180px;min-width:0}
+.lc-area{width:100%;font-family:inherit;line-height:1.4}
+.lc-prev{display:flex;flex-direction:column;gap:10px}
+.lc-prev-b{border:1px solid var(--borda);border-radius:12px;padding:10px 12px;min-width:0}
+.lc-prev-b>.entre b,.lc-prev-b>b{display:inline-flex;align-items:center;gap:4px;min-width:0}
+.lc-prev-quem{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0 2px}
+.lc-prev-quem .chip{min-height:32px;padding:4px 10px;font-size:13px}
+.lc-prev-s{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--txt2);padding:10px 0 2px}
+.lc-prev-s span:first-child{display:inline-flex;align-items:center;gap:4px;min-width:0}
+.lc-prev-s .ms{font-size:16px;color:var(--azul)}
+.lc-prev-l{display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:3px 0;border-bottom:1px solid #f1f3f4}
+.lc-prev-l>span:first-child{min-width:0;overflow-wrap:anywhere}
+.lc-prev-l .sub{white-space:nowrap}
+.lc-pe{margin-top:12px;justify-content:flex-end}
+/* a página do link */
+.lc-pag{padding-bottom:48px}
+.lc-resumo{margin-bottom:12px}
+.lc-total{font-size:28px;font-weight:500;color:var(--azul-esc);line-height:1.15}
+.lc-conta{text-align:right}
+.lc-conta b{font-size:22px;font-weight:500}
+.lc-filtro{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.lc-filtro .chip{flex:none;min-height:40px}
+.lc-barra{display:flex;gap:8px;margin:8px 0 0}
+.lc-barra .bt{flex:1;justify-content:center}
+.lc-dica{margin:10px 2px 0}
+.lc-dica .ms{font-size:16px;vertical-align:middle}
+.lc-quem{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:22px 2px 8px;font-size:18px;font-weight:500}
+.lc-quem span{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.lc-quem .ms{color:var(--azul)}
+.lc-quem b{font-weight:500;white-space:nowrap}
+.lc-bloco{background:var(--sup);border:1px solid var(--borda);border-radius:var(--raio);margin-bottom:12px;overflow:hidden}
+.lc-loja{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px;background:var(--azul-cl)}
+.lc-loja-n{min-width:0}
+.lc-loja-n b{display:flex;align-items:center;gap:6px;font-weight:500;font-size:16px;overflow-wrap:anywhere}
+.lc-loja-n small{display:block;color:var(--txt2);font-size:12px;margin-top:2px}
+.lc-loja-n a{color:var(--azul-esc)}
+.lc-loja-v{font-size:18px;font-weight:500;color:var(--azul-esc);white-space:nowrap}
+.lc-sec{padding:0 12px}
+.lc-sec+.lc-sec{border-top:1px solid var(--borda)}
+.lc-sec-t{display:flex;align-items:center;gap:6px;padding:10px 0 4px}
+.lc-sec-t>.ms{font-size:20px;color:var(--azul);flex:none}
+.lc-sec-t .n{flex:1;min-width:0;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--txt2)}
+.lc-sec-t .v{text-align:right;font-weight:700;font-size:14px;white-space:nowrap}
+.lc-sec-t .v small{display:block;font-weight:400;font-size:11px;color:var(--txt2)}
+.lc-sec-t .bt-ic{width:36px;height:36px;flex:none;color:var(--azul)}
+.lc-sec.pronta>.lc-sec-t>.ms{color:var(--verde);font-variation-settings:'FILL' 1}
+.lc-item{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:6px;align-items:center;padding:8px 0;border-top:1px solid #f1f3f4;min-height:56px;background:var(--sup);-webkit-tap-highlight-color:transparent}
+.lc-ck{border:0;background:none;width:44px;height:44px;padding:0;display:grid;place-items:center;color:var(--txt2);cursor:pointer}
+.lc-ck .ms{font-size:30px}
+.lc-item.feito .lc-ck{color:var(--verde)}
+.lc-item.feito .lc-ck .ms{font-variation-settings:'FILL' 1}
+.lc-item.feito .lc-nome b{text-decoration:line-through;color:var(--txt2)}
+.lc-item.falta .lc-nome b{color:#b06000}
+.lc-txt{min-width:0;overflow-wrap:anywhere;line-height:1.3;cursor:pointer}
+.lc-nome b{font-weight:500;font-size:16px}
+.lc-obs{display:inline-block;background:var(--amarelo-cl);color:#7a4600;border-radius:6px;padding:1px 6px;font-size:12px;margin-top:2px}
+.lc-txt .sub{font-size:12px}
+.lc-preco{color:var(--txt);font-weight:500}
+.lc-barato{color:var(--verde)}
+.lc-falta{border:1px solid var(--borda);background:var(--sup);border-radius:16px;padding:8px;font:inherit;font-size:12px;line-height:1.15;color:var(--txt2);cursor:pointer;max-width:64px}
+.lc-item.falta .lc-falta{background:var(--amarelo-cl);border-color:var(--amarelo);color:#b06000;font-weight:500}
+.lc-real{padding:12px;border-top:1px solid var(--borda)}
+.lc-real label{display:block;font-size:13px;color:var(--txt2);margin-bottom:6px}
+.lc-real .inp{width:130px;font-size:18px}
+.lc-tarefas{padding:4px 12px 12px}
+.lc-tarefas .lc-item:first-child{border-top:0}
+.lc-num{text-align:center;color:var(--txt2);font-size:13px}
+.lc-nova{margin-top:8px;flex-wrap:nowrap}
+.lc-nova .inp{flex:1;min-width:0}
+.lc-rodape{text-align:center;margin:16px 8px}
+/* modo Organizar */
+.lc-item.editar .lc-pega{display:grid;place-items:center;width:44px;height:48px;color:var(--txt2);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.editando .lc-lista{min-height:10px}
+.editando .lc-sec.vazia .lc-lista{min-height:34px;border:1px dashed var(--borda);border-radius:8px;margin-bottom:8px}
+.editando .lc-sec.vazia .lc-sec-t{padding-top:6px}
+.lc-item.sortable-ghost{opacity:.35;background:var(--azul-cl)}
+.lc-item.sortable-fallback{box-shadow:0 6px 18px rgba(0,0,0,.25);border-radius:10px;padding-right:8px;opacity:1!important}
+body.lc-arrastando{user-select:none;-webkit-user-select:none}
+
+/* ================= abertura do dia (ETAPA 5, JP 29/11/2026): 3 s, estrelas que se preenchem ================= */
+.abertura{position:fixed;top:0;right:0;bottom:0;left:0;z-index:1000;background:#000;cursor:pointer;transition:opacity .6s ease,transform .6s ease;-webkit-tap-highlight-color:transparent}
+.abertura.sai{opacity:0;transform:scale(1.04);pointer-events:none}
+.ab-arte{display:block;width:100%;height:100%;opacity:0}
+.abertura.vai .ab-arte{opacity:1}
+.ab-estrelas path{fill:#fff;fill-opacity:0;stroke:#fff;stroke-opacity:.55;stroke-width:4;stroke-linejoin:round;transition:fill-opacity .3s,stroke-opacity .3s}
+.ab-estrelas path.on{fill-opacity:1;stroke-opacity:1}
+.ab-arte g{transform-box:fill-box;transform-origin:center}
+.abertura.vai .ab-logo{animation:abPop .7s cubic-bezier(.2,.8,.2,1) both}
+.abertura.vai .ab-topo{animation:abSobe .6s .25s both}
+.abertura.vai .ab-estrelas{animation:abSobe .6s .15s both}
+.abertura.vai .ab-pe{animation:abSobe .6s .45s both}
+@keyframes abPop{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:none}}
+@keyframes abSobe{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.abertura .ab-arte g{animation:none!important}.abertura.sai{transform:none}}
+@media print{.abertura{display:none}}

@@ -1,7 +1,7 @@
 /* Seu Trem 100% Vegano · Sistema de atendimento
    Telas: ?v=base (computador) · ?v=garcom&t=TOKEN (celular do garçom) · ?v=cozinha (TV)
           ?v=mesa&m=3&k=... (cliente na mesa) · ?v=pedido (delivery pelo WhatsApp) · ?v=pago (volta da InfinitePay)
-          ?v=lista&d=DIA&k=CHAVE (lista de compras e tarefas para quem compra, gerada na base)
+          ?v=lista&d=DIA&k=CHAVE (lista de compras e tarefas, gerada na aba Noite)
    Dados: Firebase Firestore (nuvem) ou modo local (ensaio num navegador só).
    ARQUIVO GERADO (29/11/2026): não edite o app.js. Edite as partes em ..\app-partes e rode montar.ps1;
    o MAPA-DO-CODIGO.md de lá diz o que mora em cada parte. */
@@ -563,6 +563,7 @@ function tique() {
 const DEPOIS = [];
 function posPintura() {
   if (VIEW === 'cozinha' || (VIEW === 'base' && S.ui.aba === 'cozinha')) ligarArrastar();
+  if (VIEW === 'lista') lcArrastar(); // lista de compras: arrastar item de seção no modo Organizar
   document.querySelectorAll('[data-qr]').forEach(el => { if (el.dataset.feito === el.dataset.qr) return; el.innerHTML = ''; desenharQR(el, el.dataset.qr); el.dataset.feito = el.dataset.qr; });
 }
 const cfg = () => S.cfg || {};
@@ -763,7 +764,7 @@ async function chegadaTeste() {
 // teste apaga o que ficou de testes anteriores (mesas, cards da TV, pedidos, vendas, consumo, conferências, jornada,
 // compras, clientes e fretes) e zera a numeração dos pedidos. Fica só o que faz a loja funcionar: equipe e cardápio.
 // Só roda na loja de ensaio; a loja real nunca passa por aqui.
-const COLS_TESTE = ['mesas', 'cards', 'delivery', 'vendas', 'consumo', 'conferencias', 'jornada', 'compras', 'resumos', 'clientes', 'fretes', 'comprovantes', 'ranking', 'relatos'];
+const COLS_TESTE = ['mesas', 'cards', 'delivery', 'vendas', 'consumo', 'conferencias', 'jornada', 'compras', 'listacfg', 'resumos', 'clientes', 'fretes', 'comprovantes', 'ranking', 'relatos'];
 async function limparLojaTeste() {
   if (!MODO_TESTE || LOJA === 'st1') return 0;
   let n = 0;
@@ -3163,7 +3164,8 @@ function telaNoite() {
   const canais = {}; vs.forEach(v => { canais[v.canal] = r2((canais[v.canal] || 0) + v.total); });
   const dez = r2(vs.reduce((s, v) => s + (v.dez || 0), 0));
   const descs = descontosDaNoite(); const totDesc = r2(descs.reduce((s, x) => s + (x.valor || 0), 0));
-  let h = `<div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))">
+  // ETAPA 4 (JP, 29/11/2026): a lista de compras entra por um botão, no alto da aba
+  let h = telaCardLista() + `<div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))">
     <div class="card"><h3>${ic('smartphone')} Link dos garçons desta noite</h3><div class="qr" data-qr="${esc(linkG)}"></div><div class="copia">${esc(linkG)}</div>
       ${botoesLink(linkG)}<p class="sub">O link muda a cada "Nova noite". Cada um entra com o próprio código.</p></div>
     <div class="card"><h3>${ic('tv')} Cozinha (celular da TV)</h3><div class="qr" data-qr="${esc(linkC)}"></div><div class="copia">${esc(linkC)}</div>
@@ -3725,8 +3727,8 @@ function telaCaixa() {
 CH.verNoite = el => { S.ui.noiteVer = el.value; assinarVendas(el.value); render(); };
 A.imprimir = () => window.print();
 // Planilha (CSV) da noite (v22, JP 27/11/2026): um arquivo leva tudo ao fiscal. Orientação dos cruzamentos no topo;
-// vendas com o pagamento do jeito que a mesa passou; consumo interno e descontos; a produção da noite (v26; as
-// compras saíram do sistema); PIX um a um (com a foto do comprovante), maquininha e dinheiro por garçom para o fiscal cruzar.
+// vendas com o pagamento do jeito que a mesa passou; consumo interno e descontos; a produção da noite; a lista de
+// compras (ETAPA 4) com o que o sistema precisa receber do fiscal; PIX um a um (com a foto do comprovante), maquininha e dinheiro por garçom para o fiscal cruzar.
 A.csv = () => {
   const id = S.ui.noiteVer || noiteId(); const d = dataBR(inicioDaNoite(id)); const n2 = v => (+v || 0).toFixed(2).replace('.', ',');
   const pgs = pagamentosDaNoite(); const pix = pgs.filter(p => /PIX/.test(p.forma)); const maq = f => r2(pgs.filter(p => p.canal === 'salao' && p.forma === f).reduce((s, p) => s + p.valor, 0));
@@ -3738,6 +3740,7 @@ A.csv = () => {
     ['4. Consumo interno, cortesias, bonificações, descontos e perdas: lançar na aba Consumo interno pelo custo (R41), nunca pelo preço do cardápio.'],
     ['5. PIX do salão: a foto do comprovante fica na base (Conferência do caixa); PIX sem foto merece atenção redobrada no extrato.'],
     ['6. No fechamento (no Claude), aponte a JP toda divergência encontrada, com valor e hora.'],
+    ['7. Lista de compras: confira cada mercado contra a nota (previsto e gasto real) e atenda à seção "O que o sistema precisa receber do fiscal", no fim deste arquivo.'],
     [],
     ['VENDAS'], ['noite', 'hora', 'canal', 'marca', 'venda', 'pessoas', 'itens', 'subtotal', '10%', 'frete', 'total_nfce', 'como pagou', 'pagamentos (detalhe)']
   ];
@@ -3747,8 +3750,8 @@ A.csv = () => {
   ci.forEach(c => linhas.push([d, c.item, String(c.qtd), paraQuem(c), c.tipo, obsConsumo(c)]));
   dsc.forEach(x => linhas.push([d, x.nome, '1', 'Cliente · ' + x.ref + ((x.nomes || []).length ? ' (' + x.nomes.join(', ') + ')' : ''), 'Desconto', [(x.fixo != null ? 'R$ ' + n2(x.fixo) : pctTxt(x.pct)) + ' na conta, −R$ ' + n2(x.valor) + ' pelo cardápio', x.motivo, 'autorizou ' + x.autorizou, 'pediu ' + x.pediu + (x.ts ? ' às ' + hora(x.ts) : '')].filter(Boolean).join(' · ')]));
   if (!ci.length && !dsc.length) linhas.push(['nada lançado nesta noite']);
-  // v26 (JP, 28/11/2026): as compras saíram do sistema; no lugar, a produção da noite (só da noite atual: os cards
-  // feitos de noites antigas são apagados na Nova noite)
+  // v26 (JP, 28/11/2026): a produção da noite (só da noite atual: os cards feitos de noites antigas são apagados na
+  // Nova noite)
   if (id === noiteId()) {
     linhas.push([], ['PRODUÇÃO DA NOITE (o que foi marcado FEITO)'], ['setor', 'tipo', 'quantidade']);
     ['cozinha', 'bar'].forEach(s => { const p = producao(s); p.ordem.filter(k => p.g[k]).forEach(k => linhas.push([s, k, String(p.g[k])])); linhas.push([s, 'TOTAL', String(p.total)]); });
@@ -3762,6 +3765,7 @@ A.csv = () => {
   linhas.push([], ['DINHEIRO POR GARÇOM'], ['garçom', 'no sistema', 'entregue (digitado na base)']);
   Object.entries(din).forEach(([k, v]) => linhas.push([k, n2(v), cfv['din:' + k] || 'não digitado']));
   if (!Object.keys(din).length) linhas.push(['nenhum pagamento em dinheiro']);
+  linhas.push(...lcLinhasFiscal(inicioDaNoite(id)));
   const csv = '﻿' + linhas.map(l => l.map(x => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"').join(';')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'Relatorio da noite ' + (S.ui.noiteVer || noiteId()) + '.csv'; a.click();
 };
@@ -4428,33 +4432,35 @@ function modalInsumo(ins) {
   });
 }
 
-// ================= compras e tarefas do dia seguinte (JP, 25/11/2026) =================
-// JP lança a lista de compras do próximo dia por local e as tarefas. Cada item ganha o preço provável, que vem
-// do fiscal como o CMV da ficha técnica: o script pc_build.ps1 lê as notinhas lançadas no Controle financeiro e
-// grava lojas/<loja>/precos/main (último preço de cada item em cada local, apelidos, estimativas e a precisão do
-// previsto). A lista fica em lojas/<loja>/compras/<aaaa-mm-dd>; o relatório da noite a leva ao fechamento do fiscal.
-let PRECOS = undefined, precosOff = null, comprasOff = null;
+// ================= lista de compras (JP, 25/11/2026; refeita na ETAPA 4, JP 29/11/2026) =================
+// JP cola a lista na aba Noite e o sistema gera um link (?v=lista): organizada por quem compra, mercado e seção do
+// mercado, com o valor estimado de cada seção, um checkpoint em cada item e as tarefas à parte. No link ele ajusta
+// (arrasta de seção, soma, tira). Os preços vêm do fiscal (lojas/<loja>/precos/main, importados toda semana); a
+// lista fica em lojas/<loja>/compras/<aaaa-mm-dd> e as seções que ele arrasta em lojas/<loja>/listacfg/secoes.
+let PRECOS = undefined, precosOff = null, comprasOff = null, listaCfgOff = null, LC_MAPA = {};
 S.compras = [];
 function assinarPrecos() { if (precosOff) return; precosOff = DB.listenDoc('precos', 'main', d => { PRECOS = d; PC_ALIAS = null; renderDados(); }); }
 function assinarCompras() { if (comprasOff) return; comprasOff = DB.listen('compras', a => { S.compras = a; renderDados(); }); }
+function assinarListaCfg() { if (listaCfgOff) return; listaCfgOff = DB.listenDoc('listacfg', 'secoes', d => { LC_MAPA = (d && d.mapa) || {}; renderDados(); }); }
 const pcDoc = id => S.compras.find(d => d.id === id) || null;
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-// O dia da operação vira às 6 h (a noite passa da meia-noite): a lista padrão é a do dia seguinte ao da operação
-function pcDiaSeguinte(ts) { const d = new Date((ts || agora()) - 6 * 3600000); d.setDate(d.getDate() + 1); return ymd(d); }
 function pcSomaDias(id, n) { const d = new Date(id + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d); }
 const pcRotuloDia = id => { const s = new Date(id + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' }); return s.charAt(0).toUpperCase() + s.slice(1); };
 const pcDM = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) : '';
 const brN = v => { const [i, d] = (Math.round((+v || 0) * 100) / 100).toFixed(2).split('.'); return i.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + d; };
 const RS = v => 'R$ ' + brN(v);
+// Lista colada até as 18 h é a de hoje; depois disso, a de amanhã (a janela deixa trocar)
+function lcDiaPadrao() { const d = new Date(agora()); if (d.getHours() >= 18) d.setDate(d.getDate() + 1); return ymd(d); }
+const lcDiaOperacao = ts => ymd(new Date((ts || agora()) - 6 * 3600000));
 
 // --- leitura de cada linha da lista ("2x Couve", "3kg proteína de soja", "15R$ alho torrado", "200(3)") ---
 const PC_FORA = ['de', 'da', 'do', 'das', 'dos', 'e', 'com', 'o', 'a', 'os', 'as', 'p', 'para'];
 function pcSing(w) { if (w.length <= 3 || /\d/.test(w)) return w; if (/[oa]es$/.test(w)) return w.slice(0, -3) + 'ao'; if (/[^s]s$/.test(w)) return w.slice(0, -1); return w; }
 function pcTokens(s) { return norm(s).replace(/(\d)\s+(ml|g|kg|l)\b/g, '$1$2').replace(/[^a-z0-9.,°\s]/g, ' ').split(/\s+/).map(w => w.replace(/^[.,]+|[.,]+$/g, '')).filter(Boolean).map(pcSing).filter(w => !PC_FORA.includes(w)); }
-function pcLimpa(s) { return String(s || '').replace(/[⁠​-‍﻿]/g, '').replace(/\s+/g, ' ').trim(); }
+function pcLimpa(s) { return String(s || '').replace(/[⁠​-‏‪-‮﻿]/g, '').replace(/\s+/g, ' ').trim(); }
 function pcLer(txt) {
   let t = pcLimpa(txt), obs = '', m; const bar = t.indexOf('|'); if (bar >= 0) { obs = t.slice(bar + 1).trim(); t = t.slice(0, bar).trim(); }
-  let qtd = 1, un = '', valorFixo = null;
+  let qtd = 1, un = '', valorFixo = null, semQtd = false;
   if ((m = t.match(/(\d+(?:[.,]\d+)?)\s*r\$/i)) || (m = t.match(/r\$\s*(\d+(?:[.,]\d+)?)/i))) { valorFixo = numBR(m[1]); t = (t.slice(0, m.index) + ' ' + t.slice(m.index + m[0].length)).trim(); }
   if ((m = t.match(/^(\d+(?:[.,]\d+)?)\s*(kg|g|l|ml)\.?\s+(?:de\s+)?(.+)$/i))) { qtd = numBR(m[1]); un = m[2].toLowerCase(); t = m[3]; if (un === 'g') { qtd /= 1000; un = 'kg'; } if (un === 'ml') { qtd /= 1000; un = 'l'; } }
   else if ((m = t.match(/^(\d+(?:[.,]\d+)?)\s*x\s*(.+)$/i))) { qtd = numBR(m[1]); t = m[2]; }
@@ -4464,53 +4470,64 @@ function pcLer(txt) {
   // quantidade no fim (v16): "tomate 2kg", "grão de bico 1,5 kg", "h2o 3" (só até 2 dígitos: "coca 600" é o tamanho)
   else if ((m = t.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*kg\.?$/i))) { t = m[1]; qtd = numBR(m[2]); un = 'kg'; }
   else if ((m = t.match(/^(.+?\D)\s+(\d{1,2})$/))) { t = m[1]; qtd = +m[2]; }
-  if ((m = t.match(/cada\s*\(([^)]+)\)/i))) qtd = (qtd || 1) * m[1].split(/,|\s+e\s+/).map(s => s.trim()).filter(Boolean).length;
+  else semQtd = true;
+  if ((m = t.match(/cada\s*\(([^)]+)\)/i))) { qtd = (qtd || 1) * m[1].split(/,|\s+e\s+/).map(s => s.trim()).filter(Boolean).length; semQtd = false; }
   t = t.replace(/^(pac|pacs|pacote|pacotes|pct|pcts|fardo|fardos|un|und|unid|unidades?)\.?\s+/i, '').trim();
-  return { nome: t, qtd: qtd > 0 ? qtd : 1, un, valorFixo, obs };
+  return { nome: t, qtd: qtd > 0 ? qtd : 1, un, valorFixo, obs, semQtd };
 }
-// --- catálogo do fiscal: qual item é, e quanto custa em cada local ---
+// --- catálogo do fiscal: qual item é, e quanto custa em cada mercado ---
+// Jeitos curtos de escrever que o catálogo ainda não conhece
+const PC_NOMES = { cereja: 'tomate cereja', poro: 'alho poro' };
+const PC_ABREV = { ceb: 'cebola' };
+// Palavra que muda o produto: "molho de tomate" não é tomate; o item do catálogo precisa ter a mesma palavra
+const PC_CABECA = ['molho', 'extrato', 'polpa', 'suco', 'leite', 'creme', 'cobertura', 'geleia', 'doce', 'farinha', 'sache', 'pasta', 'caldo', 'vinagre', 'massa', 'pure', 'recheio', 'sorvete', 'cha', 'xarope', 'caixa', 'copo', 'saco', 'pano'];
 let PC_ALIAS = null;
 function pcAliases() {
-  if (PC_ALIAS) return PC_ALIAS; PC_ALIAS = [];
-  ((PRECOS && PRECOS.itens) || []).forEach(it => (it.apelidos || []).concat([it.nome]).forEach(a => { const tk = pcTokens(a); if (tk.length) PC_ALIAS.push({ it, tk, len: a.length }); }));
-  return PC_ALIAS;
+  if (PC_ALIAS) return PC_ALIAS; const l = [];
+  ((PRECOS && PRECOS.itens) || []).forEach(it => (it.apelidos || []).concat([it.nome]).forEach(a => { const tk = pcTokens(a); if (tk.length) l.push({ it, tk, len: a.length }); }));
+  if (PRECOS) PC_ALIAS = l;
+  return l;
 }
-function pcAchar(nome) {
-  const tk = pcTokens(nome); if (!tk.length) return null; let best = null, bs = 0;
-  pcAliases().forEach(a => { if (!a.tk.every(w => tk.includes(w))) return; const s = a.tk.length * 10 + (a.tk[0] === tk[0] ? 5 : 0) + a.len / 100; if (s > bs) { bs = s; best = a.it; } });
-  return best;
+function pcAchar(nome, obs) {
+  let tk = pcTokens(nome).map(w => PC_ABREV[w] || w); if (!tk.length) return null;
+  const curto = PC_NOMES[tk.join(' ')]; if (curto) tk = pcTokens(curto);
+  const busca = t => { let best = null, bs = 0; pcAliases().forEach(a => { if (!a.tk.every(w => t.includes(w)) || (PC_CABECA.includes(t[0]) && !a.tk.includes(t[0]))) return; const s = a.tk.length * 10 + (a.tk[0] === t[0] ? 5 : 0) + a.len / 100; if (s > bs) { bs = s; best = a.it; } }); return best; };
+  // a observação ajuda quando o nome sozinho não acha ("leite condensado | usa a cobertura de sorvete")
+  return busca(tk) || (obs ? busca(tk.concat(pcTokens(obs))) : null);
 }
 function pcLocalCanon(nome) {
   const n = norm(pcLimpa(nome)); if (!n) return '';
   for (const l of ((PRECOS && PRECOS.locais) || [])) { if ((l.apelidos || []).concat([norm(l.nome)]).some(a => a === n || (a.length > 3 && n.includes(a)))) return l.nome; }
   return pcLimpa(nome);
 }
+// Quantidade na unidade do preço. Linha sem número: a quantidade habitual que o fiscal mandar; sem ela, 1 kg ou 1 un
 function pcQtd(L, cat) {
+  if (L.semQtd) return +cat.qtdHabitual > 0 ? +cat.qtdHabitual : 1;
   if (cat.un === 'kg') return L.un === 'kg' ? L.qtd : L.qtd * (cat.peso || 1);
   if (L.un === 'kg' && cat.peso) return L.qtd / cat.peso;
   return L.qtd;
 }
-// Preço provável de uma linha num local: valor que JP digitou > valor escrito na lista > nota daquele local >
-// nota de outro local > estimativa do catálogo > nota parecida (sem catálogo) > sem preço
+// Preço provável de uma linha num mercado: valor que JP digitou > valor escrito na lista > nota daquele mercado >
+// nota de outro mercado (a mais nova) > estimativa do catálogo > nota parecida (sem catálogo) > sem preço
 function pcPreco(it, local) {
   const L = pcLer(it.txt);
   if (it.manual != null && it.manual !== '') return { total: r2(it.manual), fonte: 'voce', L };
   if (L.valorFixo != null) return { total: r2(L.valorFixo), fonte: 'fixo', L };
-  const cat = pcAchar(L.nome);
+  const cat = pcAchar(L.nome, L.obs);
   if (cat) {
-    const q = pcQtd(L, cat); const ps = cat.precos || []; const aqui = ps.find(p => p.local === local); const outro = ps[0];
+    const q = pcQtd(L, cat); const ps = (cat.precos || []).slice().sort((a, b) => String(b.data).localeCompare(String(a.data)));
+    const aqui = ps.find(p => p.local === local); const usado = aqui || ps[0];
     const menor = ps.slice().sort((a, b) => a.preco - b.preco)[0];
-    const barato = menor && (aqui || outro) && menor.preco <= (aqui || outro).preco * 0.85 && menor.local !== local ? menor : null;
-    if (aqui) return { total: r2(aqui.preco * q), un: aqui.preco, q, cat, fonte: 'nota', info: 'nota de ' + pcDM(aqui.data), barato, L };
-    if (outro) return { total: r2(outro.preco * q), un: outro.preco, q, cat, fonte: 'outro', info: outro.local + ' ' + pcDM(outro.data), barato, L };
+    const barato = menor && usado && menor.preco <= usado.preco * 0.85 && menor.local !== local ? menor : null;
+    if (usado) return { total: r2(usado.preco * q), un: usado.preco, q, cat, fonte: aqui ? 'nota' : 'outro', data: usado.data, onde: usado.local, barato, L };
     if (cat.est != null) return { total: r2(cat.est * q), un: cat.est, q, cat, fonte: 'est', L };
     return { fonte: 'sem', cat, L };
   }
   const n = pcNotaParecida(L, local);
-  if (n) return { total: r2(n.p * L.qtd), un: n.p, q: L.qtd, fonte: 'parecido', info: n.n + ' · ' + n.l + ' ' + pcDM(n.d), L };
+  if (n) return { total: r2(n.p * L.qtd), un: n.p, q: L.qtd, fonte: 'parecido', data: n.d, onde: n.l, parecido: n.n, L };
   return { fonte: 'sem', L };
 }
-// Sem catálogo: procura nas notas um item com as mesmas palavras (prefere o mesmo local e a nota mais nova)
+// Sem catálogo: procura nas notas um item com as mesmas palavras (prefere o mesmo mercado e a nota mais nova)
 function pcNotaParecida(L, local) {
   const tk = pcTokens(L.nome).filter(w => !/^\d/.test(w));
   if (!tk.length || !PRECOS || !PRECOS.notas) return null;
@@ -4518,376 +4535,406 @@ function pcNotaParecida(L, local) {
     .sort((a, b) => (b.n.l === local) - (a.n.l === local) || a.ntk.length - b.ntk.length || String(b.n.d).localeCompare(String(a.n.d)))[0];
   return c ? c.n : null;
 }
-const PC_TAG = { nota: ['ok', 'nota'], outro: ['salao', 'outro local'], est: ['aviso', 'estimativa'], parecido: ['salao', 'nota parecida'], voce: ['combo', 'você'], fixo: ['cinza', 'valor da lista'], sem: ['ifood', 'sem preço'] };
-const pcTag = f => { const t = PC_TAG[f] || PC_TAG.sem; return `<span class="tag ${t[0]}">${t[1]}</span>`; };
 function pcTotais(d) {
-  const out = { total: 0, itens: 0, sem: 0, locais: [] };
-  ((d && d.locais) || []).forEach(l => { let t = 0, sem = 0; (l.itens || []).forEach(i => { const p = pcPreco(i, l.nome); if (p.total != null) t += p.total; else sem++; }); t = r2(t); out.total = r2(out.total + t); out.itens += (l.itens || []).length; out.sem += sem; out.locais.push({ l, total: t, sem }); });
+  const out = { total: 0, itens: 0, sem: 0, pegos: 0, locais: [] };
+  ((d && d.locais) || []).forEach(l => { let t = 0, sem = 0; (l.itens || []).forEach(i => { const p = pcPreco(i, l.nome); if (p.total != null) t += p.total; else sem++; if (i.feito) out.pegos++; }); t = r2(t); out.total = r2(out.total + t); out.itens += (l.itens || []).length; out.sem += sem; out.locais.push({ l, total: t, sem }); });
   return out;
 }
-// Grava a lista com o previsto da hora (é o que o fiscal compara depois com o gasto real)
+// Grava a lista com o previsto da hora (é o que o fiscal compara depois com o gasto real) e, em cada item, de onde
+// veio o preço: é com isso que o relatório pede ao fiscal o que falta
 async function pcSalvar(id, fn, log) {
   await DB.mutate('compras', id, c => {
     const d = c || { data: id, locais: [], tarefas: [] }; d.locais = d.locais || []; d.tarefas = d.tarefas || [];
     if (fn(d) === false) return undefined;
+    d.atualizadoEm = agora(); d.por = quem(); if (log) d.log = [{ t: agora(), quem: quem(), o: log }].concat(d.log || []).slice(0, 100);
     // Sem os preços do fiscal carregados, não recalcula o previsto (senão gravaria tudo como "sem preço")
-    if (PRECOS === undefined) { d.atualizadoEm = agora(); d.por = quem(); if (log) d.log = [{ t: agora(), quem: quem(), o: log }].concat(d.log || []).slice(0, 100); return d; }
-    let tot = 0; d.locais.forEach(l => { let t = 0; (l.itens || []).forEach(i => { const p = pcPreco(i, l.nome); i.fonte = p.fonte; i.prev = p.total == null ? null : p.total; if (p.total != null) t += p.total; }); l.previsto = r2(t); tot += t; });
-    d.previstoTotal = r2(tot); d.precosDe = (PRECOS && PRECOS.geradoEm) || null; d.atualizadoEm = agora(); d.por = quem();
-    if (log) d.log = [{ t: agora(), quem: quem(), o: log }].concat(d.log || []).slice(0, 100);
+    if (!PRECOS) return d;
+    let tot = 0; d.locais.forEach(l => { let t = 0; (l.itens || []).forEach(i => { const p = pcPreco(i, l.nome); i.fonte = p.fonte; i.prev = p.total == null ? null : p.total; i.precoDe = p.data || null; i.cat = p.cat ? p.cat.nome : null; i.semQtd = !!(p.L.semQtd && !(p.cat && +p.cat.qtdHabitual > 0) && p.fonte !== 'voce'); if (p.total != null) t += p.total; }); l.previsto = r2(t); tot += t; });
+    d.previstoTotal = r2(tot); d.precosDe = PRECOS.geradoEm || null;
     return d;
   });
 }
-function pcNovoLocal(d, nome, quemCompra) {
-  const canon = pcLocalCanon(nome); let l = d.locais.find(x => norm(x.nome) === norm(canon));
-  if (!l) { l = { id: uid(), nome: canon, quem: quemCompra || '', itens: [] }; d.locais.push(l); } else if (quemCompra && !l.quem) l.quem = quemCompra;
+const LC_SEM = 'Mercado'; // lista sem mercado informado ("> Lista Yuri")
+const lcNomeLoja = nome => nome === LC_SEM ? 'Mercado a escolher' : nome;
+// Um bloco da lista é o par mercado + quem compra
+function pcBloco(d, nome, quemC, id) {
+  const canon = pcLocalCanon(nome) || LC_SEM; let l = d.locais.find(x => norm(x.nome) === norm(canon) && norm(x.quem || '') === norm(quemC || ''));
+  if (!l) { l = { id: id || uid(), nome: canon, quem: quemC || '', itens: [] }; d.locais.push(l); }
   return l;
 }
-// --- seções de mercado (JP, 25/11/2026): dentro de cada local, os itens na ordem em que se anda no mercado ---
-// O item do catálogo do fiscal se classifica pelo nome do catálogo; o item novo, pelo que está escrito. Na base,
-// o lápis do preço deixa trocar a seção de um item (item.secao); vazio = automático.
+// --- seções de mercado: dentro de cada mercado, os itens na ordem em que se anda nele ---
+// Vale, nesta ordem: o que JP arrastou antes para aquele item > a seção que o fiscal mandar > a leitura do nome
 const PC_SECOES = [
-  { id: 'horti', nome: 'Hortifrúti', ic: 'nutrition', re: /couve|alface|rucula|agriao|batata|cebol|tomate|alho|poro|pimentao|salsinha|\bsalsa\b|manjericao|hortela|limao|maracuja|goiaba|cogumelo|portobello|shimeji|cenoura|beterraba|abobora|abobrinha|berinjela|banana|laranja|abacaxi|morango|manga|\bmaca\b|pepino|gengibre|coentro|repolho|brocolis|chuchu|mandioca|inhame|quiabo|vagem|jilo|fruta|verdura|legume/ },
+  { id: 'horti', nome: 'Hortifrúti', ic: 'nutrition', re: /couve|alface|rucula|agriao|batata|cebol|tomate|alho|poro|pimentao|salsinha|\bsalsa\b|manjericao|hortela|limao|limoes|maracuja|goiaba|cogumelo|portobello|shimeji|cenoura|beterraba|abobora|abobrinha|berinjela|banana|laranja|abacaxi|morango|manga|\bmaca\b|pepino|gengibre|coentro|repolho|brocolis|chuchu|mandioca|inhame|quiabo|vagem|jilo|fruta|verdura|legume/ },
   { id: 'padaria', nome: 'Padaria e massas', ic: 'bakery_dining', re: /\bpao\b|\bpaes\b|tortil|rap ?10|massa|macarrao/ },
-  { id: 'mercearia', nome: 'Mercearia', ic: 'shelves', re: /farinha|fuba|polvilho|acucar|oleo|azeite|vinagre|ervilha|milho|palmito|goiabada|enlatad|conserva|extrato|amido|maisena|fermento|\bcafe\b|leite (de )?(coco|aveia|amendoa|soja)|biscoito|chocolate|cacau/ },
-  { id: 'graos', nome: 'Grãos, granel e temperos', ic: 'grain', re: /grao|feijao|arroz|lentilha|soja|\bpts\b|proteina|quinoa|aveia|chia|linhaca|gergelim|castanha|amendoim|nozes|coco ralado|tomate seco|alho torrado|mascavo|lemon pepper|paprica|pimenta|cominho|oregano|curry|acafrao|curcuma|tempero|\bsal\b|levedura|granel/ },
-  { id: 'molhos', nome: 'Molhos e condimentos', ic: 'water_drop', re: /catchup|ketchup|heinz|barbecue|\bbbq\b|mostarda|maionese|sache|picle|pepino agridoce|sweet chili|geleia|cobertura|molho|shoyu|cheddar|requeijao|cream cheese/ },
-  { id: 'frios', nome: 'Refrigerados e congelados', ic: 'ac_unit', re: /congelad|onion|aneis de cebola|tofu|queijo|iogurte|manteiga|margarina|\bgelo\b|sorvete/ },
+  { id: 'mercearia', nome: 'Mercearia', ic: 'shelves', re: /farinha|trigo|fuba|polvilho|acucar|oleo|azeite|vinagre|ervilha|milho|palmito|goiabada|enlatad|conserva|extrato|amido|maisena|fermento|\bcafe\b|leite (de )?(coco|aveia|amendoa|soja)|leite condensado|creme de leite|cobertura|biscoito|chocolate|cacau/ },
+  { id: 'graos', nome: 'Grãos e temperos', ic: 'grain', re: /grao|feijao|arroz|lentilha|soja|\bpts\b|proteina|quinoa|aveia|chia|linhaca|gergelim|castanha|amendoim|nozes|coco ralado|tomate seco|alho torrado|mascavo|lemon pepper|paprica|pimenta|cominho|oregano|curry|acafrao|curcuma|tempero|\bsal\b|levedura|granel/ },
+  { id: 'molhos', nome: 'Molhos e condimentos', ic: 'water_drop', re: /catchup|ketchup|heinz|barbecue|\bbbq\b|mostarda|maionese|sache|picle|pepino agridoce|sweet chili|geleia|molho|shoyu|cheddar|requeijao|cream cheese/ },
+  { id: 'frios', nome: 'Frios e congelados', ic: 'ac_unit', re: /congelad|frita|onion|aneis de cebola|tofu|queijo|iogurte|manteiga|margarina|\bgelo\b|sorvete/ },
   { id: 'bebidas', nome: 'Bebidas', ic: 'local_drink', re: /coca|refri|guarana|\bagua\b|\bh2o\b|heineken|\bhein\b|cerveja|verace|pilsen|xarope|cachaca|jambu|vodka|\bgin\b|whisky|\brum\b|vinho|suco|tonica|energetico|kombucha|bebida/ },
-  { id: 'embalagens', nome: 'Embalagens e descartáveis', ic: 'inventory_2', re: /caixa (de )?papel|copo|kraft|embalage|lacre|marmita|garrafas?( de suco| pet| vazias?)|troca de garrafa|trocar garrafa|sacola|saco plastico|guardanapo|canudo|talher|papel aluminio|filme|\bpote|tampa|etiqueta|bobina|descartav/ },
+  { id: 'embalagens', nome: 'Embalagens', ic: 'inventory_2', re: /caixa (de )?papel|copo|kraft|embalage|lacre|marmita|garrafas?( de suco| pet| vazias?)|troca de garrafa|trocar garrafa|sacola|saco plastico|guardanapo|canudo|talher|papel aluminio|filme|\bpote|tampa|etiqueta|bobina|descartav/ },
   { id: 'limpeza', nome: 'Limpeza', ic: 'cleaning_services', re: /desinfetante|sanitaria|alcool|\bpano|saco de lixo|\blixo\b|detergente|esponja|sabao|sabonete|papel toalha|papel higienico|\bluva|vassoura|\brodo\b|multiuso|limpeza|bucha/ },
   { id: 'outros', nome: 'Outros', ic: 'category', re: /$^/ }
 ];
 const PC_SEC = {}; PC_SECOES.forEach(s => { PC_SEC[s.id] = s; });
 // Ordem de checagem (a mais específica primeiro: "água sanitária" é limpeza, "óleo de soja" é mercearia, "batata congelada" é congelado)
 const PC_CLASSIF = ['limpeza', 'embalagens', 'molhos', 'frios', 'bebidas', 'mercearia', 'graos', 'padaria', 'horti'];
+const pcChave = txt => pcTokens(pcLer(txt).nome).join(' ');
 function pcSecaoDe(txt) {
-  const L = pcLer(txt); const cat = pcAchar(L.nome);
+  const L = pcLer(txt); const meu = LC_MAPA[pcChave(txt)]; if (meu && PC_SEC[meu]) return meu;
+  const cat = pcAchar(L.nome, L.obs); if (cat && PC_SEC[cat.secao]) return cat.secao;
   for (const alvo of (cat ? [norm(cat.nome), norm(L.nome)] : [norm(L.nome)])) for (const id of PC_CLASSIF) if (PC_SEC[id].re.test(alvo)) return id;
   return 'outros';
 }
 const pcSecao = i => (i.secao && PC_SEC[i.secao]) ? i.secao : pcSecaoDe(i.txt);
 function pcPorSecao(itens) { const g = {}; (itens || []).forEach(i => { const s = pcSecao(i); (g[s] = g[s] || []).push(i); }); return PC_SECOES.filter(s => g[s.id]).map(s => ({ s, itens: g[s.id] })); }
+// JP mudou um item de seção: o sistema guarda para as próximas listas
+function lcAprender(txt, sec) { const k = pcChave(txt); if (!k || !PC_SEC[sec]) return; return DB.mutate('listacfg', 'secoes', c => { c = c || {}; c.mapa = c.mapa || {}; c.mapa[k] = sec; c.em = agora(); return c; }); }
 
-// --- inserir o texto da lista (JP, 25/11/2026): do jeito que vier, o sistema organiza ---
-// Aceita o formato do WhatsApp ("> Local | quem", "- TAREFAS"), "Local: item, item" e texto solto (um item por linha
-// ou separados por vírgula). O que começa com verbo de tarefa (ligar, levar, pagar, limpar…) vira tarefa;
-// "comprar …" é item; "t: …" força tarefa. Item sem local vai para o local mais barato nas notas do fiscal, preferindo
-// um local que já está na lista quando ele custa até 15% a mais (para não somar idas). Sem nota: "A definir".
+// --- ler o texto colado, no formato que JP escreve no WhatsApp ---
+//   > Lista Yuri        quem compra (vale também para os mercados que vierem depois, até aparecer outro nome)
+//   > Verdemar          mercado ("> Verdemar | João" ou "> Verdemar João" dizem quem vai)
+//   - *Bebidas*         os itens abaixo vão para essa seção
+//   - *TAREFAS*         daqui para baixo são tarefas
+//   Leite *vidaveg*     o que está entre asteriscos é observação do item
+// Sem nome nenhum, quem compra é o sócio gestor (JP). O que começa com verbo ("ligar pro gás") é tarefa.
 const PC_VERBO = /^(ligar|levar|pagar|limpar|lavar|consertar|arrumar|organizar|agendar|marcar|falar|mandar|enviar|buscar|retirar|entregar|conferir|checar|verificar|resolver|fazer|preparar|montar|atualizar|imprimir|postar|gravar|chamar|cobrar|depositar|sacar|desligar|varrer|separar|descongelar|porcionar|cortar|higienizar|regar|instalar|testar|revisar|responder|avisar|lembrar|pedir|encomendar|reservar|renovar|cancelar|contar|anotar|definir|estudar|treinar|ensinar|tirar|colocar|trocar (o|a|os|as)|passar|ver)\b/;
-const PC_LOJA_RE = /mercado|supermercado|sacolao|feira|ceasa|atacad|hortifruti|distribuidora|padaria|acougue|loja|embalage|emporio|armazem|drogaria|farmacia/;
+const PC_LOJA_RE = /mercado|supermercado|sacolao|feira|ceasa|atacad|hortifruti|distribuidora|padaria|acougue|loja|embalage|emporio|armazem|drogaria|farmacia|verdemar|villefort|dahana|nova safra|carrefour|assai|\bepa\b|\bbh\b|\bhgp\b|fama|embol/;
 function pcEhLocal(nome) {
   const n = norm(String(nome || '').split('|')[0]); if (!n || n.length > 40) return false;
   if (((PRECOS && PRECOS.locais) || []).some(l => (l.apelidos || []).concat([norm(l.nome)]).some(a => a === n))) return true;
   return PC_LOJA_RE.test(n);
 }
+// Quem compra por padrão: o sócio gestor do sistema (JP)
+function lcEu() { const g = (cfg().pessoas || []).find(p => p.papel === 'gestor'); const n = g && String(g.nome || '').trim().split(/\s+/)[0]; return n && n.length > 2 ? n : 'João'; }
+function lcGente() {
+  const eu = lcEu(); const g = { joao: eu, jp: eu, eu, minha: eu, meu: eu, yuri: 'Yuri' };
+  (cfg().pessoas || []).forEach(p => { const n = String(p.nome || '').trim().split(/\s+/)[0]; const k = norm(n); if (k.length > 2 && !g[k]) g[k] = n; });
+  return g;
+}
+function lcCabecalho(texto) {
+  const [antes, ...depois] = String(texto).replace(/[*_~]/g, '').split('|'); const gente = lcGente();
+  const nomePessoa = s => { const t = pcLimpa(s).replace(/[^\p{L}\s]/gu, '').trim(); return gente[norm(t)] || t; };
+  let quemC = nomePessoa(depois.join(' ')); const resto = [];
+  antes.split(/[\s,/:()–—-]+/).filter(Boolean).forEach(w => { const k = norm(w); if (gente[k]) { if (!quemC) quemC = gente[k]; } else if (!/^(listas?|compras?)$/.test(k)) resto.push(w); });
+  while (resto.length && /^(de|do|da|no|na|para|pra)$/i.test(resto[0])) resto.shift();
+  while (resto.length && /^(de|do|da|no|na|para|pra)$/i.test(resto[resto.length - 1])) resto.pop();
+  let nome = resto.join(' ');
+  // "Lista Fulano": nome que não é mercado conhecido é de quem compra
+  if (!quemC && nome && /^lista\b/.test(norm(antes)) && !pcEhLocal(nome)) { quemC = nome; nome = ''; }
+  return { nome, quem: quemC };
+}
+const LC_APELIDO_SEC = { bebidas: 'bebidas', hortifruti: 'horti', verduras: 'horti', legumes: 'horti', frutas: 'horti', padaria: 'padaria', massas: 'padaria', 'padaria e massas': 'padaria', mercearia: 'mercearia', graos: 'graos', granel: 'graos', temperos: 'graos', 'graos e temperos': 'graos', molhos: 'molhos', condimentos: 'molhos', 'molhos e condimentos': 'molhos', congelados: 'frios', refrigerados: 'frios', frios: 'frios', 'frios e congelados': 'frios', embalagens: 'embalagens', descartaveis: 'embalagens', limpeza: 'limpeza', outros: 'outros' };
+// "Leite condensado *vidaveg*" → "Leite condensado | vidaveg"
+function lcItemTexto(s) {
+  const obs = []; let nome = String(s).replace(/\*([^*]+)\*/g, (m, x) => { obs.push(x.trim()); return ' '; }).replace(/[*~]/g, ' ');
+  nome = pcLimpa(nome).replace(/\s*·\s*~?\s*R\$\s*[\d.,]+\s*$/i, '').replace(/\s*✓\s*$/, '').trim();
+  if (!nome) return obs.join(' ');
+  return obs.length ? `${nome}${nome.includes('|') ? ' ' : ' | '}${obs.join(' ')}` : nome;
+}
+// Vírgula e ponto e vírgula separam itens, menos dentro de parênteses ("uma garrafa de cada(a, b e c)") e no decimal (1,5kg)
+function pcPedacos(s) { return String(s || '').split(/;|,\s+(?![^()]*\))/).map(x => x.trim()).filter(Boolean); }
 function pcLerTexto(txt) {
-  const out = { locais: [], soltos: [], tarefas: [] }; let atual = null, modoT = false;
-  const semPreco = s => String(s || '').replace(/\s*·\s*~?\s*R\$\s*[\d.,]+\s*$/i, '').replace(/\s*✓\s*$/, '').trim();
-  const quemDe = s => String(s || '').replace(/[^\p{L}\s]/gu, '').trim();
-  const abreLocal = (cab) => { const [nome, ...resto] = semPreco(cab).split('|'); atual = { nome: nome.trim(), quem: quemDe(resto.join(' ')), itens: [] }; out.locais.push(atual); modoT = false; };
-  const tarefa = s => { let [t, ...q] = s.split('|'); t = t.replace(/^(t|tarefa)\s*:\s*/i, '').replace(/^\d{1,2}\s*[.)-]\s*/, '').replace(/^[-•*]\s*/, '').trim(); if (t) out.tarefas.push({ txt: semPreco(t), quem: quemDe(q.join(' ')) }); };
+  const out = { blocos: [], tarefas: [] }; let atual = null, quemAtual = '', modoT = false, quemT = '', sec = '';
+  const bloco = (nome, quemC) => { let b = out.blocos.find(x => norm(x.nome) === norm(nome) && norm(x.quem) === norm(quemC)); if (!b) { b = { nome, quem: quemC, itens: [] }; out.blocos.push(b); } return b; };
+  const tarefa = s => { let [t, ...q] = s.split('|'); t = t.replace(/^(t|tarefa)\s*:\s*/i, '').replace(/^\d{1,2}\s*[.)-]\s*/, '').replace(/^[-•]\s*/, '').replace(/[*~]/g, '').replace(/\s*✓\s*$/, '').trim(); const qm = pcLimpa(q.join(' ')) || quemT; if (t) out.tarefas.push(qm ? { txt: t, quem: lcGente()[norm(qm)] || qm } : { txt: t }); };
   String(txt || '').split(/\r?\n/).forEach(raw => {
-    const s = pcLimpa(raw); if (!s || /https?:\/\//i.test(s)) return;
-    const nu = s.replace(/^[*_~\s]+|[*_~\s]+$/g, ''); const nn = norm(nu); let m;
-    if (/^[-•\s]*tarefas?(\s+(do dia|de amanha|pra fazer|para fazer|da equipe))?\s*:?\s*$/.test(nn)) { modoT = true; atual = null; return; }
-    if (/^(lista( de)?( compras)?|compras( de amanha| do dia)?|quadro( de compras)?|mercado)\s*:?$/.test(nn)) return; // título do quadro ou da lista
-    if (/^([*_~]).+\1$/.test(s) || /^([*_])[^*_]+\1(\s|$)/.test(s)) return; // títulos do WhatsApp (*Compras de…* · previsto, _Hortifrúti_)
-    if ((m = nu.match(/^>\s*(.+)$/)) || (m = nu.match(/^extras?\s*\|\s*(.+)$/i))) { abreLocal(m[1]); return; }
-    if ((m = nu.match(/^([^:]{2,40}):\s*(.*)$/)) && !/^(t|tarefa)$/i.test(m[1].trim()) && pcEhLocal(m[1])) { abreLocal(m[1]); if (!m[2]) return; return pcPedacos(m[2]).forEach(p => atual.itens.push(p)); }
-    if (modoT || /^(t|tarefa)\s*:/i.test(nu)) { tarefa(nu); return; }
-    pcPedacos(nu).forEach(p => {
-      const lim = p.replace(/^\d{1,2}[.)]\s+/, '').replace(/^[-•*]\s*/, '').trim();
+    // linha copiada do WhatsApp: tira "[dia, hora] Nome:", o número da nota ("16 |") e os emojis
+    let s = pcLimpa(raw).replace(/^\[\d{1,2}\/\d{1,2}\/\d{2,4},?\s+[\d:]+\]\s*[^:]{1,60}:\s*/, '').replace(/^\d{1,2}\s*\|\s*(?=[>*-])/, '');
+    s = pcLimpa(s.replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}️⃣]/gu, ''));
+    if (!s || /https?:\/\//i.test(s)) return;
+    let m;
+    if ((m = s.match(/^>+\s*(.*)$/))) {
+      if (!m[1].trim()) return; sec = '';
+      if (/^[*_~\s-]*tarefas?\b/.test(norm(m[1]))) { modoT = true; atual = null; quemT = lcCabecalho(m[1].replace(/tarefas?/i, '')).quem; return; }
+      const c = lcCabecalho(m[1]); if (c.quem) quemAtual = c.quem; modoT = false;
+      atual = bloco(pcLocalCanon(c.nome), quemAtual); return;
+    }
+    // título de grupo: "- *Bebidas*", "- TAREFAS", "*Hortifrúti*"
+    const traco = /^[-•–]/.test(s); const negrito = /^[-•–\s]*([*_]).+\1\s*:?\s*(\|.*)?$/.test(s);
+    const [tit, ...qt] = s.replace(/^[-•–\s]+/, '').replace(/[*_~]/g, '').split('|'); const nt = norm(tit).replace(/\s*:$/, '');
+    if (/^tarefas?(\s+(do dia|de hoje|de amanha|pra fazer|para fazer|da equipe))?$/.test(nt)) { modoT = true; atual = atual || null; quemT = pcLimpa(qt.join(' ')); sec = ''; return; }
+    if (LC_APELIDO_SEC[nt] && (traco || negrito || !modoT)) { sec = LC_APELIDO_SEC[nt]; modoT = false; return; }
+    if (negrito && traco) { sec = ''; modoT = false; return; }
+    if (negrito || /^(lista( de)?( compras)?|compras( de amanha| de hoje| do dia)?)\s*:?$/.test(nt)) return; // título solto
+    if (!modoT && (m = s.match(/^([^:|]{2,40}):\s*(.*)$/)) && !/^(t|tarefa)$/i.test(m[1].trim()) && pcEhLocal(m[1])) { const c = lcCabecalho(m[1]); if (c.quem) quemAtual = c.quem; sec = ''; atual = bloco(pcLocalCanon(c.nome), quemAtual); if (!m[2]) return; s = m[2]; }
+    if (modoT || /^(t|tarefa)\s*:/i.test(s)) { tarefa(s); return; }
+    pcPedacos(s).forEach(p => {
+      const lim = p.replace(/^\d{1,2}[.)]\s+/, '').replace(/^[-•–]\s*/, '').trim();
       if (PC_VERBO.test(norm(lim))) { tarefa(lim); return; }
-      const item = semPreco(lim.replace(/^comprar\s+/i, '')); if (!item) return;
-      if (atual) atual.itens.push(item); else out.soltos.push(item);
+      const item = lcItemTexto(lim.replace(/^comprar\s+/i, '')); if (!item) return;
+      if (!atual) atual = bloco('', quemAtual);
+      atual.itens.push(sec ? { txt: item, secao: sec } : { txt: item });
     });
   });
   return out;
 }
-// Vírgula e ponto e vírgula separam itens, menos dentro de parênteses ("uma garrafa de cada(a, b e c)") e no decimal (1,5kg)
-function pcPedacos(s) { return String(s || '').split(/;|,\s+(?![^()]*\))/).map(x => x.trim()).filter(Boolean); }
-// Onde comprar um item sem local: o local mais barato nas notas, preferindo um que já está na lista (até 15% a mais)
-function pcOndeComprar(txt, ja) {
-  const L = pcLer(txt); const cat = pcAchar(L.nome);
-  const ps = ((cat && cat.precos) || []).slice().sort((a, b) => a.preco - b.preco);
-  if (ps.length) { const perto = ps.find(p => ja.has(norm(p.local)) && p.preco <= ps[0].preco * 1.15); return (perto || ps[0]).local; }
-  const n = pcNotaParecida(L, ''); return n ? pcLocalCanon(n.l) : '';
-}
-function pcOrganizar(r, dAtual) {
-  const locais = [];
-  const pega = (nome, quemC) => { const canon = pcLocalCanon(nome); let l = locais.find(x => norm(x.nome) === norm(canon)); if (!l) { l = { nome: canon, quem: quemC || '', itens: [], auto: 0 }; locais.push(l); } else if (quemC && !l.quem) l.quem = quemC; return l; };
-  r.locais.forEach(x => { const l = pega(x.nome, x.quem); x.itens.forEach(t => l.itens.push(t)); });
-  const ja = new Set(locais.map(l => norm(l.nome)).concat(((dAtual && dAtual.locais) || []).map(l => norm(l.nome))));
-  r.soltos.forEach(t => { const nome = pcOndeComprar(t, ja) || 'A definir'; const l = pega(nome); l.itens.push(t); l.auto++; if (nome !== 'A definir') ja.add(norm(l.nome)); });
-  return { locais: locais.filter(l => l.itens.length || r.locais.some(x => norm(pcLocalCanon(x.nome)) === norm(l.nome))), tarefas: r.tarefas };
-}
-
-function telaCompras() {
-  assinarPrecos(); assinarCompras();
-  const id = S.ui.pcDia || pcDiaSeguinte(); const d = pcDoc(id) || { data: id, locais: [], tarefas: [] };
-  const tt = pcTotais(d); const abertas = (d.tarefas || []).filter(t => !t.feita).length;
-  const prec = (PRECOS && PRECOS.precisao) || []; const erroMed = prec.length ? Math.round(prec.reduce((s, x) => s + Math.abs(x.erro), 0) / prec.length * 10) / 10 : null;
-  const dias = [...new Set(S.compras.map(x => x.id).concat([pcDiaSeguinte(), id]))].sort().reverse().slice(0, 14);
-  let h = `<div class="entre"><h2 style="margin:0">Compras e tarefas</h2><div class="linha">
-      <span class="pc-dia"><button class="bt-ic" data-a="pcDia" data-c="-1" title="Dia anterior">${ic('chevron_left')}</button>
-      <select class="inp" data-ch="pcDiaSel">${dias.map(x => `<option value="${x}" ${x === id ? 'selected' : ''}>${pcRotuloDia(x)}${x === pcDiaSeguinte() ? ' (próximo dia)' : ''}</option>`).join('')}</select>
-      <button class="bt-ic" data-a="pcDia" data-c="1" title="Dia seguinte">${ic('chevron_right')}</button></span>
-      <button class="bt pri" data-a="pcColar">${ic('edit_note')} Inserir texto</button>${(d.locais || []).length || (d.tarefas || []).length ? `<button class="bt" data-a="pcEnviar">${ic('qr_code_2')} Link e QR</button><button class="bt" data-a="pcCopiar">${ic('content_copy')} Copiar para o WhatsApp</button>` : ''}</div></div>
-    <p class="sub">A lista das compras de <b>${pcRotuloDia(id).toLowerCase()}</b>, por local, e as tarefas do dia. O preço de cada item é o provável, vindo das notinhas que o fiscal lança: a última nota daquele local; sem nota ali, a de outro local; sem nota nenhuma, a estimativa do catálogo. O relatório da noite leva tudo ao fechamento do fiscal.</p>
-    <p class="sub" style="margin-top:-4px">${PRECOS === undefined ? 'Carregando os preços do fiscal…' : PRECOS ? `${ic('sync')} Preços do fiscal de ${dataBR(PRECOS.geradoEm)} ${hora(PRECOS.geradoEm)} · ${(PRECOS.itens || []).filter(x => (x.precos || []).length).length} itens com nota · última nota ${pcDM(PRECOS.ultimaNota)}` : `${ic('warning')} O fiscal ainda não mandou preços para esta loja: importe o relatório do fiscal. Sem eles, só vale o valor que você digitar.`}</p>${fiscalLinha()}
-    <div class="kpis" style="margin-top:12px">
-      <div class="kpi"><div class="v">${RS(tt.total)}</div><div class="l">previsto para as compras</div></div>
-      <div class="kpi"><div class="v">${(d.locais || []).length}</div><div class="l">locais</div></div>
-      <div class="kpi"${tt.sem ? ' style="border-color:var(--amarelo)"' : ''}><div class="v">${tt.itens}</div><div class="l">itens${tt.sem ? ' · ' + tt.sem + ' sem preço' : ''}</div></div>
-      <div class="kpi"><div class="v">${abertas}</div><div class="l">tarefas abertas</div></div>
-      ${erroMed != null ? `<div class="kpi"><div class="v">${nBR(erroMed, '%')}</div><div class="l">erro médio do previsto (${prec.length} compras)</div></div>` : ''}</div>`;
-  h += `<div class="pc-grade">${tt.locais.map(({ l, total, sem }) => {
-    const fk = 'pcAdd_' + l.id; const rk = 'pcReal_' + l.id; const real = numBR(F[rk] != null ? F[rk] : l.real);
-    return `<div class="card pc-local"><div class="entre" style="align-items:flex-start"><div><h3 style="margin:0">${esc(l.nome)}</h3>${l.quem ? `<span class="tag cinza">${ic('person')} ${esc(l.quem)}</span>` : ''}</div>
-        <div style="text-align:right"><div class="pc-total">${RS(total)}</div><span class="sub">${(l.itens || []).length} ite${(l.itens || []).length === 1 ? 'm' : 'ns'}${sem ? ' · ' + sem + ' sem preço' : ''}</span></div></div>
-      <div class="pc-itens">${pcPorSecao(l.itens).map(({ s, itens }) => `<div class="pc-sec">${ic(s.ic)} ${s.nome}</div>` + itens.map(i => { const p = pcPreco(i, l.nome); const L = p.L;
-        const qtxt = p.q != null && p.cat ? (p.cat.un === 'kg' ? nBR(Math.round(p.q * 100) / 100) + ' kg' : nBR(Math.round(p.q * 100) / 100) + ' ' + p.cat.un) + ' × ' + RS(p.un) : p.q != null ? nBR(p.q) + ' × ' + RS(p.un) : '';
-        return `<div class="pc-item ${i.feito ? 'feito' : ''}"><input type="checkbox" data-ch="pcFeito" data-l="${l.id}" data-i="${i.id}" ${i.feito ? 'checked' : ''} title="Comprado">
-          <div class="pc-txt toca" data-a="pcPrecoItem" data-l="${l.id}" data-i="${i.id}" title="Corrigir o item (nome, quantidade, valor)"><b>${esc(L.nome || i.txt)}</b> <span class="ms pc-edit">edit</span>${L.qtd !== 1 || L.un ? ` <span class="sub">${nBR(L.qtd)}${L.un ? ' ' + L.un : 'x'}</span>` : ''}${i.falta ? ` <span class="tag aviso">não tinha</span>` : ''}${L.obs ? `<div class="sub">${esc(L.obs)}</div>` : ''}
-            <div class="sub">${p.cat ? esc(p.cat.nome) + (qtxt ? ' · ' + qtxt : '') : qtxt ? esc(p.info || '') + ' · ' + qtxt : ''}${p.info && p.cat ? ' · ' + esc(p.info) : ''}${p.barato ? ` · <span style="color:var(--verde)">${ic('south')} ${esc(p.barato.local)} ${RS(p.barato.preco)}</span>` : ''}${i.feito && i.feito.por ? ` · pegou: ${esc(i.feito.por)} ${hora(i.feito.em)}` : ''}</div></div>
-          <button class="pc-preco" data-a="pcPrecoItem" data-l="${l.id}" data-i="${i.id}" title="Ajustar o valor ou a seção"><b>${p.total != null ? RS(p.total) : '—'}</b>${pcTag(p.fonte)}</button>
-          <button class="bt-ic" data-a="pcTiraItem" data-l="${l.id}" data-i="${i.id}" title="Tirar">${ic('close')}</button></div>`; }).join('')).join('') || '<div class="sub" style="padding:6px 0">Nenhum item ainda.</div>'}</div>
-      <div class="linha" style="margin-top:8px"><input id="${fk}" class="inp" style="flex:1" data-f="${fk}" data-enter="pcAddItem" data-l="${l.id}" placeholder="Acrescentar (ex.: 2x couve, 3kg grão de bico)" value="${esc(F[fk] || '')}" autocomplete="off"><button class="bt" data-a="pcAddItem" data-l="${l.id}">${ic('add')}</button></div>
-      <div class="entre pc-rodape"><label class="sub" for="${rk}">Gasto real</label><input id="${rk}" class="inp" style="width:110px;min-height:34px" inputmode="decimal" placeholder="R$" data-f="${rk}" data-ch="pcReal" data-l="${l.id}" value="${esc(F[rk] != null ? F[rk] : (l.real || ''))}">
-        ${real > 0 ? (Math.abs(real - total) < 0.01 ? '<span class="tag ok">bateu</span>' : `<span class="tag ${Math.abs(real - total) / real <= 0.1 ? 'ok' : 'aviso'}">${real > total ? '+' : '−'}${RS(Math.abs(real - total))}</span>`) : '<span class="sub">a nota confirma no fiscal</span>'}
-        <span style="flex:1"></span><button class="bt-ic" data-a="pcEditaLocal" data-l="${l.id}" title="Nome e quem compra">${ic('edit')}</button><button class="bt-ic" data-a="pcTiraLocal" data-l="${l.id}" title="Tirar o local">${ic('delete')}</button></div></div>`; }).join('')}
-    <div class="card pc-local pc-novo"><h3 style="margin:0 0 8px">${ic('add_business')} Novo local</h3><datalist id="dl-pc-locais">${((PRECOS && PRECOS.locais) || []).map(l => `<option value="${esc(l.nome)}">`).join('')}</datalist>
-      <div class="linha"><input id="pcLocalNovo" class="inp" style="flex:1" list="dl-pc-locais" data-f="pcLocalNovo" data-enter="pcAddLocal" placeholder="Ex.: Supermercados BH" value="${esc(F.pcLocalNovo || '')}" autocomplete="off"><button class="bt pri" data-a="pcAddLocal">${ic('add')}</button></div>
-      <p class="sub">Ou escreva tudo de uma vez em "Inserir texto": o sistema separa por local e por seção do mercado, põe o preço e tira as tarefas.</p></div></div>`;
-  h += `<div class="secao-t">Tarefas do dia</div><div class="card">${(d.tarefas || []).map((t, i) => `<label class="pc-tarefa ${t.feita ? 'feito' : ''}"><input type="checkbox" data-ch="pcTarefa" data-i="${t.id}" ${t.feita ? 'checked' : ''}><span class="sub" style="min-width:22px">${i + 1}.</span><span style="flex:1">${esc(t.txt)}${t.quem ? ` <span class="tag cinza">${ic('person')} ${esc(t.quem)}</span>` : ''}${t.feita ? `<br><span class="sub">feita · ${esc(t.feita.por)} ${dataBR(t.feita.em)} ${hora(t.feita.em)}</span>` : ''}</span><button class="bt-ic" data-a="pcTiraTarefa" data-i="${t.id}" title="Tirar">${ic('close')}</button></label>`).join('') || '<div class="sub">Nenhuma tarefa ainda.</div>'}
-    <div class="linha" style="margin-top:8px"><input id="pcTarefaNova" class="inp" style="flex:1" data-f="pcTarefaNova" data-enter="pcAddTarefa" placeholder="Nova tarefa (ex.: Ligar pro gás | Yuri)" value="${esc(F.pcTarefaNova || '')}" autocomplete="off"><button class="bt" data-a="pcAddTarefa">${ic('add')}</button></div></div>`;
-  if (prec.length) h += `<div class="secao-t">Precisão do previsto (fiscal)</div><div class="card" style="overflow-x:auto"><p class="sub" style="margin-top:0">Cada compra das listas: o previsto contra o gasto real lançado no fiscal. Quanto mais notinhas, mais perto de zero.</p><table class="tab"><tr><th>Dia</th><th>Local</th><th class="n">Previsto</th><th class="n">Real</th><th class="n">Erro</th></tr>
-    ${prec.slice(0, 10).map(x => `<tr><td>${pcDM(x.data)}</td><td>${esc(x.local)}</td><td class="n">${RS(x.previsto)}</td><td class="n">${RS(x.real)}</td><td class="n"><span class="tag ${Math.abs(x.erro) <= 10 ? 'ok' : Math.abs(x.erro) <= 25 ? 'aviso' : 'ifood'}">${x.erro > 0 ? '+' : ''}${nBR(x.erro, '%')}</span></td></tr>`).join('')}</table></div>`;
-  if ((d.log || []).length) h += `<div class="secao-t">Últimas mudanças</div><div class="card sub" style="line-height:1.7">${d.log.slice(0, 6).map(l => `${dataBR(l.t)} ${hora(l.t)} · ${esc(l.quem)} · ${esc(l.o)}`).join('<br>')}</div>`;
-  return h;
-}
-const pcId = () => S.ui.pcDia || pcDiaSeguinte();
-A.pcDia = d => { S.ui.pcDia = pcSomaDias(pcId(), +d.c); render(); };
-CH.pcDiaSel = el => { S.ui.pcDia = el.value; render(); };
-A.pcAddLocal = () => { const n = pcLimpa(F.pcLocalNovo); if (!n) { toast('Escreva o nome do local'); return; } F.pcLocalNovo = ''; pcSalvar(pcId(), d => { pcNovoLocal(d, n); }, 'novo local ' + n); };
-A.pcAddItem = dd => { const k = 'pcAdd_' + dd.l; const linhas = String(F[k] || '').split(/\r?\n/).map(pcLimpa).filter(Boolean); if (!linhas.length) return; F[k] = '';
-  pcSalvar(pcId(), d => { const l = d.locais.find(x => x.id === dd.l); if (!l) return false; linhas.forEach(t => l.itens.push({ id: uid(), txt: t })); }, 'acrescentou ' + linhas.join(', ')); };
-A.pcTiraItem = dd => pcSalvar(pcId(), d => { const l = d.locais.find(x => x.id === dd.l); if (!l) return false; const i = l.itens.findIndex(x => x.id === dd.i); if (i < 0) return false; l.itens.splice(i, 1); }, 'tirou um item');
-CH.pcFeito = (el, dd) => pcSalvar(pcId(), d => { const l = d.locais.find(x => x.id === dd.l); const i = l && l.itens.find(x => x.id === dd.i); if (!i) return false; i.feito = el.checked ? { por: quem(), em: agora() } : null; });
-CH.pcReal = (el, dd) => { const v = el.value; pcSalvar(pcId(), d => { const l = d.locais.find(x => x.id === dd.l); if (!l) return false; l.real = String(v).trim(); }, 'gasto real ' + v); };
-A.pcTiraLocal = dd => { const d0 = pcDoc(pcId()); const l0 = d0 && d0.locais.find(x => x.id === dd.l); if (!l0 || !confirm('Tirar ' + l0.nome + ' e os ' + (l0.itens || []).length + ' itens da lista?')) return; pcSalvar(pcId(), d => { const i = d.locais.findIndex(x => x.id === dd.l); if (i < 0) return false; d.locais.splice(i, 1); }, 'tirou o local ' + l0.nome); };
-A.pcEditaLocal = dd => {
-  const d0 = pcDoc(pcId()); const l0 = d0 && d0.locais.find(x => x.id === dd.l); if (!l0) return; F.pcLNome = l0.nome; F.pcLQuem = l0.quem || '';
-  abrirModal({ foco: 'pcLNome', render: () => `<div class="entre"><h2>${esc(l0.nome)}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>${campo('Local', 'pcLNome', 'Ex.: Supermercados BH')}${campo('Quem compra', 'pcLQuem', 'Ex.: Yuri')}
-      <div class="linha"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Cancelar</button><button class="bt pri" data-a="ok">${ic('save')} Salvar</button></div>`,
-    async ok() { const n = pcLimpa(F.pcLNome); if (!n) { toast('Ponha o nome'); return; } await pcSalvar(pcId(), d => { const l = d.locais.find(x => x.id === dd.l); if (!l) return false; l.nome = pcLocalCanon(n); l.quem = pcLimpa(F.pcLQuem); }, 'local ' + n); fecharModal(); } });
-};
-A.pcPrecoItem = dd => {
-  const d0 = pcDoc(pcId()); const l0 = d0 && d0.locais.find(x => x.id === dd.l); const i0 = l0 && l0.itens.find(x => x.id === dd.i); if (!i0) return;
-  const p = pcPreco(Object.assign({}, i0, { manual: null }), l0.nome); F.pcItTxt = i0.txt; F.pcItVal = i0.manual != null && i0.manual !== '' ? String(i0.manual).replace('.', ',') : ''; F.pcItSec = i0.secao || '';
-  const ps = (p.cat && p.cat.precos) || [];
-  abrirModal({ foco: 'pcItTxt', largo: true, render: () => `<div class="entre"><h2>${ic('edit')} Corrigir: ${esc(p.L.nome || i0.txt)}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
-      <p class="sub">${p.cat ? 'No catálogo do fiscal: <b>' + esc(p.cat.nome) + '</b> (preço por ' + esc(p.cat.un) + ').' : 'O catálogo do fiscal ainda não conhece este item: no próximo fechamento ele entra (pc_pendentes.txt).'} Automático agora: <b>${p.total != null ? RS(p.total) : 'sem preço'}</b> ${pcTag(p.fonte)}${p.info ? ' · ' + esc(p.info) : ''}</p>
-      ${ps.length ? `<div style="overflow-x:auto"><table class="tab"><tr><th>Local</th><th class="n">Último preço</th><th>Nota</th><th class="n">Compras</th></tr>${ps.map(x => `<tr><td>${esc(x.local)}${x.local === l0.nome ? ' <span class="tag ok">aqui</span>' : ''}</td><td class="n">${RS(x.preco)}</td><td class="sub">${pcDM(x.data)} · ${esc(x.nota || '')}</td><td class="n">${x.n}</td></tr>`).join('')}</table></div>` : ''}
-      ${campo('O item, do jeito certo (nome e quantidade)', 'pcItTxt', 'Ex.: 2x couve, 3kg cenoura')}${campo('Valor desta linha (R$), se você já sabe; vazio = automático', 'pcItVal', 'Automático', 'decimal')}
-      <div class="campo"><label for="pcItSec">Seção do mercado</label><select id="pcItSec" class="inp" data-f="pcItSec"><option value="">Automático (${esc(PC_SEC[pcSecaoDe(F.pcItTxt || i0.txt)].nome)})</option>${PC_SECOES.map(s => `<option value="${s.id}" ${F.pcItSec === s.id ? 'selected' : ''}>${s.nome}</option>`).join('')}</select></div>
-      <div class="linha"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Cancelar</button><button class="bt pri" data-a="ok">${ic('save')} Salvar</button></div>`,
-    async ok() { const t = pcLimpa(F.pcItTxt); if (!t) { toast('Escreva o item'); return; } const v = String(F.pcItVal || '').trim(); const sec = F.pcItSec || '';
-      await pcSalvar(pcId(), d => { const l = d.locais.find(x => x.id === dd.l); const i = l && l.itens.find(x => x.id === dd.i); if (!i) return false; i.txt = t; if (v) i.manual = numBR(v); else delete i.manual; if (sec) i.secao = sec; else delete i.secao; }, 'item ' + t + (v ? ' (valor R$ ' + v + ')' : '') + (sec ? ' · seção ' + PC_SEC[sec].nome : '')); fecharModal(); } });
-};
-A.pcAddTarefa = () => { const s = pcLimpa(F.pcTarefaNova); if (!s) return; F.pcTarefaNova = ''; const [t, ...q] = s.split('|'); const qm = q.join(' ').trim();
-  pcSalvar(pcId(), d => { d.tarefas.push(Object.assign({ id: uid(), txt: t.trim() }, qm ? { quem: qm } : {})); }, 'nova tarefa ' + s); };
-A.pcTiraTarefa = dd => pcSalvar(pcId(), d => { const i = d.tarefas.findIndex(x => x.id === dd.i); if (i < 0) return false; d.tarefas.splice(i, 1); }, 'tirou uma tarefa');
-CH.pcTarefa = (el, dd) => pcSalvar(pcId(), d => { const t = d.tarefas.find(x => x.id === dd.i); if (!t) return false; t.feita = el.checked ? { por: quem(), em: agora() } : null; }, (el.checked ? 'concluiu' : 'reabriu') + ' uma tarefa');
-// Inserir o texto (JP, 25/11/2026): escreve ou cola tudo de uma vez; a prévia mostra a lista organizada, com preço,
-// antes de gravar. "Juntar" soma à lista do dia; "Trocar" substitui.
-// Foto do quadro de compras (JP, 25/11/2026: a equipe preenche o quadro durante a noite; no fim, a foto basta).
-// A foto vira preto e branco com contraste alto e é lida no próprio navegador (Tesseract, português). Letra à mão
-// é mais difícil que impresso: o texto lido cai no campo para conferir antes de gravar.
-async function prepararFoto(arquivo) {
-  const img = await new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = erro; i.src = URL.createObjectURL(arquivo); });
-  const esc2 = Math.min(1, 2200 / Math.max(img.width, img.height)); const w = Math.round(img.width * esc2), h = Math.round(img.height * esc2);
-  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, w, h);
-  const d = cx.getImageData(0, 0, w, h); const px = d.data; const cinza = new Uint8ClampedArray(w * h); let soma = 0;
-  for (let i = 0, j = 0; i < px.length; i += 4, j++) { const g = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]; cinza[j] = g; soma += g; }
-  // limiar por bloco (a luz do quadro nunca é igual de um lado ao outro)
-  const B = 48; for (let by = 0; by < h; by += B) for (let bx = 0; bx < w; bx += B) {
-    let s = 0, n = 0; for (let y = by; y < Math.min(h, by + B); y++) for (let x = bx; x < Math.min(w, bx + B); x++) { s += cinza[y * w + x]; n++; }
-    const lim = s / n - 18; for (let y = by; y < Math.min(h, by + B); y++) for (let x = bx; x < Math.min(w, bx + B); x++) { const v = cinza[y * w + x] < lim ? 0 : 255; const k = (y * w + x) * 4; px[k] = px[k + 1] = px[k + 2] = v; }
-  }
-  cx.putImageData(d, 0, 0); return cv;
-}
-CH.pcFoto = async el => {
-  const f = el.files && el.files[0]; if (!f) return; el.value = '';
-  F.pcFotoUrl = URL.createObjectURL(f); F.pcFotoSt = 'A IA está lendo a foto… (uns segundos)'; pintarModal();
-  // Primeiro a IA (lê letra à mão); se ela falhar, o leitor do navegador (Tesseract) de reserva
-  try {
-    const t = await iaLerQuadro(f); const linhas = t.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    if (linhas.length) { F.pcColaTxt = [F.pcColaTxt || ''].concat(linhas).join('\n').trim(); F.pcFotoSt = `A IA leu ${linhas.length} linha${linhas.length > 1 ? 's' : ''} do quadro: confira e corrija antes de gravar${/\[\?\]/.test(t) ? ' ([?] = não deu para ler)' : ''}.`; if (MODAL) pintarModal(); return; }
-  } catch (e) { console.warn('quadro pela IA', e); }
-  F.pcFotoSt = 'A IA não respondeu; lendo com o leitor do navegador…'; if (MODAL) pintarModal();
-  try {
-    if (!window.Tesseract) await new Promise((ok, erro) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; s.onload = ok; s.onerror = erro; document.head.appendChild(s); });
-    const r = await Tesseract.recognize(await prepararFoto(f), 'por');
-    // letra O lida no lugar do zero ao lado de números (6O0 → 600) e o "X" maiúsculo da quantidade (2X → 2x)
-    const linhas = String(r.data.text || '').split(/\r?\n/).map(s => s.replace(/[|_~^`´]+$/g, '').replace(/(?<=\d)[oO]|[oO](?=\d)/g, '0').replace(/^(\d+)X\b/, '$1x').trim()).filter(s => s.length > 1);
-    F.pcColaTxt = [F.pcColaTxt || ''].concat(linhas).join('\n').trim();
-    F.pcFotoSt = linhas.length ? `Li ${linhas.length} linha${linhas.length > 1 ? 's' : ''} da foto (confiança ${Math.round(r.data.confidence || 0)}%): confira e corrija antes de gravar.` : 'Não consegui ler a foto: tente mais perto, de frente e com luz, ou escreva.';
-  } catch (e) { F.pcFotoSt = 'Não deu para ler a foto agora (' + (e.message || e) + ').'; }
-  if (MODAL) pintarModal();
-};
-A.pcColar = () => {
-  F.pcColaTxt = ''; F.pcFotoUrl = ''; F.pcFotoSt = '';
-  abrirModal({ foco: 'pcColaTxt', largo: true, render: () => { const org = pcOrganizar(pcLerTexto(F.pcColaTxt), pcDoc(pcId()));
-    let tot = 0, n = 0, sem = 0;
-    const prev = org.locais.map(l => { let t = 0; const linhas = pcPorSecao(l.itens.map(x => ({ txt: x }))).map(({ s, itens }) => `<div class="pc-sec">${ic(s.ic)} ${s.nome}</div>` + itens.map(i => { const p = pcPreco(i, l.nome); n++; if (p.total != null) t += p.total; else sem++;
-        return `<div class="pc-prev-l"><span>${esc(i.txt)}</span><span class="sub">${p.total != null ? RS(p.total) : 'sem preço'}</span></div>`; }).join('')).join(''); tot += t;
-      return `<div class="pc-prev-loc"><div class="entre"><b>${ic(l.nome === 'A definir' ? 'help' : 'storefront')} ${esc(l.nome)}${l.quem ? ' · ' + esc(l.quem) : ''}</b><b>${RS(t)}</b></div>${l.auto ? `<div class="sub">${l.nome === 'A definir' ? 'sem nota no fiscal: escolha o local depois, no lápis do local' : l.auto + ' ite' + (l.auto === 1 ? 'm' : 'ns') + ' sem local vieram para cá: é onde a nota do fiscal está mais em conta'}</div>` : ''}${linhas}</div>`; }).join('');
-    const tar = org.tarefas.length ? `<div class="pc-prev-loc"><b>${ic('task_alt')} Tarefas (${org.tarefas.length})</b>${org.tarefas.map((t, i) => `<div class="pc-prev-l"><span>${i + 1}. ${esc(t.txt)}</span><span class="sub">${esc(t.quem || '')}</span></div>`).join('')}</div>` : '';
-    return `<div class="entre"><h2>${ic('edit_note')} Inserir a lista</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
-      <p class="sub">Escreva ou cole do jeito que vier: um item por linha ou separados por vírgula (2x couve, 3kg grão de bico, 15R$ alho torrado), as tarefas junto (ligar pro gás, levar a fritadeira | Yuri). Se quiser, ponha o local: "> HGP | Yuri" ou "HGP: grão de bico, pts". O que vier sem local vai para onde a nota do fiscal está mais em conta.</p>
-      <div class="linha" style="margin:0 0 8px;flex-wrap:wrap"><label class="bt">${ic('photo_camera')} Foto do quadro<input type="file" accept="image/*" data-ch="pcFoto" style="display:none"></label><span class="sub">${F.pcFotoSt ? esc(F.pcFotoSt) : 'Tire a foto do quadro de compras da cozinha: o texto lido entra aqui para você conferir.'}</span></div>
-      ${F.pcFotoUrl ? `<img class="pc-foto" src="${F.pcFotoUrl}" alt="Foto do quadro">` : ''}
-      <textarea id="pcColaTxt" class="inp" data-f="pcColaTxt" data-vivo rows="9" style="width:100%;font-family:inherit" placeholder="2x couve, 20 batatas, 3kg grão de bico&#10;bbq, 2 cat heinz&#10;> Villefort | Yuri&#10;2 fardos coca 600&#10;Ligar pro gás&#10;Levar a fritadeira no conserto | Yuri">${esc(F.pcColaTxt || '')}</textarea>
-      ${org.locais.length || org.tarefas.length ? `<div class="secao-t" style="margin:12px 0 6px">Como vai ficar · ${n} ite${n === 1 ? 'm' : 'ns'} · ${RS(tot)} previstos${sem ? ' · ' + sem + ' sem preço' : ''}</div><div class="pc-prev">${prev}${tar}</div>` : '<p class="sub">A lista organizada aparece aqui enquanto você escreve.</p>'}
-      <div class="linha" style="margin-top:10px"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Cancelar</button><button class="bt" data-a="trocar">${ic('swap_horiz')} Trocar a lista do dia</button><button class="bt pri" data-a="juntar">${ic('playlist_add')} Juntar à lista</button></div>`; },
-    campo() { pintarModal(); },
-    async juntar() { await this.gravar(false); }, async trocar() { if (!confirm('Trocar a lista inteira do dia por esta?')) return; await this.gravar(true); },
-    async gravar(trocar) { const org = pcOrganizar(pcLerTexto(F.pcColaTxt), trocar ? null : pcDoc(pcId())); if (!org.locais.length && !org.tarefas.length) { toast('Nada para juntar'); return; }
-      await pcSalvar(pcId(), d => { if (trocar) { d.locais = []; d.tarefas = []; }
-        org.locais.forEach(x => { const l = pcNovoLocal(d, x.nome, x.quem); x.itens.forEach(t => l.itens.push({ id: uid(), txt: t })); });
-        org.tarefas.forEach(t => { if (!d.tarefas.some(y => norm(y.txt) === norm(t.txt))) d.tarefas.push(Object.assign({ id: uid(), txt: t.txt }, t.quem ? { quem: t.quem } : {})); }); }, (trocar ? 'trocou a lista pelo texto' : 'inseriu o texto') + ' (' + org.locais.reduce((s, l) => s + l.itens.length, 0) + ' itens, ' + org.tarefas.length + ' tarefas)');
-      fecharModal(); F.pcColaTxt = ''; toast('Lista gravada'); }
+// Junta os blocos lidos já com o nome do mercado e de quem compra (o padrão é JP; a prévia deixa trocar)
+function lcMontar(texto, trocas) {
+  const r = pcLerTexto(texto); const eu = lcEu(); const d = { locais: [], tarefas: r.tarefas };
+  r.blocos.forEach(b => {
+    if (!b.itens.length) return;
+    const chave = norm(b.nome) + '|' + norm(b.quem); const quemC = (trocas && trocas[chave]) || b.quem || eu;
+    const l = pcBloco(d, b.nome, quemC); l.chave = l.chave || chave; b.itens.forEach(i => l.itens.push(i));
   });
-};
-// Texto para o WhatsApp (equipe, quem compra): o formato de JP, com o previsto de cada linha e as seções em itálico
-// (colar de volta em "Inserir texto" funciona: títulos, preços e links são ignorados na leitura)
-function pcTextoWhats(id, link) {
-  const d = pcDoc(id); if (!d) return ''; const tt = pcTotais(d);
-  const L = [`*Compras de ${pcRotuloDia(id).toLowerCase()}* · previsto ${RS(tt.total)}`];
-  tt.locais.forEach(({ l, total }) => { L.push('', `> ${l.nome}${l.quem ? ' | ' + l.quem : ''} · ~${RS(total)}`);
-    pcPorSecao(l.itens).forEach(({ s, itens }) => { L.push(`_${s.nome}_`); itens.forEach(i => { const p = pcPreco(i, l.nome); L.push(`${pcLimpa(i.txt)}${p.total != null ? ' · ~' + RS(p.total) : ''}`); }); }); });
-  if ((d.tarefas || []).length) { L.push('', '- TAREFAS'); d.tarefas.forEach((t, i) => L.push(`${i + 1}. ${t.txt}${t.quem ? ' | ' + t.quem : ''}${t.feita ? ' ✓' : ''}`)); }
-  if (link) L.push('', 'Abrir a lista e ir marcando: ' + link);
-  return L.join('\n');
+  return d;
 }
 
-// ================= lista pronta para quem compra ou faz as tarefas (JP, 25/11/2026) =================
-// ?v=lista&d=<dia>&k=<chave>[&s=compras|tarefas][&p=<pessoa>]: abre no celular sem código, pelo link ou pelo QR.
-// A chave fica na própria lista; "Trocar o link" na base gera outra e o link antigo deixa de abrir.
+// --- planilha da noite (CSV): a lista do dia da noite e a do dia seguinte, e o pedido ao fiscal ---
+function lcLinhasFiscal(inicio) {
+  const d0 = lcDiaOperacao(inicio), d1 = pcSomaDias(d0, 1); const n2 = v => (+v || 0).toFixed(2).replace('.', ',');
+  const listas = S.compras.filter(x => (x.id === d0 || x.id === d1) && lcTem(x));
+  const L = [[], ['LISTAS DE COMPRAS (estimado pelo sistema; confira com a nota)'], ['dia', 'mercado', 'quem compra', 'seção', 'item', 'estimado', 'de onde veio o preço', 'situação', 'gasto real do mercado']];
+  listas.forEach(c => {
+    (c.locais || []).filter(l => (l.itens || []).length).forEach(l => {
+      pcPorSecao(l.itens).forEach(({ s, itens }) => itens.forEach(i => L.push([pcDM(c.id), l.nome, l.quem, s.nome, i.txt, i.prev == null ? 'sem preço' : n2(i.prev), (i.fonte || '') + (i.precoDe ? ' ' + pcDM(i.precoDe) : ''), i.feito ? 'pego' : i.falta ? 'não tinha' : 'em aberto', ''])));
+      L.push([pcDM(c.id), l.nome, l.quem, '', 'TOTAL DO MERCADO', n2(l.previsto), '', '', l.real || 'não digitado']);
+    });
+    (c.tarefas || []).forEach(t => L.push([pcDM(c.id), '', t.quem || '', 'Tarefa', t.txt, '', '', t.feita ? 'feita' : 'em aberto', '']));
+  });
+  if (!listas.length) L.push(['nenhuma lista para ' + pcDM(d0) + ' ou ' + pcDM(d1)]);
+  const semana = S.compras.filter(x => x.id >= pcSomaDias(d0, -7) && x.id <= d1);
+  const pedido = CF.pedidoAoFiscal({ compras: semana, precos: PRECOS, insumos: fichaAtual().insumos, secoes: LC_MAPA });
+  return L.concat([[], ['O QUE O SISTEMA PRECISA RECEBER DO FISCAL']], pedido.texto.map(t => [t]));
+}
+
+// --- o botão da aba Noite: colar a lista e gerar o link ---
 function pcLinkLista(id, chave, o) {
   o = o || {}; let u = `${BQ}v=lista&d=${id}&k=${chave}`;
   if (o.s) u += '&s=' + o.s; if (o.p) u += '&p=' + encodeURIComponent(o.p);
   if (PARAMS.get('local')) u += '&local=1';
   return u;
 }
-function pcFiltro(d, o) {
-  const p = o.p ? norm(o.p) : '';
-  return { locais: o.s === 'tarefas' ? [] : (d.locais || []).filter(l => !p || norm(l.quem) === p), tarefas: o.s === 'compras' ? [] : (d.tarefas || []).filter(t => !p || !t.quem || norm(t.quem) === p) };
+const lcPessoas = d => { const g = []; ((d && d.locais) || []).forEach(l => { const q = pcLimpa(l.quem); if (q && (l.itens || []).length && !g.some(x => norm(x) === norm(q))) g.push(q); }); return g; };
+const lcTem = d => !!d && ((d.locais || []).some(l => (l.itens || []).length) || !!(d.tarefas || []).length);
+function telaCardLista() {
+  assinarPrecos(); assinarCompras(); assinarListaCfg();
+  const hoje = lcDiaOperacao(); const listas = S.compras.filter(d => d.id >= hoje && lcTem(d)).sort((a, b) => a.id.localeCompare(b.id)).slice(0, 3);
+  const dias = PRECOS && PRECOS.geradoEm ? Math.floor((agora() - PRECOS.geradoEm) / 86400000) : null;
+  return `<div class="card lc-card nao-imprimir"><div class="entre lc-card-t"><h3 style="margin:0">${ic('shopping_cart')} Lista de compras</h3><button class="bt pri" data-a="lcColar">${ic('content_paste')} Inserir a lista</button></div>
+    ${listas.map(d => { const t = pcTotais(d); return `<div class="lc-ult"><div class="lc-ult-t"><b>${esc(pcRotuloDia(d.id))}</b><div class="sub">~${RS(t.total)} · ${t.pegos} de ${t.itens} pegos · ${(d.tarefas || []).filter(x => x.feita).length} de ${(d.tarefas || []).length} tarefas</div></div><div class="linha"><button class="bt" data-a="lcLink" data-c="${d.id}">${ic('link')} Link</button>${d.chave ? `<button class="bt ton" data-a="abrirLink" data-c="${esc(pcLinkLista(d.id, d.chave))}">${ic('open_in_new')} Abrir</button>` : ''}</div></div>`; }).join('')}
+    <p class="sub" style="margin:8px 0 0">${PRECOS === undefined ? 'Carregando os preços do fiscal…' : !PRECOS ? 'Sem preços do fiscal ainda: importe o relatório dele na aba Ficha técnica.' : `Preços do fiscal de ${dataBR(PRECOS.geradoEm)}${dias > 8 ? ` · há ${dias} dias: importe o desta semana na aba Ficha técnica` : ''}.`}</p></div>`;
 }
-function pcOpcoesEnvio(d) {
-  const ops = [{ k: 'tudo', rot: 'Lista completa', ic: 'list_alt', o: {} }];
-  if ((d.locais || []).length && (d.tarefas || []).length) ops.push({ k: 'compras', rot: 'Só compras', ic: 'shopping_cart', o: { s: 'compras' } }, { k: 'tarefas', rot: 'Só tarefas', ic: 'task_alt', o: { s: 'tarefas' } });
-  const gente = []; (d.locais || []).concat(d.tarefas || []).forEach(x => { const q = pcLimpa(x.quem); if (q && !gente.some(g => norm(g) === norm(q))) gente.push(q); });
-  gente.forEach(g => ops.push({ k: 'p:' + g, rot: g, ic: 'person', o: { p: g } }));
-  return ops;
-}
-A.pcEnviar = async () => {
-  const id = pcId(); const d0 = pcDoc(id);
-  if (!d0 || (!(d0.locais || []).length && !(d0.tarefas || []).length)) { toast('Lance a lista primeiro'); return; }
-  if (!d0.chave) await pcSalvar(id, x => { x.chave = uid() + uid(); }, 'criou o link da lista');
-  F.pcEnvio = 'tudo';
-  abrirModal({ largo: true, render() {
-      const d = pcDoc(id); if (!d || !d.chave) return '<div class="carregando">Gerando o link…</div>';
-      const ops = pcOpcoesEnvio(d); const op = ops.find(x => x.k === F.pcEnvio) || ops[0];
-      const link = pcLinkLista(id, d.chave, op.o); const f = pcFiltro(d, op.o); const tt = pcTotais({ locais: f.locais }); const dia = pcRotuloDia(id).toLowerCase();
-      const resumo = [f.locais.length ? `${tt.itens} ite${tt.itens === 1 ? 'm' : 'ns'} em ${f.locais.length} loca${f.locais.length === 1 ? 'l' : 'is'} · previsto ${RS(tt.total)}` : '', f.tarefas.length ? `${f.tarefas.length} tarefa${f.tarefas.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
-      const msg = (f.locais.length ? `*Compras de ${dia}*${op.o.p ? ' · ' + op.o.p : ''}` : `*Tarefas de ${dia}*${op.o.p ? ' · ' + op.o.p : ''}`) + `\n${resumo}\nAbra no celular e vá marcando: ${link}`;
-      return `<div class="entre"><h2>${ic('qr_code_2')} Mandar a lista</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
-        <p class="sub">Quem recebe abre no celular, sem código, e vai marcando o que pegou, o que não tinha, o gasto de cada local e as tarefas feitas. Tudo volta na hora para esta aba.</p>
-        <div class="chips" style="margin:10px 0">${ops.map(x => `<button class="chip ${x.k === op.k ? 'on' : ''}" data-a="op" data-c="${esc(x.k)}">${ic(x.ic)} ${esc(x.rot)}</button>`).join('')}</div>
-        <div class="pc-envio"><div class="qr" data-qr="${esc(link)}"></div><div class="pc-envio-txt">
-          <b>${esc(op.k === 'tudo' ? 'Lista completa' : op.rot)} · ${esc(dia)}</b><p class="sub" style="margin:4px 0 10px">${esc(resumo || 'Nada nesta parte da lista.')}</p>
-          <div class="copia">${esc(link)}</div>
-          <div class="linha" style="margin-top:10px;flex-wrap:wrap"><button class="bt pri" data-a="copiar" data-c="${esc(link)}">${ic('link')} Copiar link</button><button class="bt verde" data-a="link" data-c="${esc('https://wa.me/?text=' + encodeURIComponent(msg))}">${ic('chat')} Mandar no WhatsApp</button><button class="bt" data-a="copiar" data-c="${esc(pcTextoWhats(id, link))}">${ic('content_copy')} Texto completo</button></div>
-          <p class="sub" style="margin-top:10px">${ic('lock')} Só abre quem tem este link. Mandou para a pessoa errada? <button class="bt-link" data-a="trocar">Trocar o link</button> e os links antigos param de abrir.</p></div></div>`; },
-    op(dd) { F.pcEnvio = dd.c; pintarModal(); },
-    async trocar() { if (!confirm('Trocar o link? Quem já recebeu um link desta lista não consegue mais abrir.')) return; await pcSalvar(id, x => { x.chave = uid() + uid(); }, 'trocou o link da lista'); toast('Link novo gerado'); }
+A.lcColar = () => {
+  assinarPrecos(); assinarCompras(); assinarListaCfg();
+  F.lcTxt = ''; F.lcQuem = {}; F.lcDia = lcDiaPadrao();
+  abrirModal({ foco: 'lcTxt', largo: true,
+    render() {
+      const org = lcMontar(F.lcTxt, F.lcQuem); const tt = pcTotais(org); const hoje = ymd(new Date(agora())); const ja = lcTem(pcDoc(F.lcDia));
+      const gente = [...new Set([lcEu(), 'Yuri'].concat(lcPessoas(org)))];
+      let h = `<div class="entre"><h2>${ic('content_paste')} Inserir a lista</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+        <div class="chips" style="margin-bottom:10px">${[[hoje, 'Hoje'], [pcSomaDias(hoje, 1), 'Amanhã']].map(([d, r]) => `<button class="chip ${F.lcDia === d ? 'on' : ''}" data-a="dia" data-c="${d}">${r} · ${pcDM(d)}</button>`).join('')}</div>
+        <textarea id="lcTxt" class="inp lc-area" data-f="lcTxt" rows="8" placeholder="> Lista Yuri&#10;2x couve&#10;Batata inglesa&#10;> Verdemar&#10;Alface&#10;- *TAREFAS*&#10;Crispy">${esc(F.lcTxt || '')}</textarea>
+        <p class="sub" style="margin:6px 0 0">&gt; Nome ou &gt; Mercado abrem um bloco. Sem nome, quem compra é ${esc(lcEu())}; o nome vale também para os mercados de baixo.</p>`;
+      if (tt.itens || org.tarefas.length) {
+        h += `<div class="secao-t">Como vai ficar · ${tt.itens} ite${tt.itens === 1 ? 'm' : 'ns'} · ~${RS(tt.total)}${tt.sem ? ' · ' + tt.sem + ' sem preço' : ''}</div><div class="lc-prev">`;
+        h += tt.locais.map(({ l, total }) => `<div class="lc-prev-b"><div class="entre"><b>${ic('storefront')} ${esc(lcNomeLoja(l.nome))}</b><b>~${RS(total)}</b></div>
+          <div class="lc-prev-quem"><span class="sub">Quem compra</span>${gente.map(g => `<button class="chip ${norm(g) === norm(l.quem) ? 'on' : ''}" data-a="quemVai" data-k="${esc(l.chave)}" data-c="${esc(g)}">${esc(g)}</button>`).join('')}</div>
+          ${pcPorSecao(l.itens).map(({ s, itens }) => { let t = 0; const ls = itens.map(i => { const p = pcPreco(i, l.nome); if (p.total != null) t += p.total; return `<div class="lc-prev-l"><span>${esc(i.txt.replace(/\s*\|\s*/, ' · '))}</span><span class="sub">${p.total != null ? '~' + RS(p.total) : 'sem preço'}</span></div>`; }).join(''); return `<div class="lc-prev-s"><span>${ic(s.ic)} ${s.nome}</span><span>${t ? '~' + RS(t) : '—'}</span></div>${ls}`; }).join('')}</div>`).join('');
+        if (org.tarefas.length) h += `<div class="lc-prev-b"><b>${ic('task_alt')} Tarefas (${org.tarefas.length})</b>${org.tarefas.map((t, i) => `<div class="lc-prev-l"><span>${i + 1}. ${esc(t.txt)}</span><span class="sub">${esc(t.quem || '')}</span></div>`).join('')}</div>`;
+        h += `</div>`;
+      }
+      return h + `<div class="linha lc-pe"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Cancelar</button>${ja ? `<button class="bt" data-a="trocar">${ic('swap_horiz')} Trocar a lista</button><button class="bt pri" data-a="juntar">${ic('playlist_add')} Juntar à lista</button>` : `<button class="bt pri" data-a="gerar">${ic('link')} Gerar o link</button>`}</div>${ja ? `<p class="sub" style="text-align:right;margin:6px 0 0">Já existe uma lista de ${pcDM(F.lcDia)}: juntar soma os itens; trocar apaga a anterior. O link continua o mesmo.</p>` : ''}`;
+    },
+    campo() { pintarModal(); },
+    dia(dd) { F.lcDia = dd.c; pintarModal(); },
+    quemVai(dd) { F.lcQuem[dd.k] = dd.c; pintarModal(); },
+    gerar() { return this.gravar(false); },
+    juntar() { return this.gravar(false); },
+    trocar() { if (!confirm('Trocar a lista inteira desse dia por esta?')) return; return this.gravar(true); },
+    async gravar(trocar) {
+      if (PRECOS === undefined) { toast('Carregando os preços do fiscal: toque de novo em um instante'); return; }
+      const org = lcMontar(F.lcTxt, F.lcQuem); const tt = pcTotais(org); if (!tt.itens && !org.tarefas.length) { toast('Cole a lista primeiro'); return; }
+      const id = F.lcDia; const chave = uid() + uid();
+      org.locais.forEach(l => { l.itens = l.itens.map(i => Object.assign({ id: uid() }, i)); }); org.tarefas = org.tarefas.map(t => Object.assign({ id: uid() }, t));
+      await pcSalvar(id, d => {
+        if (trocar) { d.locais = []; d.tarefas = []; }
+        d.chave = d.chave || chave;
+        // ao juntar, o que já estava na lista não entra de novo (o que se repete dentro do texto colado fica)
+        org.locais.forEach(x => { const l = pcBloco(d, x.nome, x.quem, x.id); const ja = new Set(l.itens.map(y => norm(y.txt))); x.itens.forEach(i => { if (!ja.has(norm(i.txt))) l.itens.push(Object.assign({}, i)); }); });
+        const jaT = new Set(d.tarefas.map(y => norm(y.txt))); org.tarefas.forEach(t => { if (!jaT.has(norm(t.txt))) d.tarefas.push(Object.assign({}, t)); });
+      }, `${trocar ? 'trocou a lista' : 'inseriu a lista'} (${tt.itens} itens, ${org.tarefas.length} tarefas)`);
+      F.lcTxt = ''; lcModalLink(id);
+    }
   });
 };
-// --- a página de quem compra (celular, sem código) ---
+function lcModalLink(id) {
+  F.lcEnvio = 'tudo';
+  abrirModal({ largo: true,
+    render() {
+      const d = pcDoc(id); if (!d || !d.chave) return '<div class="carregando">Gerando o link…</div>';
+      const gente = lcPessoas(d); const ops = [{ k: 'tudo', rot: 'Lista completa', ic: 'list_alt', o: {} }].concat(gente.map(g => ({ k: 'p:' + g, rot: g, ic: 'person', o: { p: g } })), (d.tarefas || []).length ? [{ k: 'tarefas', rot: 'Só tarefas', ic: 'task_alt', o: { s: 'tarefas' } }] : []);
+      const op = ops.find(x => x.k === F.lcEnvio) || ops[0]; const link = pcLinkLista(id, d.chave, op.o); const tt = pcTotais(d); const dia = pcRotuloDia(id).toLowerCase();
+      const porQuem = gente.map(g => { const t = pcTotais({ locais: d.locais.filter(l => norm(l.quem) === norm(g)) }); return { g, t }; });
+      const msg = [`*Compras de ${dia}*`].concat(porQuem.filter(x => !op.o.p || norm(x.g) === norm(op.o.p)).filter(() => !op.o.s).map(x => `${x.g}: ${x.t.itens} ${x.t.itens === 1 ? 'item' : 'itens'} · ~${RS(x.t.total)}`), (d.tarefas || []).length && !op.o.p ? [`Tarefas: ${d.tarefas.length}`] : [], [`Abra no celular e vá marcando: ${link}`]).join('\n');
+      return `<div class="entre"><h2>${ic('link')} Link da lista</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+        <p class="sub" style="margin-top:0"><b>${esc(pcRotuloDia(id))}</b> · ${tt.itens} itens · ~${RS(tt.total)}${tt.sem ? ' · ' + tt.sem + ' sem preço' : ''} · ${(d.tarefas || []).length} tarefas</p>
+        <div class="chips" style="margin:10px 0">${ops.map(x => `<button class="chip ${x.k === op.k ? 'on' : ''}" data-a="op" data-c="${esc(x.k)}">${ic(x.ic)} ${esc(x.rot)}</button>`).join('')}</div>
+        <div class="copia">${esc(link)}</div>
+        <div class="linha" style="margin-top:10px"><button class="bt pri" data-a="abrirLink" data-c="${esc(link)}">${ic('open_in_new')} Abrir a lista</button><button class="bt" data-a="copiar" data-c="${esc(link)}">${ic('content_copy')} Copiar</button><button class="bt verde" data-a="link" data-c="${esc('https://wa.me/?text=' + encodeURIComponent(msg))}">${ic('chat')} WhatsApp</button></div>
+        <div class="pc-envio" style="margin-top:12px;justify-content:center"><div class="qr" data-qr="${esc(link)}"></div></div>
+        <p class="sub" style="margin-bottom:0">${ic('lock')} Abre sem código, só para quem tem o link. Mandou para a pessoa errada? <button class="bt-link" data-a="trocarLink">Trocar o link</button></p>`;
+    },
+    op(dd) { F.lcEnvio = dd.c; pintarModal(); },
+    async trocarLink() { if (!confirm('Trocar o link? Quem já recebeu um link desta lista não consegue mais abrir.')) return; const nova = uid() + uid(); await pcSalvar(id, x => { x.chave = nova; }, 'trocou o link da lista'); toast('Link novo gerado'); pintarModal(); }
+  });
+}
+A.lcLink = async dd => { const d = pcDoc(dd.c); if (!d) return; if (!d.chave) { const nova = uid() + uid(); await pcSalvar(dd.c, x => { x.chave = x.chave || nova; }, 'criou o link da lista'); } lcModalLink(dd.c); };
+
+// --- a página do link (?v=lista&d=<dia>&k=<chave>[&p=<pessoa>][&s=tarefas]): abre no celular sem código ---
 S.listaDoc = undefined;
 function iniciarLista() {
-  const id = PARAMS.get('d'); S.ui.pcDia = id; assinarPrecos();
-  const n = LS.get('st-lista-nome', ''); if (n) S.eu = { nome: n, lista: true }; else F.lsNome = PARAMS.get('p') || '';
-  DB.listenDoc('compras', id, d => { S.listaDoc = d; S.compras = d ? [d] : []; renderDados(); });
+  const id = PARAMS.get('d') || ''; S.ui.pcDia = id; assinarPrecos(); assinarListaCfg();
+  const p = PARAMS.get('p'); S.ui.lcVer = p ? 'p:' + p : PARAMS.get('s') === 'tarefas' ? 'tarefas' : 'tudo';
+  S.eu = { nome: p || 'link da lista', lista: true };
+  DB.listenDoc('compras', id || 'sem-dia', d => { S.listaDoc = d; S.compras = d ? [d] : []; renderDados(); });
+}
+const lcId = () => PARAMS.get('d');
+// Quem marcou: a pessoa do filtro aberto; sem filtro, quem compra aquele bloco
+const lcMarcador = l => (String(S.ui.lcVer || '').startsWith('p:') ? S.ui.lcVer.slice(2) : '') || (l && l.quem) || 'link da lista';
+const lcAchar = (d, dd) => { const l = d && d.locais.find(x => x.id === dd.l); const k = l ? l.itens.findIndex(x => x.id === dd.i) : -1; return { l, k, i: k >= 0 ? l.itens[k] : null }; };
+// no celular, o nome curto do mercado basta ("Supermercados BH" = "BH")
+const lcCurto = n => String(n || '').replace(/^(Supermercados?|Comercial|Empório)\s+/i, '');
+const lcMaiuscula = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+function lcFonte(p) {
+  if (p.total == null) return 'sem preço';
+  const q = p.cat && p.q != null && (p.L.semQtd || p.cat.un === 'kg') ? `${p.L.semQtd ? 'para ' : ''}${nBR(Math.round(p.q * 100) / 100)} ${p.cat.un}` : '';
+  const de = p.fonte === 'nota' ? 'nota ' + pcDM(p.data) : p.fonte === 'outro' ? lcCurto(p.onde) + ' ' + pcDM(p.data) : p.fonte === 'est' ? 'estimativa' : p.fonte === 'parecido' ? 'nota parecida' : p.fonte === 'voce' ? 'seu valor' : 'valor da lista';
+  return [q, de].filter(Boolean).join(' · ');
+}
+const lcQtdChip = L => !L.semQtd && (L.qtd !== 1 || L.un) ? ` <span class="ls-q">${nBR(L.qtd)}${L.un ? ' ' + L.un : 'x'}</span>` : '';
+function lcLinhaItem(l, i, edit) {
+  const p = pcPreco(i, l.nome); const L = p.L;
+  const nome = `<div class="lc-nome"><b>${esc(lcMaiuscula(L.nome || i.txt))}</b>${lcQtdChip(L)}</div>${L.obs ? `<div class="lc-obs">${esc(L.obs)}</div>` : ''}`;
+  const preco = p.total != null ? `<span class="lc-preco">~${RS(p.total)}</span> · ` : '';
+  if (edit) return `<div class="lc-item editar" data-i="${i.id}"><span class="ms lc-pega" title="Arrastar">drag_indicator</span><div class="lc-txt" data-a="lcItem" data-l="${l.id}" data-i="${i.id}">${nome}<div class="sub">${preco}${esc(lcFonte(p))}</div></div><button class="bt-ic" data-a="lcTira" data-l="${l.id}" data-i="${i.id}" title="Tirar">${ic('close')}</button></div>`;
+  return `<div class="lc-item ${i.feito ? 'feito' : ''} ${i.falta ? 'falta' : ''}" data-i="${i.id}"><button class="lc-ck" data-a="lcFeito" data-l="${l.id}" data-i="${i.id}" aria-label="Marcar como pego" aria-pressed="${!!i.feito}">${ic(i.feito ? 'check_circle' : 'radio_button_unchecked')}</button>
+    <div class="lc-txt" data-a="lcFeito" data-l="${l.id}" data-i="${i.id}">${nome}<div class="sub">${preco}${esc(lcFonte(p))}${p.barato ? ` · <span class="lc-barato">${esc(lcCurto(p.barato.local))} ${RS(p.barato.preco)}${p.cat ? '/' + esc(p.cat.un) : ''}</span>` : ''}${i.feito ? ` · pegou: ${esc(i.feito.por)} ${hora(i.feito.em)}` : i.falta ? ` · não tinha (${esc(i.falta.por)})` : ''}</div></div>
+    <button class="lc-falta" data-a="lcFalta" data-l="${l.id}" data-i="${i.id}">${i.falta ? 'não tinha' : 'não tem?'}</button></div>`;
+}
+function lcBlocoHtml(l, edit) {
+  const t = pcTotais({ locais: [l] }); const grupos = pcPorSecao(l.itens);
+  const secoes = edit ? PC_SECOES.map(s => ({ s, itens: (grupos.find(g => g.s.id === s.id) || { itens: [] }).itens })) : grupos;
+  const rk = 'lcReal_' + l.id; const real = numBR(F[rk] != null ? F[rk] : l.real);
+  return `<section class="lc-bloco"><div class="lc-loja"><div class="lc-loja-n"><b>${ic('storefront')} ${esc(lcNomeLoja(l.nome))}</b><small>${t.pegos} de ${t.itens} pegos${l.nome !== LC_SEM ? ` · <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(l.nome + ' Belo Horizonte')}" target="_blank" rel="noopener">mapa</a>` : ''}</small></div><b class="lc-loja-v">${t.sem < t.itens || !t.itens ? '~' + RS(t.total) : '—'}</b></div>
+    ${secoes.map(({ s, itens }) => { const ts = pcTotais({ locais: [{ nome: l.nome, itens }] }); const pronta = itens.length && itens.every(i => i.feito);
+      return `<div class="lc-sec ${itens.length ? '' : 'vazia'} ${pronta && !edit ? 'pronta' : ''}"><div class="lc-sec-t">${ic(pronta && !edit ? 'task_alt' : s.ic)}<span class="n">${s.nome}</span>${itens.length ? `<span class="v">${ts.sem < itens.length ? '~' + RS(ts.total) : '—'}<small>${itens.length} ite${itens.length === 1 ? 'm' : 'ns'}${ts.sem ? ' · ' + ts.sem + ' sem preço' : ''}</small></span>` : ''}${edit ? `<button class="bt-ic" data-a="lcNovo" data-l="${l.id}" data-s="${s.id}" title="Adicionar nesta seção">${ic('add')}</button>` : ''}</div>
+        <div class="lc-lista" data-l="${l.id}" data-s="${s.id}">${itens.map(i => lcLinhaItem(l, i, edit)).join('')}</div></div>`; }).join('')}
+    ${edit ? '' : `<div class="lc-real"><label for="${rk}">Gasto real neste mercado (da notinha)</label><div class="linha"><input id="${rk}" class="inp" inputmode="decimal" placeholder="R$" data-f="${rk}" data-ch="lcReal" data-l="${l.id}" value="${esc(F[rk] != null ? F[rk] : (l.real || ''))}">${real > 0 ? (Math.abs(real - t.total) < 0.01 ? '<span class="tag ok">bateu</span>' : `<span class="tag ${Math.abs(real - t.total) / real <= 0.1 ? 'ok' : 'aviso'}">${real > t.total ? '+' : '−'}${RS(Math.abs(real - t.total))} do estimado</span>`) : ''}</div></div>`}</section>`;
 }
 function telaListaPronta() {
-  const id = PARAMS.get('d'), k = PARAMS.get('k'); const o = { s: PARAMS.get('s') || '', p: PARAMS.get('p') || '' };
-  const d = S.listaDoc; const dia = id ? pcRotuloDia(id) : '';
+  const id = lcId(), k = PARAMS.get('k'); const d = S.listaDoc;
   const topo = (t, sub) => `<div class="cli-topo ls-topo"><div class="n">${t}</div><div class="frase">${sub || esc(NOME_CURTO)}</div></div>`;
   if (d === undefined || PRECOS === undefined) return topo(`${ic('shopping_cart')} Lista do Seu Trem`) + '<div class="carregando">Abrindo a lista…</div>';
   if (!d || !d.chave || d.chave !== k) return topo(`${ic('link_off')} Lista do Seu Trem`) + `<div class="pag-estreita"><div class="card vazio">Este link não abre mais: a lista foi trocada ou o link está incompleto. Peça o link novo a quem fez a lista.</div></div>`;
-  const f = pcFiltro(d, o); const so = f.locais.length ? (f.tarefas.length ? 'Compras e tarefas' : 'Compras') : 'Tarefas';
-  const titulo = `${ic(f.locais.length ? 'shopping_cart' : 'task_alt')} ${so} de ${esc(dia.toLowerCase())}`;
-  if (!S.eu) return topo(titulo, o.p ? 'Lista de ' + esc(o.p) : '') + `<div class="pag-estreita"><div class="card"><h2>Quem está com a lista?</h2><p class="sub">Seu nome fica em cada item que você marcar, para a casa saber quem pegou o quê.</p>
-    ${campo('Seu nome', 'lsNome', 'Ex.: Yuri')}<button class="bt pri grande bloco" data-a="lsEntrar">${ic('check')} Abrir a lista</button></div></div>`;
-  const tt = pcTotais({ locais: f.locais }); const todos = f.locais.flatMap(l => l.itens || []); const pegos = todos.filter(i => i.feito).length; const faltas = todos.filter(i => i.falta).length;
-  const tFeitas = f.tarefas.filter(t => t.feita).length;
-  let h = topo(titulo, `${o.p ? 'Lista de ' + esc(o.p) + ' · ' : ''}você: <b>${esc(S.eu.nome)}</b> <button class="bt-link" data-a="lsTroca">trocar</button>`) + `<div class="pag-estreita ls-pag">`;
-  if (f.locais.length) h += `<div class="kpis"><div class="kpi"><div class="v">${pegos}/${todos.length}</div><div class="l">itens pegos${faltas ? ' · ' + faltas + ' não tinha' : ''}</div></div><div class="kpi"><div class="v">${RS(tt.total)}</div><div class="l">previsto${f.locais.length > 1 ? ' em ' + f.locais.length + ' locais' : ''}</div></div></div>`;
-  h += tt.locais.map(({ l, total }) => {
-    const its = l.itens || []; const ok = its.filter(i => i.feito).length; const rk = 'pcReal_' + l.id; const real = numBR(F[rk] != null ? F[rk] : l.real);
-    return `<div class="card ls-local"><div class="entre" style="align-items:flex-start"><div style="min-width:0"><h3 style="margin:0">${esc(l.nome)}</h3>
-        <div class="linha" style="gap:6px;margin-top:4px;flex-wrap:wrap">${l.quem ? `<span class="tag cinza">${ic('person')} ${esc(l.quem)}</span>` : ''}${l.nome !== 'A definir' ? `<a class="tag salao" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(l.nome + ' Belo Horizonte')}" target="_blank" rel="noopener">${ic('map')} mapa</a>` : ''}</div></div>
-        <div style="text-align:right"><div class="pc-total">${RS(total)}</div><span class="sub">previsto</span></div></div>
-      <div class="ls-barra"><i style="width:${its.length ? Math.round(ok / its.length * 100) : 0}%"></i></div><div class="sub">${ok} de ${its.length} pegos</div>
-      ${pcPorSecao(its).map(({ s, itens }) => `<div class="pc-sec">${ic(s.ic)} ${s.nome}</div>` + itens.map(i => { const p = pcPreco(i, l.nome); const L = p.L;
-        return `<div class="ls-item ${i.feito ? 'feito' : ''} ${i.falta ? 'falta' : ''}" data-a="lsFeito" data-l="${l.id}" data-i="${i.id}"><span class="ls-check">${ic(i.feito ? 'check_circle' : 'radio_button_unchecked')}</span>
-          <div class="ls-txt"><b>${esc(L.nome || i.txt)}</b>${L.qtd !== 1 || L.un ? ` <span class="ls-q">${nBR(L.qtd)}${L.un ? ' ' + L.un : 'x'}</span>` : ''}
-            <div class="sub">${L.obs ? esc(L.obs) + ' · ' : ''}${p.total != null ? '~' + RS(p.total) : 'sem preço'}${i.feito ? ' · pegou: ' + esc(i.feito.por) + ' ' + hora(i.feito.em) : i.falta ? ' · não tinha (' + esc(i.falta.por) + ')' : ''}</div></div>
-          <button class="ls-falta" data-a="lsFalta" data-l="${l.id}" data-i="${i.id}">${i.falta ? 'não tinha' : 'não tem?'}</button></div>`; }).join('')).join('')}
-      <div class="ls-real"><label for="${rk}">Gasto neste local (da notinha)</label><div class="linha"><input id="${rk}" class="inp" inputmode="decimal" placeholder="R$" data-f="${rk}" data-ch="pcReal" data-l="${l.id}" value="${esc(F[rk] != null ? F[rk] : (l.real || ''))}">
-        ${real > 0 ? (Math.abs(real - total) < 0.01 ? '<span class="tag ok">bateu</span>' : `<span class="tag ${Math.abs(real - total) / real <= 0.1 ? 'ok' : 'aviso'}">${real > total ? '+' : '−'}${RS(Math.abs(real - total))} do previsto</span>`) : ''}</div></div></div>`; }).join('');
-  if (f.tarefas.length) h += `<div class="card ls-local"><div class="entre"><h3 style="margin:0">${ic('task_alt')} Tarefas</h3><span class="sub">${tFeitas} de ${f.tarefas.length} feitas</span></div>
-    ${f.tarefas.map((t, n) => `<div class="ls-item ${t.feita ? 'feito' : ''}" data-a="lsTarefa" data-i="${t.id}"><span class="ls-check">${ic(t.feita ? 'check_circle' : 'radio_button_unchecked')}</span>
-      <div class="ls-txt"><b>${n + 1}. ${esc(t.txt)}</b><div class="sub">${t.quem ? esc(t.quem) : 'equipe'}${t.feita ? ' · feita por ' + esc(t.feita.por) + ' ' + hora(t.feita.em) : ''}</div></div><span></span></div>`).join('')}</div>`;
-  if (!f.locais.length && !f.tarefas.length) h += `<div class="card vazio">Nada nesta lista por enquanto.</div>`;
-  if (f.locais.length) h += `<p class="sub" style="text-align:center;margin:16px 8px">${ic('receipt_long')} Guarde cada notinha e mande a foto no grupo do fiscal: é ela que confirma o gasto.</p>`;
+  const edit = !!S.ui.lcEdit; const gente = lcPessoas(d); let ver = S.ui.lcVer || 'tudo';
+  const pessoa = ver.startsWith('p:') ? ver.slice(2) : ''; if (pessoa && !gente.some(g => norm(g) === norm(pessoa))) ver = 'tudo';
+  const vp = ver.startsWith('p:') ? norm(ver.slice(2)) : '';
+  const blocos = ver === 'tarefas' ? [] : (d.locais || []).filter(l => (!vp || norm(l.quem) === vp) && ((l.itens || []).length || edit));
+  const tarefas = (d.tarefas || []).filter(t => !vp || !t.quem || norm(t.quem) === vp);
+  const tt = pcTotais({ locais: blocos }); const tFeitas = tarefas.filter(t => t.feita).length;
+  const falta = blocos.flatMap(l => l.itens || []).filter(i => i.falta).length;
+  const pct = ver === 'tarefas' ? (tarefas.length ? tFeitas / tarefas.length : 0) : (tt.itens ? tt.pegos / tt.itens : 0);
+  let h = topo(`${ic('shopping_cart')} ${esc(pcRotuloDia(id))}`, `Compras e tarefas · ${esc(NOME_CURTO)}`) + `<div class="pag-estreita lc-pag ${edit ? 'editando' : ''}">`;
+  h += `<div class="card lc-resumo"><div class="entre">${ver === 'tarefas' ? `<div><div class="lc-total">${tFeitas} de ${tarefas.length}</div><div class="sub">tarefas feitas</div></div>` : `<div><div class="lc-total">~${RS(tt.total)}</div><div class="sub">estimado em ${tt.itens} ite${tt.itens === 1 ? 'm' : 'ns'}${tt.sem ? ' · ' + tt.sem + ' sem preço' : ''}</div></div><div class="lc-conta"><b>${tt.pegos}/${tt.itens}</b><div class="sub">pegos${falta ? ' · ' + falta + ' não tinha' : ''}</div></div>`}</div><div class="ls-barra"><i style="width:${Math.round(pct * 100)}%"></i></div></div>`;
+  h += `<div class="chips lc-filtro" data-rola="lcver"><button class="chip ${ver === 'tudo' ? 'on' : ''}" data-a="lcVer" data-c="tudo">${ic('list_alt')} Tudo</button>${gente.map(g => `<button class="chip ${vp === norm(g) ? 'on' : ''}" data-a="lcVer" data-c="p:${esc(g)}">${ic('person')} ${esc(g)}</button>`).join('')}<button class="chip ${ver === 'tarefas' ? 'on' : ''}" data-a="lcVer" data-c="tarefas">${ic('task_alt')} Tarefas ${(d.tarefas || []).filter(t => t.feita).length}/${(d.tarefas || []).length}</button></div>`;
+  h += `<div class="lc-barra"><button class="bt ${edit ? 'pri' : ''}" data-a="lcEditar">${ic(edit ? 'done' : 'edit')} ${edit ? 'Pronto' : 'Organizar'}</button>${ver === 'tarefas' ? '' : `<button class="bt" data-a="lcNovo">${ic('add')} Item</button>`}</div>`;
+  if (edit) h += `<p class="sub lc-dica">Segure ${ic('drag_indicator')} e arraste o item para outra seção ou mercado. Toque no item para mudar nome, quantidade, valor, mercado ou quem compra.</p>`;
+  const quems = []; blocos.forEach(l => { if (!quems.some(q => norm(q) === norm(l.quem))) quems.push(l.quem); });
+  h += quems.map(q => { const bs = blocos.filter(l => norm(l.quem) === norm(q)); const t = pcTotais({ locais: bs });
+    return `<div class="lc-quem"><span>${ic('person')} ${esc(q || 'Sem comprador')}</span><b>~${RS(t.total)}</b></div>${bs.map(l => lcBlocoHtml(l, edit)).join('')}`; }).join('');
+  if (ver !== 'tarefas' && !blocos.length) h += `<div class="card vazio">Nenhum item aqui.</div>`;
+  h += `<div class="lc-quem"><span>${ic('task_alt')} Tarefas</span><b>${tFeitas}/${tarefas.length}</b></div><div class="card lc-tarefas">${tarefas.map((t, n) => edit
+    ? `<div class="lc-item editar"><span class="lc-num">${n + 1}</span><div class="lc-txt"><div class="lc-nome"><b>${esc(t.txt)}</b></div>${t.quem ? `<div class="sub">${esc(t.quem)}</div>` : ''}</div><button class="bt-ic" data-a="lcTiraTarefa" data-i="${t.id}" title="Tirar">${ic('close')}</button></div>`
+    : `<div class="lc-item ${t.feita ? 'feito' : ''}" data-a="lcTarefa" data-i="${t.id}"><button class="lc-ck" data-a="lcTarefa" data-i="${t.id}" aria-label="Marcar como feita" aria-pressed="${!!t.feita}">${ic(t.feita ? 'check_circle' : 'radio_button_unchecked')}</button><div class="lc-txt"><div class="lc-nome"><b>${esc(t.txt)}</b></div>${t.quem || t.feita ? `<div class="sub">${esc(t.quem || '')}${t.feita ? `${t.quem ? ' · ' : ''}feita por ${esc(t.feita.por)} ${hora(t.feita.em)}` : ''}</div>` : ''}</div><span></span></div>`).join('') || '<div class="sub">Nenhuma tarefa.</div>'}
+    <div class="linha lc-nova"><input id="lcTarefaNova" class="inp" data-f="lcTarefaNova" data-enter="lcAddTarefa" placeholder="Nova tarefa" value="${esc(F.lcTarefaNova || '')}" autocomplete="off"><button class="bt" data-a="lcAddTarefa" title="Adicionar tarefa">${ic('add')}</button></div></div>`;
+  if (ver !== 'tarefas') h += `<p class="sub lc-rodape">${ic('receipt_long')} Guarde cada notinha e mande a foto no grupo do fiscal: é ela que confirma o gasto e acerta o preço das próximas listas.${PRECOS && PRECOS.geradoEm ? ` Preços do fiscal de ${dataBR(PRECOS.geradoEm)}.` : ' O fiscal ainda não mandou preços.'}</p>`;
   return h + '</div>';
 }
-A.lsEntrar = () => { const n = pcLimpa(F.lsNome); if (!n) { toast('Escreva o seu nome'); return; } LS.set('st-lista-nome', n); S.eu = { nome: n, lista: true }; render(); };
-A.lsTroca = () => { LS.del('st-lista-nome'); F.lsNome = S.eu ? S.eu.nome : ''; S.eu = null; render(); };
-A.lsFeito = dd => pcSalvar(pcId(), d => { const l = d.locais.find(x => x.id === dd.l); const i = l && l.itens.find(x => x.id === dd.i); if (!i) return false; i.feito = i.feito ? null : { por: quem(), em: agora() }; if (i.feito) i.falta = null; });
-A.lsFalta = dd => pcSalvar(pcId(), d => { const l = d.locais.find(x => x.id === dd.l); const i = l && l.itens.find(x => x.id === dd.i); if (!i) return false; i.falta = i.falta ? null : { por: quem(), em: agora() }; if (i.falta) i.feito = null; }, 'não tinha um item');
-A.lsTarefa = dd => pcSalvar(pcId(), d => { const t = d.tarefas.find(x => x.id === dd.i); if (!t) return false; t.feita = t.feita ? null : { por: quem(), em: agora() }; }, 'tarefa marcada pela lista');
-A.pcCopiar = () => A.copiar({ c: pcTextoWhats(pcId()) });
-// No padrão do grupo do fiscal (mensagem fixada): LISTA, uma linha L por local e uma T por tarefa
-function pcTextoFiscal(id) {
-  const d = pcDoc(id); if (!d) return ''; const tt = pcTotais(d);
-  const L = [`LISTA | ${pcDM(id)} | ${brN(tt.total)} | previsto pela base`];
-  const semBarra = s => String(s || '').replace(/\s*\|\s*/g, ' — ');
-  tt.locais.forEach(({ l, total, sem }) => { const n = (l.itens || []).length; L.push(`L | ${semBarra(l.nome)} | ${brN(total)} | ${semBarra(l.quem) || '—'} | ${n} ${n === 1 ? 'item' : 'itens'}${sem ? ' (' + sem + ' sem preço)' : ''}${numBR(l.real) > 0 ? ' | real ' + brN(numBR(l.real)) : ''}`); });
-  (d.tarefas || []).forEach(t => L.push(`T | ${semBarra(t.txt)}${t.quem ? ' | ' + semBarra(t.quem) : ''}${t.feita ? ' | feita' : ''}`));
-  return L.join('\n');
+A.lcVer = dd => { S.ui.lcVer = dd.c; render(); };
+A.lcEditar = () => { S.ui.lcEdit = !S.ui.lcEdit; render(); };
+A.lcFeito = dd => pcSalvar(lcId(), d => { const { l, i } = lcAchar(d, dd); if (!i) return false; i.feito = i.feito ? null : { por: lcMarcador(l), em: agora() }; if (i.feito) i.falta = null; });
+A.lcFalta = dd => pcSalvar(lcId(), d => { const { l, i } = lcAchar(d, dd); if (!i) return false; i.falta = i.falta ? null : { por: lcMarcador(l), em: agora() }; if (i.falta) i.feito = null; });
+CH.lcReal = (el, dd) => { const v = String(el.value).trim(); return pcSalvar(lcId(), d => { const l = d.locais.find(x => x.id === dd.l); if (!l) return false; l.real = v; }, 'gasto real ' + v); };
+A.lcTira = dd => {
+  const { k, i } = lcAchar(pcDoc(lcId()), dd); if (!i) return; const copia = clone(i); const id = lcId(); const nome = pcLer(i.txt).nome || i.txt;
+  const p = pcSalvar(id, d => { const x = lcAchar(d, dd); if (!x.i) return false; x.l.itens.splice(x.k, 1); }, 'tirou ' + nome);
+  toast('Tirado: ' + nome, () => pcSalvar(id, d => { const l = d.locais.find(y => y.id === dd.l); if (!l || l.itens.some(y => y.id === copia.id)) return false; l.itens.splice(Math.min(k, l.itens.length), 0, copia); }, 'devolveu ' + nome));
+  return p;
+};
+// Mudar um item de lugar (arrastando): seção e, se for o caso, mercado e quem compra
+function lcMover(itemId, de, para, sec, antesDe) {
+  const { i } = lcAchar(pcDoc(lcId()), { l: de, i: itemId }); if (!i) return;
+  const txt = i.txt; const mudouSec = pcSecao(i) !== sec;
+  const p = pcSalvar(lcId(), d => {
+    const a = lcAchar(d, { l: de, i: itemId }); const b = d.locais.find(x => x.id === para); if (!a.i || !b) return false;
+    const [it] = a.l.itens.splice(a.k, 1); it.secao = sec; const j = antesDe ? b.itens.findIndex(x => x.id === antesDe) : -1; b.itens.splice(j < 0 ? b.itens.length : j, 0, it);
+  }, mudouSec ? `moveu ${pcLer(txt).nome} para ${PC_SEC[sec].nome}` : null);
+  if (mudouSec) lcAprender(txt, sec);
+  return p;
 }
-// --- relatório da noite: a lista do dia seguinte vai ao fechamento de caixa do fiscal ---
-function telaRelCompras() {
-  assinarPrecos(); assinarCompras();
-  const id = pcDiaSeguinte(inicioDaNoite(S.ui.noiteVer || noiteId())); const d = pcDoc(id);
-  let h = `<div class="entre" style="margin:28px 0 10px"><h2 style="margin:0">${ic('shopping_cart')} Compras e tarefas de ${pcRotuloDia(id).toLowerCase()}</h2><span class="sub">vai ao fechamento do fiscal</span></div>`;
-  if (!d || (!(d.locais || []).length && !(d.tarefas || []).length)) return h + `<div class="card sub">Nenhuma lista para ${pcDM(id)} ainda. Lance na aba Compras e tarefas: o previsto de cada local aparece aqui para o fiscal separar o dinheiro.</div>`;
-  const tt = pcTotais(d); const porQuem = {}; tt.locais.forEach(({ l, total }) => { const k = l.quem || 'sem responsável'; porQuem[k] = r2((porQuem[k] || 0) + total); });
-  const txt = pcTextoFiscal(id);
-  h += `<div class="kpis"><div class="kpi"><div class="v">${RS(tt.total)}</div><div class="l">previsto para as compras</div></div>${Object.entries(porQuem).map(([k, v]) => `<div class="kpi"><div class="v">${RS(v)}</div><div class="l">${k === 'sem responsável' ? 'compras ainda sem quem compra' : 'dinheiro para ' + esc(k)}</div></div>`).join('')}${tt.sem ? `<div class="kpi" style="border-color:var(--amarelo)"><div class="v">${tt.sem}</div><div class="l">itens sem preço (somam fora)</div></div>` : ''}</div>
-    <div class="card" style="overflow-x:auto"><table class="tab"><tr><th>Local</th><th>Quem compra</th><th class="n">Itens</th><th class="n">Previsto</th><th class="n">Gasto real</th></tr>
-    ${tt.locais.map(({ l, total, sem }) => `<tr><td><b>${esc(l.nome)}</b></td><td>${esc(l.quem || '—')}</td><td class="n">${(l.itens || []).length}${sem ? ` <span class="sub">(${sem} sem preço)</span>` : ''}</td><td class="n">${RS(total)}</td><td class="n">${l.real ? RS(numBR(l.real)) : '<span class="sub">na nota</span>'}</td></tr>`).join('')}</table>
-    ${(d.tarefas || []).length ? `<div class="secao-t" style="margin-top:12px">Tarefas</div>${d.tarefas.map((t, i) => `<div>${i + 1}. ${esc(t.txt)}${t.feita ? ' <span class="tag ok">feita</span>' : ''}</div>`).join('')}` : ''}</div>
-    <div class="grade nao-imprimir" style="grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));margin-top:10px">
-      <div class="card"><h3>${ic('forum')} Padrão do grupo do fiscal</h3><p class="sub">Cole no grupo do fiscal antes do CAIXA: o fechamento separa o dinheiro de cada compra e, amanhã, compara a nota com a lista.</p><div class="copia" style="white-space:pre-wrap">${esc(txt)}</div><button class="bt" style="margin-top:8px" data-a="copiar" data-c="${esc(txt)}">${ic('content_copy')} Copiar</button></div></div>`;
-  return h;
+let lcOrdenaveis = [];
+function lcArrastar() {
+  lcOrdenaveis.forEach(s => { try { s.destroy(); } catch (e) {} }); lcOrdenaveis = [];
+  if (!S.ui.lcEdit || !window.Sortable) return;
+  document.querySelectorAll('.lc-lista').forEach(el => lcOrdenaveis.push(Sortable.create(el, {
+    group: 'lc', handle: '.lc-pega', animation: 150, forceFallback: true, fallbackOnBody: true, scrollSensitivity: 90, scrollSpeed: 14, emptyInsertThreshold: 14,
+    onStart: () => { S.arrastando = agora(); document.body.classList.add('lc-arrastando'); },
+    onEnd: ev => {
+      S.arrastando = false; document.body.classList.remove('lc-arrastando'); ULT_HTML = null; // o arrastar mexeu na tela: redesenha
+      const item = ev.item.dataset.i, prox = ev.item.nextElementSibling;
+      if (ev.from !== ev.to || ev.oldIndex !== ev.newIndex) { const p = lcMover(item, ev.from.dataset.l, ev.to.dataset.l, ev.to.dataset.s, prox && prox.dataset.i); if (p) p.catch(x => toast(msgErro(x))); }
+      render();
+    }
+  })));
 }
+// Adicionar ou corrigir um item
+function lcModalItem(dd) {
+  const id = lcId(); const d0 = pcDoc(id); if (!d0) return;
+  const { l: l0, i: i0 } = dd.i ? lcAchar(d0, dd) : { l: d0.locais.find(x => x.id === dd.l), i: null }; if (dd.i && !i0) return;
+  const vp = String(S.ui.lcVer || '').startsWith('p:') ? S.ui.lcVer.slice(2) : '';
+  const base = l0 || d0.locais.find(x => !vp || norm(x.quem) === norm(vp)) || { nome: LC_SEM, quem: vp || lcPessoas(d0)[0] || lcEu() };
+  F.lcItTxt = i0 ? i0.txt : ''; F.lcItVal = i0 && i0.manual != null && i0.manual !== '' ? String(i0.manual).replace('.', ',') : '';
+  const secAntes = i0 ? pcSecao(i0) : (dd.s || ''); F.lcItSec = secAntes; F.lcItLoja = base.nome === LC_SEM ? '' : base.nome; F.lcItQuem = base.quem || '';
+  const p = i0 ? pcPreco(Object.assign({}, i0, { manual: null }), base.nome) : null;
+  const gente = [...new Set([lcEu(), 'Yuri'].concat(lcPessoas(d0)))];
+  abrirModal({ foco: i0 ? null : 'lcItTxt',
+    render: () => `<div class="entre"><h2>${ic(i0 ? 'edit' : 'add')} ${i0 ? 'Corrigir o item' : 'Adicionar item'}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+      ${campo('Item e quantidade', 'lcItTxt', 'Ex.: 2x couve | observação')}
+      ${p ? `<p class="sub" style="margin-top:-4px">${p.total != null ? `Automático: <b>~${RS(p.total)}</b>${p.cat ? ' · preço de ' + esc(p.cat.nome) + (p.un ? ', ' + RS(p.un) + ' por ' + esc(p.cat.un) : '') : ''} · ${esc(lcFonte(p))}` : 'O fiscal ainda não tem preço para este item: o pedido vai no relatório.'}</p>` : ''}
+      <div class="campo"><label for="lcItSec">Seção do mercado</label><select id="lcItSec" class="inp" data-f="lcItSec">${i0 || dd.s ? '' : '<option value="">Automática</option>'}${PC_SECOES.map(s => `<option value="${s.id}" ${F.lcItSec === s.id ? 'selected' : ''}>${s.nome}</option>`).join('')}</select></div>
+      ${campo('Valor desta linha (R$); vazio = automático', 'lcItVal', 'Automático', 'decimal')}
+      <datalist id="dl-lc-lojas">${((PRECOS && PRECOS.locais) || []).map(x => `<option value="${esc(x.nome)}">`).join('')}</datalist>
+      <div class="campo"><label for="lcItLoja">Mercado</label><input id="lcItLoja" class="inp" list="dl-lc-lojas" data-f="lcItLoja" placeholder="A escolher" value="${esc(F.lcItLoja || '')}" autocomplete="off"></div>
+      <div class="campo"><label>Quem compra</label><div class="chips">${gente.map(g => `<button class="chip ${norm(g) === norm(F.lcItQuem) ? 'on' : ''}" data-a="quemVai" data-c="${esc(g)}">${esc(g)}</button>`).join('')}</div></div>
+      <div class="linha"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Cancelar</button><button class="bt pri" data-a="ok">${ic('save')} Salvar</button></div>`,
+    quemVai(x) { F.lcItQuem = x.c; pintarModal(); },
+    async ok() {
+      const txt = lcItemTexto(F.lcItTxt || ''); if (!txt) { toast('Escreva o item'); return; }
+      const v = String(F.lcItVal || '').trim(); const sec = F.lcItSec || ''; const loja = pcLimpa(F.lcItLoja) || LC_SEM; const quemC = pcLimpa(F.lcItQuem); const novoId = uid(), blocoId = uid();
+      await pcSalvar(id, d => {
+        let it, origem = null, pos = -1;
+        if (i0) { const x = lcAchar(d, dd); if (!x.i) return false; it = x.i; origem = x.l; pos = x.k; } else it = { id: novoId };
+        it.txt = txt; if (v) it.manual = numBR(v); else delete it.manual; if (sec) it.secao = sec;
+        const mesmo = origem && norm(origem.nome) === norm(pcLocalCanon(loja) || LC_SEM) && norm(origem.quem || '') === norm(quemC);
+        if (mesmo) return;
+        if (origem) origem.itens.splice(pos, 1);
+        pcBloco(d, loja, quemC, blocoId).itens.push(it);
+      }, (i0 ? 'corrigiu ' : 'acrescentou ') + txt);
+      if (sec && (!i0 || sec !== secAntes)) await lcAprender(txt, sec);
+      fecharModal();
+    }
+  });
+}
+A.lcItem = lcModalItem;
+A.lcNovo = lcModalItem;
+A.lcTarefa = dd => pcSalvar(lcId(), d => { const t = d.tarefas.find(x => x.id === dd.i); if (!t) return false; t.feita = t.feita ? null : { por: lcMarcador(t.quem ? { quem: t.quem } : null), em: agora() }; });
+A.lcAddTarefa = () => { const s = pcLimpa(F.lcTarefaNova); if (!s) return; F.lcTarefaNova = ''; const [t, ...q] = s.split('|'); const qm = q.join(' ').trim(); const novo = uid();
+  return pcSalvar(lcId(), d => { if (d.tarefas.some(x => x.id === novo)) return false; d.tarefas.push(Object.assign({ id: novo, txt: t.trim() }, qm ? { quem: qm } : {})); }, 'nova tarefa ' + s); };
+A.lcTiraTarefa = dd => { const d0 = pcDoc(lcId()); const k = d0 ? d0.tarefas.findIndex(x => x.id === dd.i) : -1; if (k < 0) return; const copia = clone(d0.tarefas[k]); const id = lcId();
+  const p = pcSalvar(id, d => { const j = d.tarefas.findIndex(x => x.id === dd.i); if (j < 0) return false; d.tarefas.splice(j, 1); }, 'tirou a tarefa ' + copia.txt);
+  toast('Tarefa tirada: ' + copia.txt, () => pcSalvar(id, d => { if (d.tarefas.some(x => x.id === copia.id)) return false; d.tarefas.splice(Math.min(k, d.tarefas.length), 0, copia); }, 'devolveu a tarefa ' + copia.txt));
+  return p; };
 
 // ================= IA: Firebase AI Logic, API Gemini Developer, plano gratuito (JP, 25/11/2026) =================
 // Lê fotos (quadro de compras, print do iFood, prancheta de consumo interno, recado de substituição) e escreve o resumo
@@ -5012,7 +5059,7 @@ const semanaPassada = () => CF.semanaPassada(agora());
 A.fiscalExportar = () => {
   const s = semanaPassada(); F.feDe = F.feDe || s.de; F.feAte = F.feAte || s.ate;
   abrirModal({ render: () => `<div class="entre"><h2>${ic('outbox')} Relatório do sistema para o fiscal</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
-      <p class="sub">Toda terça, a semana de quarta a segunda: vendas com itens e pagamentos, descontos, 10%, cancelamentos, consumo interno e perdas, conferências do caixa, as listas de compras (previsto, gasto real, o que faltou) e o resumo da ficha técnica. Salve o arquivo na pasta do fiscal, em "Relatórios do sistema".</p>
+      <p class="sub">Toda terça, a semana de quarta a segunda: vendas com itens e pagamentos, descontos, 10%, cancelamentos, consumo interno e perdas, conferências do caixa, as listas de compras (previsto, gasto real, o que faltou), o resumo da ficha técnica e o pedido do que o sistema precisa receber do fiscal. Salve o arquivo na pasta do fiscal, em "Relatórios do sistema".</p>
       <div class="linha"><div class="campo" style="flex:1"><label for="feDe">De (dia da operação)</label><input id="feDe" class="inp" type="date" data-f="feDe" value="${esc(F.feDe)}"></div><div class="campo" style="flex:1"><label for="feAte">Até</label><input id="feAte" class="inp" type="date" data-f="feAte" value="${esc(F.feAte)}"></div></div>
       <div class="linha"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Cancelar</button><button class="bt pri" data-a="ok">${ic('download')} Gerar o arquivo</button></div>`,
     async ok() { if (!F.feDe || !F.feAte || F.feDe > F.feAte) { toast('Confira as datas'); return; } toast('Juntando a semana…'); const d = await relatorioParaFiscal(F.feDe, F.feAte);
@@ -5031,7 +5078,9 @@ async function relatorioParaFiscal(de, ate) {
   }
   const compras = (await lerUmaVez('compras')).filter(x => x.id >= de && x.id <= pcSomaDias(ate, 1));
   const fichas = await DB.get('fichas', 'main');
-  return CF.montarRelatorioSistema({ loja: LOJA, de, ate, noites, vendas, consumo, conferencias, compras, fichas, geradoEm: agora(), geradoPor: quem() });
+  // ETAPA 4: com os preços e as seções que JP ajustou, o arquivo diz ao fiscal o que falta mandar
+  const precos = await DB.get('precos', 'main'); const sec = await DB.get('listacfg', 'secoes');
+  return CF.montarRelatorioSistema({ loja: LOJA, de, ate, noites, vendas, consumo, conferencias, compras, fichas, insumos: fichaAtual().insumos, precos, secoes: (sec && sec.mapa) || {}, geradoEm: agora(), geradoPor: quem() });
 }
 
 // ================= telas =================
@@ -5475,8 +5524,39 @@ async function iniciarPago() {
   S.ui.pago = { paid: !!res.paid, num: ped ? ped.num : '' }; render();
 }
 
+// ================= abertura do dia (ETAPA 5, JP 29/11/2026) =================
+// A imagem oficial de JP (img/abertura.jpg, gerada por ..\abertura\gerar-imagens.ps1) com 5 estrelas vazadas que se
+// preenchem em 3 s, como as bolinhas da abertura do app do Circuito. Só na primeira abertura do dia em cada aparelho
+// (dia de operação: vira às 6 h, para não voltar no meio da noite) e só nas telas da equipe. Um toque pula.
+const AB_TELAS = ['inicio', 'base', 'garcom', 'cozinha', 'lista']; // mesa, conta, pedido e pago são do cliente
+const AB_ARTE = 'img/abertura.jpg';
+const AB_ESTRELA = 'M0 1219L9.5 1248L39.5 1249L16 1267L24.8 1295L0 1277.5L-24.8 1295L-16 1267L-39.5 1249L-9.5 1248Z';
+function abertura() {
+  const dia = diaComercial(agora());
+  if (!AB_TELAS.includes(VIEW) || document.hidden || LS.get('st-abertura') === dia) return;
+  const faixa = (y, h, cls) => `<svg y="${y}" width="900" height="${h}" viewBox="0 ${y} 900 ${h}"><g class="${cls}"><image href="${AB_ARTE}" width="900" height="1600"/></g></svg>`;
+  const el = document.createElement('div'); el.className = 'abertura';
+  el.innerHTML = `<svg class="ab-arte" viewBox="0 0 900 1600" role="img" aria-label="Sistema Seu Trem Veg Ltda. 100% vegano, desde 2020, BH, MG. Uma sociedade de Yuri Ruggio e João Clemente.">${faixa(0, 300, 'ab-topo')}${faixa(340, 840, 'ab-logo')}${faixa(1360, 240, 'ab-pe')}<g class="ab-estrelas">${[237, 343.5, 450, 556.5, 663].map(x => `<path transform="translate(${x} 0)" d="${AB_ESTRELA}"/>`).join('')}</g></svg>`;
+  document.body.appendChild(el);
+  let saiu = false;
+  const sair = () => { if (saiu) return; saiu = true; el.classList.add('sai'); setTimeout(() => el.remove(), 650); };
+  el.addEventListener('click', sair);
+  // O relógio dos 3 s só começa com a imagem na tela; se ela não vier em 4 s, a abertura sai e o dia não conta
+  const desiste = setTimeout(sair, 4000), im = new Image();
+  im.onerror = sair;
+  im.onload = () => {
+    if (saiu) return; clearTimeout(desiste); LS.set('st-abertura', dia); el.classList.add('vai');
+    el.querySelectorAll('.ab-estrelas path').forEach((p, i) => setTimeout(() => p.classList.add('on'), 300 + i * 460));
+    setTimeout(sair, 3000);
+  };
+  im.src = AB_ARTE;
+}
+// Aparelho que ficou com a tela aberta de um dia para o outro: a volta é a primeira abertura do dia
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('.abertura')) abertura(); });
+
 // ================= início =================
 async function iniciar() {
+  abertura(); // por cima do "Carregando…", enquanto o banco conecta
   try { DB = window.FIREBASE_CONFIG ? await dbNuvem(window.FIREBASE_CONFIG) : dbLocal(); DB.aoEstado = aoEstadoRede; if (MODO_TESTE) window.__st = { DB, S, congelar: v => DB.teste && DB.teste.congelar(v), reconectar: () => DB.reconectar('teste', true) }; }
   catch (e) { console.error(e); $('#app').innerHTML = `<div class="vazio">Não consegui conectar à nuvem (${esc(e.code || e.message)}). Confira a internet e recarregue.</div>`; return; }
   document.body.classList.toggle('tv', VIEW === 'cozinha');

@@ -63,7 +63,53 @@
   function noitesDoPeriodo(cfg, de, ate) {
     const c = cfg || {}; return [{ id: (c.noite || {}).id, inicio: (c.noite || {}).inicio }].concat(c.noites || []).filter(n => n.id && n.inicio).filter(n => { const d = diaOperacao(n.inicio); return d >= de && d <= ate; });
   }
-  // dados: { loja, de, ate, noites, vendas, consumo, conferencias, compras, fichas, geradoEm, geradoPor }
+  // --- o que o sistema precisa receber do fiscal (ETAPA 4, JP 29/11/2026) ---
+  // Vai no relatório da semana (JSON) e na planilha da noite (CSV). A primeira parte é fixa; a segunda sai das listas:
+  // cada item gravado leva de onde veio o preço (fonte, precoDe, cat, semQtd).
+  const PEDIDO_FIXO = [
+    'PARA OS PREÇOS DAS LISTAS DE COMPRAS (toda terça, a semana de quarta a segunda; compra grande no meio da semana: mandar de novo)',
+    '1. Cada nota item por item (aba Itens das compras): nome, mercado, data, quantidade, unidade (kg, un, pacote, caixa, fardo), preço unitário e total. É o que vira o preço da semana de cada item em cada mercado.',
+    '2. Quantidade habitual de cada item por compra, em precos.itens[].qtdHabitual (na unidade do preço). Sem ela, item escrito sem número conta como 1 kg ou 1 unidade e o estimado sai errado.',
+    '3. Quantas unidades vêm em cada embalagem, no nome do item do catálogo, como "(pacote 6)": pão, tortilla, tomate cereja, sachês, copos.',
+    '4. Cada nome do jeito que o João escreve na lista ligado ao item do catálogo (apelidos); marca preferida ou substituto quando isso mudar o preço.',
+    '5. A seção do mercado de cada item, em precos.itens[].secao (horti, padaria, mercearia, graos, molhos, frios, bebidas, embalagens, limpeza, outros). As que o João ajustou vão em secoesAprendidas.',
+    '6. O gasto real de cada lista, por data, mercado e quem comprou; o que veio na nota fora da lista e o que ficou sem comprar.',
+    'ALÉM DAS LISTAS, O SISTEMA PRECISA',
+    '7. Preço de compra dos insumos da ficha técnica que ainda não têm nota (custo e CMV).',
+    '8. Taxas confirmadas sempre que mudarem: crédito, débito, vale-refeição e alimentação, link da InfinitePay e iFood.',
+    '9. NFC-e emitidas em cada noite (quantidade e valor), para comparar com as vendas do sistema.',
+    '10. iFood por semana e por loja: pedidos, valor recebido e taxas, para a margem real do canal.',
+    '11. Preço fora do normal ou item em falta no mercado: um recado em avisos.'
+  ];
+  const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
+  // o: { compras, precos (precos/main), insumos (ficha técnica), secoes (mapa que JP ajustou) }
+  function pedidoAoFiscal(o) {
+    const itens = [], semReal = [];
+    (o.compras || []).forEach(c => (c.locais || []).forEach(l => {
+      (l.itens || []).forEach(i => itens.push({ dia: c.id, mercado: l.nome, quem: l.quem || '', item: String(i.txt || '').split('|')[0].trim(), fonte: i.fonte || null, precoDe: i.precoDe || null, catalogo: i.cat || null, semQuantidade: !!i.semQtd }));
+      if ((l.itens || []).length && !numBR(l.real)) semReal.push({ dia: c.id, mercado: l.nome, quem: l.quem || '', previsto: r2(l.previsto || 0) });
+    }));
+    const unicos = filtro => { const visto = {}; return itens.filter(filtro).reverse().filter(x => { const k = norm(x.item); if (visto[k]) return false; visto[k] = 1; return true; }).reverse(); };
+    const semPreco = unicos(x => x.fonte === 'sem'), notaParecida = unicos(x => x.fonte === 'parecido'), soEstimativa = unicos(x => x.fonte === 'est');
+    const precoVelho = unicos(x => (x.fonte === 'nota' || x.fonte === 'outro') && x.precoDe && diasEntre(x.precoDe, x.dia) > 14);
+    const semQuantidade = unicos(x => x.semQuantidade);
+    const insumosSemPreco = !o.precos ? [] : (o.insumos || []).map(ins => { if (ins.tipo === 'Preparo da casa') return null; const r = insumoPeloFiscal(ins, o.precos); return !r ? { insumo: ins.nome, motivo: 'fora do catálogo' } : r.sem ? { insumo: ins.nome, motivo: r.sem } : null; }).filter(Boolean);
+    const texto = PEDIDO_FIXO.slice();
+    const comCat = x => x.item + (x.catalogo && norm(x.catalogo) !== norm(x.item) ? ' = ' + x.catalogo : '');
+    const junta = (titulo, l, fmt) => { if (l.length) texto.push(titulo + ' (' + l.length + '): ' + l.map(fmt).join('; ')); };
+    if (semPreco.length + notaParecida.length + soEstimativa.length + precoVelho.length + semQuantidade.length + semReal.length + insumosSemPreco.length) texto.push('O QUE FALTA AGORA');
+    junta('Sem preço nenhum', semPreco, x => x.item + ' [' + x.mercado + ']');
+    junta('Preço de nota parecida, confirmar o apelido', notaParecida, x => x.item);
+    junta('Só estimativa, falta a primeira nota', soEstimativa, comCat);
+    junta('Preço com mais de 14 dias', precoVelho, x => x.item + ' (' + x.precoDe.slice(8, 10) + '/' + x.precoDe.slice(5, 7) + ')');
+    junta('Sem quantidade habitual', semQuantidade, comCat);
+    junta('Listas sem gasto real', semReal, x => x.dia.slice(8, 10) + '/' + x.dia.slice(5, 7) + ' ' + x.mercado + (x.quem ? ' (' + x.quem + ')' : '') + ' estimado R$ ' + x.previsto.toFixed(2).replace('.', ','));
+    junta('Insumos da ficha técnica sem preço de compra', insumosSemPreco, x => x.insumo + ' (' + x.motivo + ')');
+    junta('Seções que o João ajustou (item = seção)', Object.entries(o.secoes || {}), x => x[0] + ' = ' + x[1]);
+    return { texto, semPreco, notaParecida, soEstimativa, precoVelho, semQuantidade, listasSemGastoReal: semReal, insumosSemPreco };
+  }
+
+  // dados: { loja, de, ate, noites, vendas, consumo, conferencias, compras, fichas, insumos, precos, secoes, geradoEm, geradoPor }
   function montarRelatorioSistema(o) {
     const vendas = o.vendas || [], consumo = o.consumo || [], compras = (o.compras || []).map(x => { const y = JSON.parse(JSON.stringify(x)); delete y.chave; return y; });
     const ok = vendas.filter(v => !v.cancelado); const formas = {}, canais = {};
@@ -74,10 +120,11 @@
     return { tipo: SISTEMA_TIPO, versao: 1, loja: o.loja, geradoEm: o.geradoEm || Date.now(), geradoPor: o.geradoPor || '', periodo: { de: o.de, ate: o.ate },
       resumo: { noites: (o.noites || []).length, vendas: ok.length, canceladas: vendas.length - ok.length, total: r2(ok.reduce((s, v) => s + (v.total || 0), 0)), dez: r2(ok.reduce((s, v) => s + (v.dez || 0), 0)), frete: r2(ok.reduce((s, v) => s + (v.frete || 0), 0)), porForma: formas, porCanal: canais,
         descontos: { n: descontos.length, valor: r2(descontos.reduce((s, x) => s + x.valor, 0)) }, consumo: consumo.filter(x => !x.apagado).length, listas: { dias: compras.length, previsto: listas.previsto, real: listas.real, naoTinha: listas.faltas.length } },
+      pedidoAoFiscal: pedidoAoFiscal({ compras, precos: o.precos, insumos: o.insumos || (o.fichas || {}).insumos, secoes: o.secoes }), secoesAprendidas: o.secoes || {},
       noites: (o.noites || []).map(n => ({ id: n.id, inicio: n.inicio, dia: diaOperacao(n.inicio) })), vendas, descontos, consumo, conferencias: o.conferencias || [], compras, faltasNasCompras: listas.faltas,
       fichaTecnica: fr ? { geradoEm: fr.geradoEm, produtos: (fr.produtos || []).map(p => ({ cod: p.cod, nome: p.nome, preco: p.preco, custo: p.custo, cmv: p.cmv, completa: p.completa })) } : null };
   }
 
-  const API = { FISCAL_TIPO, SISTEMA_TIPO, norm, tokens, pesoNome, qtdPacote, catalogoAchar, insumoPeloFiscal, trocasDoFiscal, aplicarTroca, ymd, diaOperacao, somaDias, semanaPassada, noitesDoPeriodo, montarRelatorioSistema };
+  const API = { FISCAL_TIPO, SISTEMA_TIPO, norm, tokens, pesoNome, qtdPacote, catalogoAchar, insumoPeloFiscal, trocasDoFiscal, aplicarTroca, ymd, diaOperacao, somaDias, semanaPassada, noitesDoPeriodo, montarRelatorioSistema, pedidoAoFiscal };
   if (typeof module === 'object' && module.exports) module.exports = API; else raiz.ConversaFiscal = API;
 })(typeof window !== 'undefined' ? window : globalThis);
