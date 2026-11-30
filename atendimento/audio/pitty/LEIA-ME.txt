@@ -1,0 +1,9 @@
+Voz da Pitty - pasta dos áudios (etapa 5, 30/11/2026)
+
+Ponha aqui os arquivos .mp3 com estes nomes exatos. Cada fala aceita até 4 variações (-1 a -4); a TV sorteia, sem repetir a última.
+Fala sem arquivo toca o bip duplo. Depois de pôr os arquivos, publique a pasta app e confira em Falas da Pitty (botão de play ao lado de Voz da Pitty, na TV).
+
+novo-salao-1.mp3     pedido novo do salão
+novo-whatsapp-1.mp3  pedido novo do WhatsApp
+novo-ifood-1.mp3     pedido novo do iFood
+despacho-1.mp3 a despacho-4.mp3   pedido parado no despacho há mais de 10 min (repete a cada 5 min)

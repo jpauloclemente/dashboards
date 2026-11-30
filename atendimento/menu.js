@@ -19,8 +19,8 @@ window.CARDAPIO = (function () {
     B(9, 'X-Trem', 45, 'XT', 'Maionese da casa, alface, tomate, picles, cebola roxa, cebola caramelizada, couve crispy, bacon de shitake, coguporó, proteína de soja artesanal, mussarela veg especial, 2 onion rings e barbecue.', 'onion'),
     B(10, 'CTB', 47, 'CTB', 'Cheddar Trem Bacon: mostarda sem mel, rúcula e tomate-cereja, proteína de grão de bico artesanal, cheddar cremoso veg coberto com bacon de shitake, finalizado com 2 onion rings.', 'onion'),
     Object.assign(B(11, 'Bitrem 2.4', 55, 'B24', 'Duas proteínas: soja artesanal com cream cheese e couve crispy e, por cima, grão de bico artesanal com mais cream cheese. Maionese da casa e barbecue, alface, tomate-cereja, cebola roxa, picles, rúcula, cebola caramelizada, coguporó, bacon de shitake e 2 onion rings.', 'onion'), { discos: 2 }),
-    // Desafio Seu Trem (JP, 27/11/2026): produto exclusivo da loja Seu Trem no iFood (não é do Lado B). Fica fora do link
-    // do WhatsApp (a categoria não está em ORDEM_CATS) e da escolha dos combos da casa (soIfood). 3 proteínas e 4 onion rings.
+    // Desafio Seu Trem (JP, 27/11/2026): produto exclusivo da loja Seu Trem no iFood (não é do Lado B). Desde a etapa 4.3
+    // (30/11/2026) entra também no link do WhatsApp; fica fora da escolha dos combos da casa (soIfood). 3 proteínas e 4 onion rings.
     Object.assign(B(12, 'Desafio Seu Trem', 78.8, 'DESAFIO', 'Pão artesanal, 3 proteínas: soja 2x e grão de bico artesanais, iscas de shimeji empanadas, bacon de shitake, 4x onion rings, queijo cremoso estilo catupiry, shimeji salteado, couve crispy, alface, tomate-cereja, cebola caramelizada, rúcula, picles Hemmer e 2 maioneses especiais.', 'isca onion'), { discos: 3, oni: 4, cat: 'Só no iFood', soIfood: true }),
 
     { cod: 21, nome: 'Iscas de shimeji + fritas', ab: 'ISCA + FRI', gl: 'isca', preco: 59, desc: '200 g de shimeji empanado com 200 g de fritas. Crocante!', cat: 'Aperitivos', setor: 'cozinha', tipo: 'aperitivo', chapa: 'cogumelo' },
@@ -66,8 +66,8 @@ window.CARDAPIO = (function () {
     { cod: 52, nome: 'Burguer Circuito 26', ab: 'B. VINHO', gl: 'isca', preco: 41.9, selo: 'Lançamento', desc: 'Molho branco, couve crispy, cebola roxa, iscas de shimeji empanadas, cream cheese e shimeji acebolado finalizado ao vinho branco.', cat: 'Circuito 2026', setor: 'cozinha', tipo: 'burguer', chapa: 'burguer' },
     { cod: 53, nome: 'Sobremesa Leite cond. & Ovomaltine', preco: 25, selo: 'Lançamento', desc: 'Alfajor fatiado, açaí, leite condensado veg, Ovomaltine e coco ralado.', cat: 'Circuito 2026', setor: 'bar', tipo: 'simples' },
 
-    // Seu Trem Lado B (JP, 27/11/2026): a loja do Lado B no iFood. Fica fora do link do WhatsApp (a categoria não está
-    // em ORDEM_CATS); entra pelo iFood colado, pela busca do garçom e da base. Abreviações das fichas de montagem:
+    // Seu Trem Lado B (JP, 27/11/2026): a loja do Lado B no iFood. Desde a etapa 4.3 (30/11/2026) entra também no link
+    // do WhatsApp; entra pelo iFood colado, pela busca do garçom e da base. Abreviações das fichas de montagem:
     // Q.VINHO (quesadilla de molho branco ao vinho) e B.PESTO (burguer de molho pesto).
     { cod: 55, nome: 'Seu Trem Lado B', ab: 'LADO B', preco: 79.9, marca: 'ladob', desc: 'Quesadilla ao vinho + Burguer pesto + sobremesa mix de alfajor com brownie.', economia: 'Separado R$ 111,90 · economize R$ 32', cat: 'Lado B', setor: 'cozinha', tipo: 'comboFixo',
       fixas: [

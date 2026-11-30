@@ -1084,3 +1084,87 @@ body.lc-arrastando{user-select:none;-webkit-user-select:none}
 @keyframes abSobe{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.abertura .ab-arte g{animation:none!important}.abertura.sai{transform:none}}
 @media print{.abertura{display:none}}
+
+/* Prompt 1, etapa 1.1 (30/11/2026): o que falta pagar em destaque na conta */
+.falta-conta{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;background:var(--azul-cl,#E8F0FE);color:#174EA6;border-radius:12px;padding:10px 14px;margin:8px 0}
+.falta-conta span{font-weight:700;letter-spacing:.06em;font-size:13px}
+.falta-conta b{font-size:26px;line-height:1.1}
+.falta-conta small{color:#5F6368;font-size:12px;margin-left:auto}
+/* Prompt 1B, etapa 2 (30/11/2026): iFood aprende o nome no toque ("É este") */
+.item.if-alvo{outline:2px solid var(--azul);outline-offset:2px;border-radius:10px}
+.bt.txt.if-este{padding:4px 0;margin:2px 0;color:var(--azul);font-weight:600;white-space:normal;text-align:left}
+.if-nomes{margin-top:14px;color:#5F6368}
+.if-nomes summary{cursor:pointer;display:flex;align-items:center;gap:6px;font-size:13px}
+.if-nomes .entre{gap:8px;padding:2px 0}
+.if-nomes .sub{overflow-wrap:anywhere}
+
+/* Prompt 1B, etapa 3.1 (30/11/2026): painel de produção sem leva, com o acréscimo (+N) */
+.painel{background:#fff;border-bottom:1px solid var(--borda);padding:10px 16px 12px}
+.pa-cab{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-bottom:10px}
+.pa-tit{display:inline-flex;align-items:center;gap:6px;background:#202124;color:#fff;font-weight:900;font-size:14px;letter-spacing:.08em;text-transform:uppercase;border-radius:6px;padding:4px 10px}
+.pa-tit .ms{font-size:18px}
+.pa-juntar{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:22px;background:var(--laranja);color:#fff;font:inherit;font-weight:800;font-size:15px;padding:8px 14px;cursor:pointer;min-height:40px}
+.pa-leg{font-size:13px;color:#5F6368}
+.pa-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.pa-t{position:relative;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;align-items:center;column-gap:8px;background:#f8f9fa;border:2px solid #e8eaed;border-radius:14px;padding:10px 12px;min-width:0}
+.pa-t>.ms{grid-row:1/3;font-size:30px;color:#5F6368}
+.pa-n{font-size:40px;font-weight:900;line-height:1;color:var(--txt)}
+.pa-l{grid-column:2;font-size:15px;color:#3c4043;line-height:1.15;overflow-wrap:anywhere}
+.pa-t.so-novo .pa-n{color:#bdc1c6}
+.pa-mais{position:absolute;top:-10px;right:-6px;border:0;border-radius:999px;background:var(--laranja);color:#fff;font:inherit;font-weight:900;font-size:22px;line-height:1;padding:6px 11px;box-shadow:0 2px 6px rgba(60,64,67,.3);cursor:pointer;animation:pa-pulsa 1.6s ease-in-out infinite}
+.pa-mais.mini{position:static;font-size:12px;padding:2px 7px;box-shadow:none;animation:none;display:inline-block}
+@keyframes pa-pulsa{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+.pa-burg{background:#e8f0fe;border-color:#aecbfa}.pa-burg>.ms{color:var(--azul)}
+.pa-gb,.pa-soja,.pa-protX{background:#e6f4ea;border-color:#a8dab5}.pa-gb>.ms,.pa-soja>.ms,.pa-protX>.ms{color:#188038}
+.pa-isca,.pa-iscaP{background:#f3e8fd;border-color:#d7aefb}.pa-isca>.ms,.pa-iscaP>.ms{color:#9334e6}
+.pa-bacon{background:#fce8e6;border-color:#f6aea9}.pa-bacon>.ms{color:#c5221f}
+.pa-oniB,.pa-oniP{background:#feefe3;border-color:#fbc89c}.pa-oniB>.ms,.pa-oniP>.ms{color:#e8710a}
+.pa-P,.pa-M,.pa-G{background:#fff8e1;border-color:#fde293}.pa-P>.ms,.pa-M>.ms,.pa-G>.ms{color:#b06000}
+.painel.compacta .pa-grade{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.painel.compacta .pa-n{font-size:28px}.painel.compacta .pa-t>.ms{font-size:22px}.painel.compacta .pa-l{font-size:13px}.painel.compacta .pa-mais{font-size:16px;padding:4px 8px}
+@media(max-width:820px){.pa-grade{grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}.pa-n{font-size:28px}.pa-t>.ms{font-size:22px}.pa-l{font-size:13px}.pa-mais{font-size:16px;padding:4px 8px}.pa-leg{display:none}}
+.kc.recem{border-style:dashed;border-color:var(--laranja)}
+.tag.novo-tag{background:var(--laranja);color:#fff;font-weight:800}
+.fr-t{position:relative}
+.fr-t .pa-mais{position:static;font-size:14px;padding:2px 7px;margin-left:4px;animation:none}
+.fr-espera.recem{color:#b06000}
+.bt-tv.lv-modo.on{background:#202124;color:#fff;border-color:#202124}
+
+/* Prompt 1B, etapas 3.2 a 3.4 (30/11/2026): corrigir pelo despacho, saídos há pouco, colunas do WhatsApp que fecham */
+.dc-acoes{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.dc-acoes .bt-tv{font-size:13px;padding:4px 10px;min-height:36px}
+.dc-nota{margin:6px 0}
+.saidos{margin-top:12px;background:#fff;border:1px solid var(--borda);border-radius:12px;padding:8px 12px}
+.saidos summary{cursor:pointer;display:flex;align-items:center;gap:6px;font-weight:700;font-size:14px;color:#3c4043}
+.saido{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:6px 0;border-top:1px solid #f1f3f4}
+.saido-bts{display:flex;gap:4px;flex-wrap:wrap}
+.kmove button{min-width:0}
+.kanban{display:flex;align-items:stretch}
+.kanban .kcol{flex:1 1 220px;min-width:220px}
+.kcol-t{cursor:pointer;user-select:none;align-items:center}
+.kcol-t>span:first-child{display:inline-flex;align-items:center;gap:2px}
+.kcol-t .ms{font-size:18px}
+.kanban .kcol.fechada{flex:0 0 52px;min-width:52px;min-height:200px;padding:10px 4px}
+.kcol.fechada .kcol-t{writing-mode:vertical-rl;flex-direction:row;justify-content:flex-start;gap:8px;margin:0 auto;height:100%}
+.kcol.fechada .kcol-t .ms{transform:rotate(90deg)}
+@media(max-width:820px){.kanban .kcol{flex:0 0 82vw;min-width:240px}.kanban .kcol.fechada{flex:0 0 48px;min-width:48px}}
+
+/* ===== etapa 4.4 (30/11/2026): glúten no link do WhatsApp ===== */
+.gl-link{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:500;line-height:1.3;border-radius:999px;padding:2px 8px;margin:4px 0 2px;max-width:100%}
+.gl-link .ms{font-size:15px}
+.gl-tem{background:#fce8e6;color:#a50e0e}
+.gl-adapt{background:#fef7e0;color:#8a4b00}
+.gl-sem{background:#e6f4ea;color:#137333}
+.md-desc + .gl-link{margin:2px 0 8px}
+/* etapa 4.2: quantas bebidas e a escolha de cada uma */
+.un-qtd .tag{white-space:nowrap}
+.un-qtd .bt.ton{max-width:100%;white-space:normal;text-align:left}
+/* etapa 4.5: aviso do link (aqui sai mais em conta que no iFood) */
+.aviso-link{background:#e6f4ea;border:1px solid #ceead6;border-radius:16px;padding:12px 14px;margin:12px 0 4px;color:#0d652d}
+.aviso-link .al-t{display:flex;align-items:center;gap:6px;font-weight:700;font-size:15px}
+.aviso-link p{margin:6px 0 0;font-size:13px;line-height:1.45;color:#174ea6;color:#3c4043}
+.aviso-link .al-dica{display:flex;gap:6px;align-items:flex-start;color:#0d652d}
+.aviso-link .al-dica .ms{font-size:18px;flex:none}
+/* etapa 5: falas da Pitty */
+.pitty-f .bt{flex:none}
+@media (max-width:1500px){.tv-topo .tv-est{display:none}}
