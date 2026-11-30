@@ -51,6 +51,12 @@ window.FICHA_INICIAL = (function () {
     I('farofinha', 'Farofinha especial', PREP, 'g', 'conferir'),
     I('recheio-bolonhesa', 'Recheio bolonhesa (molho de tomate, soja moída, temperos)', PREP, 'g', 'conferir'),
     I('palito-espeto', 'Palito de espeto', ING, 'un', 'nao'),
+    // Lado B (JP, 29/11/2026)
+    I('cebolinha', 'Cebolinha', ING, 'g', 'nao'),
+    I('pesto', 'Pesto especial', PREP, 'g', 'conferir'),
+    I('mussarela-casa', 'Mussarela veg da casa', PREP, 'g', 'conferir'),
+    I('mussarela-trufada', 'Mussarela veg da casa trufada', PREP, 'g', 'conferir'),
+    I('pimenta-calabresa', 'Pimenta calabresa', ING, 'g', 'conferir'),
     // sobremesas
     I('brownie', 'Super brownie', ING, 'un', 'conferir', '', 'Brownie costuma levar farinha de trigo.'),
     I('alfajor', 'Alfajor Atelier', REV, 'un', 'conferir', '', 'Alfajor costuma levar farinha de trigo: ver o rótulo.'),
@@ -119,6 +125,12 @@ window.FICHA_INICIAL = (function () {
     51: f([L('shimeji-acebolado', '', 'Porção G'), L('fritas'), PORC]),
     53: f([L('alfajor', 1, 'Fatiado'), L('acai'), L('leite-condensado'), L('ovomaltine'), L('coco-ralado'), L('emb-sobremesa', 1, '', 'delivery')]),
 
+    // Lado B (JP, 29/11/2026): só os ingredientes, na ordem enviada; quantidades em branco até JP pesar
+    76: f([L('pao-brioche'), L('mostarda'), L('cebolinha'), L('rucula'), L('tomate-cereja'), L('isca-shimeji'), L('mussarela-trufada')]),
+    77: f([L('pao-brioche'), L('pesto'), L('alface'), L('prot-grao'), L('mussarela-casa'), L('pimenta-calabresa', '', 'Finaliza a mussarela'), L('isca-shimeji')]),
+    78: f([L('tortilha', '', '4 fatias'), L('pesto'), L('alface'), L('prot-grao'), L('mussarela-casa'), L('pimenta-calabresa', '', 'Finaliza a mussarela'), L('isca-shimeji'), L('fritas', '', 'Porção P')]),
+    79: f([L('tortilha', '', '4 fatias'), L('mostarda'), L('cebolinha'), L('rucula'), L('tomate-cereja'), L('isca-shimeji'), L('mussarela-trufada'), L('fritas', '', 'Porção P')]),
+
     61: f([L('cream-cheese')]), 62: f([L('cheddar')]), 63: f([L('bacon-shitake')]), 64: f([ONI]), 65: f([L('shimentinha')]), 66: f([L('coguporo')]),
     67: f([L('geleia-damasco')]), 68: f([L('catchup-goiabada')]), 69: f([L('mostarda-maracuja')]), 70: f([L('couve-crispy')]), 71: f([L('alface'), L('tomate')]),
     72: f([L('prot-soja', '', '1 disco a mais (soja ou grão de bico, a do burguer)')]), 73: f([L('pao-sem-gluten', 1, 'No lugar do brioche')]),
@@ -150,5 +162,7 @@ window.FICHA_INICIAL = (function () {
     { cod: 'p-file-m', nome: 'Filezinhos acebolados + fritas (M, do Combo Circuito)' },
     { cod: 'p-sobremesa-fam', nome: 'Sobremesa brownie & açaí (do Combo Família)' }
   ];
-  return { insumos, fichas, partes };
+  // novas: fichas que entraram depois da primeira gravação na nuvem; valem enquanto a nuvem não tiver a do código
+  const novas = [76, 77, 78, 79];
+  return { insumos, fichas, partes, novas };
 })();

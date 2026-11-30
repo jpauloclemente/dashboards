@@ -823,8 +823,12 @@ function blocosDe(itens, setor, filtro) {
 }
 function cardNovo(setor, itens, o, filtro) {
   const t = agora();
-  return Object.assign({ id: uid(), setor, origem: 'salao', marca: 'st', ref: '', refId: '', criadoEm: t, inicio: t, ordem: t, status: 'fila', blocos: blocosDe(itens, setor, filtro), por: quem(), noiteId: noiteId() }, o);
+  const c = Object.assign({ id: uid(), setor, origem: 'salao', marca: 'st', ref: '', refId: '', criadoEm: t, inicio: t, ordem: t, status: 'fila', blocos: blocosDe(itens, setor, filtro), por: quem(), noiteId: noiteId() }, o);
+  // Produto do Lado B no card: a etiqueta vai para a TV, venha do salão, do WhatsApp ou do iFood (JP, 29/11/2026)
+  if (itens.some(it => c.blocos.some(b => b.item === it.uid) && temLadoB(it))) c.marca = 'ladob';
+  return c;
 }
+function temLadoB(it) { return [it.cod].concat((it.partes || []).map(p => p.cod)).some(k => P[k] && P[k].marca === 'ladob'); }
 async function marcarFeito(id) {
   const c = S.cards.find(x => x.id === id); if (!c) return;
   await DB.update('cards', id, { status: 'feito', feitoEm: agora(), feitoPor: quem() });
@@ -1059,10 +1063,12 @@ function modalItem(p, onAdd, opts) {
       if (p.tipo === 'burguer' || p.tipo === 'comboBurguer') {
         if (p.tipo === 'comboBurguer') h += `<div class="passo ${MI.sel[0].burg ? '' : 'falta'}"><div class="pt">${ic('lunch_dining')} Qual burguer?</div>${escolheBurg(0)}</div>`;
         if (p.tipo === 'burguer') {
-          h += `<div class="passo"><div class="pt">${ic('fastfood')} Completar com o combo?</div><div class="combo-ops">
+          // o burguer do Lado B fica fora dos combos da casa (só o acompanhamento avulso)
+          const comCombo = p.marca !== 'ladob';
+          h += `<div class="passo"><div class="pt">${ic('fastfood')} ${comCombo ? 'Completar com o combo?' : 'Acompanhamento'}</div>` + (comCombo ? `<div class="combo-ops">
             <button class="combo-op ${MI.combo === null ? 'on' : ''}" data-a="miCombo" data-c=""><b>Só o burguer</b><small>sem combo</small></button>` +
-            [30, 31, 32, 33].map(c => { const pc = P[c]; return `<button class="combo-op ${MI.combo === c ? 'on' : ''}" data-a="miCombo" data-c="${c}"><b>+ ${R(pc.preco)}</b>${htmlInclusos(inclusoCombo(pc))}${pc.economia ? `<small class="eco">${esc(pc.economia.split('·').pop().trim())}</small>` : ''}</button>`; }).join('') + '</div>' +
-            (MI.combo === null ? `<div class="avulsos"><span class="sub">Ou só o acompanhamento, avulso:</span>${[81, 82].filter(c => P[c] && ativo(P[c])).map(c => `<button class="chip ${MI.avulsos.includes(c) ? 'on' : ''}" data-a="miAvulso" data-c="${c}">${ic(MI.avulsos.includes(c) ? 'check' : 'add')} ${esc(P[c].nome.replace(' (acompanha)', ''))} <span class="sub">${Rc(P[c].preco)}</span></button>`).join('')}</div>` : '') + '</div>';
+            [30, 31, 32, 33].map(c => { const pc = P[c]; return `<button class="combo-op ${MI.combo === c ? 'on' : ''}" data-a="miCombo" data-c="${c}"><b>+ ${R(pc.preco)}</b>${htmlInclusos(inclusoCombo(pc))}${pc.economia ? `<small class="eco">${esc(pc.economia.split('·').pop().trim())}</small>` : ''}</button>`; }).join('') + '</div>' : '') +
+            (MI.combo === null ? `<div class="avulsos"><span class="sub">${comCombo ? 'Ou só o acompanhamento, avulso:' : 'Avulso:'}</span>${[81, 82].filter(c => P[c] && ativo(P[c])).map(c => `<button class="chip ${MI.avulsos.includes(c) ? 'on' : ''}" data-a="miAvulso" data-c="${c}">${ic(MI.avulsos.includes(c) ? 'check' : 'add')} ${esc(P[c].nome.replace(' (acompanha)', ''))} <span class="sub">${Rc(P[c].preco)}</span></button>`).join('')}</div>` : '') + '</div>';
         }
         if (MI.combo) {
           const c = P[MI.combo];
@@ -1194,7 +1200,9 @@ function buscar(q) {
     const m = q.match(/^(\d+)\s+(.+)$/); const tq = m ? m[2] : q;
     if (m && p.cod === +m[1]) sc = 100;
     // abreviação da linha de produção (TV, CLASS, XT, B24, PILSEN, BELO GIN PIT...)
-    if (ab && num == null) { if (ab === q) sc = Math.max(sc, 95); else if (q.indexOf(ab + ' ') === 0) sc = Math.max(sc, 88); else if (ab.indexOf(q) === 0) sc = Math.max(sc, 70); }
+    // o ponto da abreviação não conta: "q truffa" acha Q. TRUFFA
+    const a0 = ab.replace(/\./g, ''), q0 = q.replace(/\./g, '');
+    if (a0 && num == null) { if (a0 === q0) sc = Math.max(sc, 95); else if (q0.indexOf(a0 + ' ') === 0) sc = Math.max(sc, 88); else if (a0.indexOf(q0) === 0) sc = Math.max(sc, 70); }
     (p.grupos || []).forEach(g => g.ops.forEach(o => { const a = norm(o.ab); if (a && a.indexOf(' ') > 0 && t.indexOf(' ' + a + ' ') >= 0) sc = Math.max(sc, 92); }));
     if (n.indexOf(tq) === 0) sc = Math.max(sc, 80); else if (n.indexOf(tq) > 0) sc = Math.max(sc, 60);
     else { const ts = tq.split(' '); if (ts.every(t => n.indexOf(t) >= 0)) sc = Math.max(sc, 40); }
@@ -2266,7 +2274,7 @@ function telaEstudo() {
   const q = norm(F.estudo || '');
   const cats = [];
   C.itens.forEach(p => { if (q && !(norm(p.nome).includes(q) || String(p.cod).startsWith(q))) return; let c = cats.find(x => x.n === p.cat); if (!c) cats.push(c = { n: p.cat, i: [] }); c.i.push(p); });
-  return `<h2>Estudo · cardápio e códigos</h2><p class="sub">Burguers de 1 a 11 (12 = Desafio, só no iFood) · aperitivos 21 a 28 · combo do burguer 30 a 33 · combos da mesa 41 a 46 · Circuito 50 a 53 · Lado B 55 a 58 · adicionais 61 a 75 · acompanhamentos e sobremesas 81 a 89 · bebidas 91 a 107 · combos do bar 108 a 110. Lance pelo código, pelo nome ou pela abreviação da linha (ex.: XT, B24, PILSEN, BELO GIN PIT).</p>
+  return `<h2>Estudo · cardápio e códigos</h2><p class="sub">Burguers de 1 a 11 (12 = Desafio, só no iFood) · aperitivos 21 a 28 · combo do burguer 30 a 33 · combos da mesa 41 a 46 · Circuito 50 a 53 · Lado B 55 a 58 e 76 a 79 · adicionais 61 a 75 · acompanhamentos e sobremesas 81 a 89 · bebidas 91 a 107 · combos do bar 108 a 110. Lance pelo código, pelo nome ou pela abreviação da linha (ex.: XT, B24, PILSEN, BELO GIN PIT).</p>
     <div class="busca" style="margin:12px 0">${ic('search')}<input id="estudo" data-f="estudo" data-vivo placeholder="Procurar" value="${esc(F.estudo || '')}"></div>
     ${cats.map(c => `<div class="secao-t">${esc(c.n)}</div><div class="card" style="padding:4px 12px">${c.i.map(p => `<div class="res" style="cursor:default"><span class="cod">${p.cod}</span><span class="nm">${esc(p.nome)}${p.ab ? ` <span class="tag cinza">${esc(p.ab)}</span>` : ''}${p.desc ? `<br><span class="sub">${esc(p.desc)}</span>` : ''}${p.grupos ? `<br><span class="sub">${esc(p.grupos.map(g => g.t + ': ' + g.ops.map(o => o.n + (o.ab ? ' (' + o.ab + ')' : '') + (o.mais ? ' + ' + Rc(o.mais) : '')).join(', ')).join(' · '))}</span>` : ''}</span><span class="pr">${p.precoLivre ? 'R$ 17 a 30' : R(p.preco)}${p.setor === 'bar' ? '<br><span class="tag cinza">bar</span>' : ''}</span></div>`).join('')}</div>`).join('')}
     <div class="secao-t">Regras de preço</div><div class="card sub" style="line-height:1.6">
@@ -2554,14 +2562,17 @@ A.somTV = () => { SOM_LIGADO = !SOM_LIGADO; LS.set('st-som-tv', SOM_LIGADO); if 
 // Trem) e a descrição fica no canto da tela para quem produz saber montar. Fecha no X.
 let RECEITA_TV = LS.get('st-receita-tv', null);
 function receitasTV() {
-  const ps = C.fixos.filter(p => ativo(p) && ['burguer', 'aperitivo'].includes(p.tipo)).map(p => ({ id: 'p' + p.cod, cod: p.cod, nome: p.nome, ab: p.ab, desc: p.desc || '', grupo: p.tipo === 'burguer' ? 'Burguers' : 'Aperitivos' }));
-  return ps.concat((C.RECEITAS_TV || []).map(r => Object.assign({ grupo: 'Fora do cardápio da casa' }, r)));
+  const rec = (p, grupo) => ({ id: 'p' + p.cod, cod: p.cod, nome: p.nome, ab: p.ab, desc: p.desc || '', grupo });
+  const ps = C.fixos.filter(p => ativo(p) && p.marca !== 'ladob' && ['burguer', 'aperitivo'].includes(p.tipo)).map(p => rec(p, p.tipo === 'burguer' ? 'Burguers' : 'Aperitivos'));
+  // Lado B (JP, 29/11/2026): um grupo só, com todos os produtos, combo e sobremesa; o combo mostra a montagem das partes
+  const lb = C.fixos.filter(p => ativo(p) && p.marca === 'ladob').map(p => Object.assign(rec(p, 'Lado B (iFood)'), { onde: p.ab === 'LADO B' ? '' : 'Lado B', partes: (p.fixas || []).map(f => P[f.cod]).filter(Boolean) }));
+  return ps.concat(lb, (C.RECEITAS_TV || []).map(r => Object.assign({ grupo: 'Fora do cardápio da casa' }, r)));
 }
 function receitaNaTela() {
   const r = RECEITA_TV && receitasTV().find(x => x.id === RECEITA_TV); if (!r) return '';
   let ins = []; try { if (r.cod) ins = ingredientesDe({ cod: r.cod }); } catch (e) {}
   return `<div class="receita-tv"><div class="rt-h">${ic('menu_book')}<b>${esc(r.nome)}</b>${r.ab ? `<span class="tag cinza">${esc(r.ab)}</span>` : ''}${r.onde ? `<span class="tag aviso">${esc(r.onde)}</span>` : ''}<span style="flex:1"></span><button class="bt-ic" data-a="fecharReceita" title="Fechar">${ic('close')}</button></div>
-    <p>${esc(r.desc)}</p>${ins.length ? `<div class="rt-ins"><b>Na ficha:</b> ${esc(ins.join(' · '))}</div>` : ''}</div>`;
+    <p>${esc(r.desc)}</p>${(r.partes || []).map(p => `<p><b>${esc(p.nome)}${p.ab ? ' (' + esc(p.ab) + ')' : ''}:</b> ${esc(p.desc || '')}</p>`).join('')}${ins.length ? `<div class="rt-ins"><b>Na ficha:</b> ${esc(ins.join(' · '))}</div>` : ''}</div>`;
 }
 A.receitasTV = () => abrirModal({ largo: true, render: () => { const l = receitasTV(); const gs = [...new Set(l.map(x => x.grupo))];
   return `<div class="entre"><h2>${ic('menu_book')} Cardápio da produção</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div><p class="sub">Toque numa receita: a descrição fica no canto da TV.</p>`
@@ -2995,12 +3006,16 @@ function lerIfood(txt) {
 // Agora o nome também se compara sem espaços (cogu poro = coguporo) e as palavras da marca (seu, trem) não contam na
 // comparação por partes: só o nome inteiro pode casar com elas.
 const MARCA_IF = new Set(['seu', 'trem', 'com', 'dos', 'das']);
+// Grafias que variam no print e no que a IA transcreve: truffa/trufa, burger/burguer, quesadila/quesadilla
+const nomeIf = s => norm(s).replace(/truffa/g, 'trufa').replace(/\bburger\b/g, 'burguer').replace(/quesadila\b/g, 'quesadilla');
 function melhorProduto(nome, tipo) {
-  const n = norm(nome); if (!n) return null; const nj = n.replace(/[^a-z0-9]/g, '');
+  const n = nomeIf(nome); if (!n) return null; const nj = n.replace(/[^a-z0-9]/g, '');
   let best = null, bs = 0;
   C.itens.forEach(p => {
     if (tipo && p.tipo !== tipo) return;
-    const pn = norm(p.nome); const pj = pn.replace(/[^a-z0-9]/g, ''); let s = 0;
+    // "Quesadilla Pesto & pimenta calabresa" não é o burguer de mesmo recheio (Lado B, 29/11/2026)
+    if (/^quesadilla/.test(n) && p.tipo === 'burguer') return;
+    const pn = nomeIf(p.nome); const pj = pn.replace(/[^a-z0-9]/g, ''); let s = 0;
     if (n.includes(pn)) s = 100 + pn.length;
     else if (pj.length > 4 && nj.includes(pj)) s = 99 + pj.length;
     else { const ts = pn.split(' ').filter(t => t.length > 2 && !MARCA_IF.has(t)); const hit = ts.filter(t => n.includes(t) || nj.includes(t.replace(/[^a-z0-9]/g, ''))).length; s = ts.length ? (hit / ts.length) * 80 : 0; }
@@ -3068,7 +3083,8 @@ function prepararIfood(txt) {
   if (!r.itens.length) toast('Não achei itens no texto. Copie o pedido inteiro no gestor (do número até "Pago via iFood") ou lance pela busca.');
   S.ui.erroIf = '';
   S.ui.ifood = {
-    marca: r.marca, entrega: r.entrega || null,
+    // item do Lado B marca o pedido, mesmo que o texto não traga o nome da loja
+    marca: r.itens.some(x => P[x.cod] && P[x.cod].marca === 'ladob') ? 'ladob' : r.marca, entrega: r.entrega || null,
     itens: r.itens.map(x => {
       if (!x.cod) return { texto: x.texto, item: null };
       const p = P[x.cod]; let it;
@@ -3099,7 +3115,7 @@ document.addEventListener('paste', async e => {
 });
 A.ifMarca = d => { S.ui.ifood.marca = d.c; render(); };
 A.ifTirar = d => { S.ui.ifood.itens.splice(+d.i, 1); render(); };
-A.ifAdd = d => { const p = P[+d.c]; const add = it => { S.ui.ifood.itens.push({ texto: '(lançado)', item: it }); F.buscaIf = ''; render(); }; if (!precisaModal(p)) add(montarItem(novoMI(p))); else modalItem(p, add, { q: F.buscaIf }); };
+A.ifAdd = d => { const p = P[+d.c]; const add = it => { S.ui.ifood.itens.push({ texto: '(lançado)', item: it }); if (p.marca === 'ladob') S.ui.ifood.marca = 'ladob';F.buscaIf = ''; render(); }; if (!precisaModal(p)) add(montarItem(novoMI(p))); else modalItem(p, add, { q: F.buscaIf }); };
 A.ifConfirmar = async () => {
   const it = S.ui.ifood; const itens = it.itens.map(x => x.item);
   let ts = agora();
@@ -4095,7 +4111,16 @@ let fichaOff = null;
 // Quando o script de terça do fiscal importa preços sozinho (R60), ele marca resumoPendente: a base de um gerente ou
 // sócio recalcula o resumo da ficha (custo e CMV de cada produto) na primeira vez que abre.
 let resumoRefeito = false;
-function assinarFicha() { if (fichaOff) return; fichaOff = DB.listenDoc('fichas', 'main', d => { FICHA_DB = d; renderDados();
+// Produto novo no cardápio depois que a ficha já mora na nuvem: a ficha inicial dele (e os insumos que faltarem)
+// entra por cima na leitura e vai para a nuvem na próxima gravação (FI.novas, em fichas.js).
+function comNovas(d) {
+  if (!d || !Array.isArray(d.insumos)) return d;
+  const falta = (FI.novas || []).filter(c => !(d.fichas || {})[c] && FI.fichas[c]); if (!falta.length) return d;
+  const out = clone(d); out.fichas = out.fichas || {};
+  falta.forEach(c => { out.fichas[c] = clone(FI.fichas[c]); out.fichas[c].linhas.forEach(l => { const i = FI.insumos.find(x => x.id === l.ins); if (i && !out.insumos.some(x => x.id === i.id)) out.insumos.push(clone(i)); }); });
+  return out;
+}
+function assinarFicha() { if (fichaOff) return; fichaOff = DB.listenDoc('fichas', 'main', d => { FICHA_DB = comNovas(d); renderDados();
   if (d && d.resumoPendente && !resumoRefeito && VIEW === 'base' && S.eu && ACESSO_TOTAL.includes(S.eu.papel)) { resumoRefeito = true; salvarFicha(f => { delete f.resumoPendente; }, 'resumo recalculado depois da importação do fiscal'); } }); }
 function fichaAtual() { return FICHA_DB || { insumos: FI.insumos, fichas: FI.fichas }; }
 function insMapa(fa) { const m = {}; ((fa || fichaAtual()).insumos || []).forEach(i => { m[i.id] = i; }); return m; }
@@ -4191,7 +4216,7 @@ function resumoFicha(fa) {
 }
 async function salvarFicha(fn, log) {
   await DB.mutate('fichas', 'main', c => {
-    const d = c && Array.isArray(c.insumos) ? c : clone({ insumos: FI.insumos, fichas: FI.fichas });
+    const d = c && Array.isArray(c.insumos) ? comNovas(c) : clone({ insumos: FI.insumos, fichas: FI.fichas });
     const r = fn(d); if (r === false) return undefined;
     d.log = [{ t: agora(), quem: quem(), o: log }].concat(d.log || []).slice(0, 200);
     d.atualizadoEm = agora(); d.resumo = resumoFicha(d);

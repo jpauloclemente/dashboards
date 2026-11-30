@@ -78,6 +78,12 @@ window.CARDAPIO = (function () {
     { cod: 56, nome: 'Quesadilla Lado B', ab: 'Q.VINHO', gl: 'trigo isca', preco: 45, marca: 'ladob', desc: 'Molho branco, rúcula, tomate, iscas de shimeji e shimeji acebolado finalizado ao vinho.', cat: 'Lado B', setor: 'cozinha', tipo: 'aperitivo', chapa: 'quesadilla' },
     { cod: 57, nome: 'Burguer Lado B', ab: 'B.PESTO', gl: 'isca', preco: 41.9, marca: 'ladob', desc: 'Molho pesto, cebola roxa com suco de limão, alface, tomate, iscas de shimeji e shimeji acebolado ao tempero do chef.', cat: 'Lado B', setor: 'cozinha', tipo: 'burguer', chapa: 'burguer' },
     { cod: 58, nome: 'Sobremesa Lado B', preco: 25, marca: 'ladob', desc: 'Mix de alfajor com brownie, Ovomaltine, coco ralado e leite condensado veg.', cat: 'Lado B', setor: 'bar', tipo: 'simples' },
+    // Novidades do Lado B (JP, 29/11/2026): exclusivos da loja Lado B no iFood. O nome é o do iFood (é por ele que o
+    // leitor reconhece o pedido); a abreviação é como a produção chama. Descrição na ordem enviada por JP.
+    { cod: 76, nome: 'Burguer Shimeji, rúculas e truffa', ab: 'B. TRUFFA', gl: 'isca', preco: 45.9, selo: 'Lançamento', marca: 'ladob', desc: 'Pão brioche especial, mostarda, cebolinha, rúcula, tomate cereja, iscas de shimeji fritas e empanadas crocantes e queijo mussarela (veg) da casa trufado.', cat: 'Lado B', setor: 'cozinha', tipo: 'burguer', chapa: 'burguer' },
+    { cod: 77, nome: 'Pesto & Pimenta calabresa', ab: 'B. CALABRESA', gl: 'isca', preco: 45.9, marca: 'ladob', desc: 'Pão brioche premium, pesto especial, alface, proteína de grão de bico e mussarela da casa finalizada com pimenta calabresa + iscas de shimeji empanadas.', cat: 'Lado B', setor: 'cozinha', tipo: 'burguer', chapa: 'burguer' },
+    { cod: 78, nome: 'Quesadilla Pesto & pimenta calabresa + fritas', ab: 'Q. CALABRESA', gl: 'trigo isca', preco: 52.9, marca: 'ladob', desc: '4 fatias + fritas. Tortilha de trigo, pesto especial, alface, proteína de grão de bico e mussarela da casa finalizada com pimenta calabresa + iscas de shimeji empanadas.', cat: 'Lado B', setor: 'cozinha', tipo: 'aperitivo', chapa: 'quesadilla' },
+    { cod: 79, nome: 'Quesadilla Shimeji & truffa + fritas', ab: 'Q. TRUFFA', gl: 'trigo isca', preco: 52.9, marca: 'ladob', desc: '4 fatias + fritas. Tortilha de trigo, mostarda, cebolinha, rúcula, tomate cereja, iscas de shimeji fritas e empanadas crocantes e queijo mussarela (veg) da casa trufado.', cat: 'Lado B', setor: 'cozinha', tipo: 'aperitivo', chapa: 'quesadilla' },
 
     // Adicionais (entram dentro de um item; avulsos só se a mesa pedir)
     { cod: 61, nome: 'Cream cheese', preco: 8, cat: 'Adicionais', setor: 'cozinha', tipo: 'adicional', combina: true },
@@ -111,8 +117,8 @@ window.CARDAPIO = (function () {
   // iscas e os 2 onion rings do burguer saem do glúten (gl 'isca' e 'onion'). fritas: o tamanho da porção que acompanha
   // (P no combo do burguer e no acompanhamento; M na shimentinha, quesadillas, espeto e filé do combo do Circuito;
   // G nas porções de iscas, cheddar e bacon, onion e coguporó, fritas ou onions e filé G).
-  const PROT = { 1: ['gb'], 2: ['soja'], 3: ['gb'], 4: ['soja'], 5: ['soja'], 6: ['gb'], 7: ['soja'], 8: [], 9: ['soja'], 10: ['gb'], 11: ['soja', 'gb'], 12: ['soja', 'soja', 'gb'], 52: [], 57: [] };
-  const FRITAS = { 21: 'G', 22: 'G', 23: 'G', 24: 'M', 25: 'G', 26: 'M', 27: 'M', 28: 'M', 51: 'G', 81: 'P' };
+  const PROT = { 1: ['gb'], 2: ['soja'], 3: ['gb'], 4: ['soja'], 5: ['soja'], 6: ['gb'], 7: ['soja'], 8: [], 9: ['soja'], 10: ['gb'], 11: ['soja', 'gb'], 12: ['soja', 'soja', 'gb'], 52: [], 57: [], 76: [], 77: ['gb'] };
+  const FRITAS = { 21: 'G', 22: 'G', 23: 'G', 24: 'M', 25: 'G', 26: 'M', 27: 'M', 28: 'M', 51: 'G', 78: 'P', 79: 'P', 81: 'P' };
   itens.forEach(i => { if (PROT[i.cod]) i.prot = PROT[i.cod]; if (FRITAS[i.cod]) i.fritas = FRITAS[i.cod]; });
   const fx50 = itens.find(i => i.cod === 50).fixas; fx50[0].fritas = 'M'; fx50[1].cod = 52;
   // ficha: de onde sai o custo de cada parte do combo fixo na ficha técnica (código do produto ou parte de combo)
