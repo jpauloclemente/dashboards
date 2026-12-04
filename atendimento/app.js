@@ -512,9 +512,13 @@ const S = { cfg: undefined, mesas: {}, cards: [], delivery: [], vendas: [], fret
 const F = S.f; // formulários
 function salvarUI() { LS.set('st-ui-' + VIEW, { aba: S.ui.aba }); }
 let agendado = false;
+// Relógio aberto (campo de hora ou data em foco): a tela espera ele fechar para repintar. No iPhone, repintar com o
+// relógio aberto o fechava no meio da escolha (freelas, JP 04/12/2026). Depois de 2 min em foco, a tela volta a pintar.
+let FOCO_EM = 0; document.addEventListener('focusin', () => { FOCO_EM = Date.now(); }, true);
+const relogioAberto = () => { const a = document.activeElement; return !!(a && a.tagName === 'INPUT' && /^(time|date|datetime-local)$/.test(a.type) && Date.now() - FOCO_EM < 120000); };
 function render() {
   if (agendado) return; agendado = true;
-  const vai = () => { if (!agendado) return; agendado = false; if (S.arrastando && agora() - S.arrastando < 15000) return; pintar(); };
+  const vai = () => { if (!agendado) return; agendado = false; if (S.arrastando && agora() - S.arrastando < 15000) return; if (relogioAberto()) { setTimeout(render, 400); return; } gravarHoras(); pintar(); };
   requestAnimationFrame(vai); setTimeout(vai, 60); // o setTimeout garante a pintura com a aba em segundo plano
 }
 // Mudança que chega da nuvem (outro aparelho, cozinha, garçom): se a pessoa está digitando, a tela espera ela dar uma
@@ -1385,8 +1389,19 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const el = e.target; SUJO = true;
   if (el.dataset && el.dataset.f && el.type === 'checkbox') { F[el.dataset.f] = el.checked; render(); }
-  if (el.dataset && el.dataset.ch && CH[el.dataset.ch]) { let r; try { r = CH[el.dataset.ch](el, el.dataset); } catch (x) { console.error(x); toast(msgErro(x)); } if (r && r.catch) r.catch(x => { console.error(x); toast(msgErro(x)); render(); }); }
+  if (el.dataset && el.dataset.ch && CH[el.dataset.ch]) {
+    // iPhone: o relógio dispara change a cada giro da roda; gravar ali repintava a tela e fechava o relógio (JP,
+    // 04/12/2026). Com o campo de hora ainda em foco, o horário só grava quando a pessoa sai do campo.
+    if (/^(time|date)$/.test(el.type) && document.activeElement === el) { el.dataset.pend = '1'; return; }
+    rodarCH(el);
+  }
 });
+function rodarCH(el) { let r; try { r = CH[el.dataset.ch](el, el.dataset); } catch (x) { console.error(x); toast(msgErro(x)); } if (r && r.catch) r.catch(x => { console.error(x); toast(msgErro(x)); render(); }); }
+// grava o horário pendente quando o campo sai de foco; a vigia de 1 s e o toque cobrem o aparelho que não avisa a saída
+function gravarHoras() { document.querySelectorAll('[data-pend]').forEach(el => { if (el === document.activeElement) return; delete el.dataset.pend; if (el.isConnected && CH[el.dataset.ch]) rodarCH(el); }); }
+document.addEventListener('focusout', () => setTimeout(gravarHoras, 0), true);
+document.addEventListener('pointerdown', () => setTimeout(gravarHoras, 0), true);
+setInterval(gravarHoras, 1000);
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return; const el = e.target; if (!el.dataset || !el.dataset.enter) return;
   e.preventDefault(); const n = el.dataset.enter;
@@ -4888,7 +4903,7 @@ function modalExtra(p) {
 // { semana, linhas:[{id, nome, funcao, dia, pEnt, pSai, ent, sai, desloc, refeicao, vh, vd}], pagos:{nome: {em, por, valor}} }.
 // O valor da hora e o do deslocamento ficam gravados na linha quando ela nasce: mudar os valores não mexe em semana passada.
 const FREELA_FUNCOES = [['chapa', 'Chapa'], ['fritadeira', 'Fritadeira'], ['atendente', 'Atendente de mesa'], ['outro', 'Outra função']];
-const FREELA_PADRAO = { chapa: 20, fritadeira: 16, atendente: 15, outro: 15, desloc: 20 };
+const FREELA_PADRAO = { chapa: 20, fritadeira: 16, atendente: 15, outro: 15, desloc: 25 };
 const DIAS_SEM = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
 const freelaValores = () => Object.assign({}, FREELA_PADRAO, cfg().freelaValores || {});
 const diaDe = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
@@ -4905,83 +4920,184 @@ function contaFreela(l) {
   const horas = Math.round(min / 60 * l.vh * 100) / 100; const desl = veio && l.desloc !== false ? (+l.vd || 0) : 0;
   return { min, horas, desl, total: Math.round((horas + desl) * 100) / 100, prev: minutosFreela(l.pEnt, l.pSai), aberto: veio && !l.sai };
 }
-let frOff = null, frSem = null; S.freelas = null;
-function assinarFreelas(id) { if (frSem === id) return; frSem = id; if (frOff) frOff(); S.freelas = null; frOff = DB.listenDoc('freelas', id, d => { S.freelas = d; renderDados(); }); }
-const semanaFreela = () => S.ui.frSemana || segundaDe(new Date(diaComercial(agora()) + 'T12:00:00'));
-const mudaFreelas = fn => { const id = semanaFreela(); return DB.mutate('freelas', id, c => { c = c || { semana: id, linhas: [], pagos: {} }; c.linhas = c.linhas || []; c.pagos = c.pagos || {}; return fn(c) === false ? undefined : c; }); };
-const mudaLinhaFr = (lid, fn) => mudaFreelas(c => { const l = c.linhas.find(x => x.id === lid); if (!l) return false; fn(l, c); });
+// v34 (JP, 04/12/2026): a grade da semana virou o calendário do mês, no estilo da folhinha (domingo a sábado, domingos
+// e feriados em vermelho, fases da lua). O toque no dia abre a noite: quem vem, horário combinado, horário real e a soma
+// do que pagar. Os dados seguem na coleção `freelas`, um doc por semana (segunda-feira): o mês ouve as semanas que toca.
+let frOffs = {}; S.frDocs = {};
+function assinarFreelas(ids) {
+  Object.keys(frOffs).forEach(id => { if (!ids.includes(id)) { frOffs[id](); delete frOffs[id]; delete S.frDocs[id]; } });
+  ids.forEach(id => { if (!frOffs[id]) frOffs[id] = DB.listenDoc('freelas', id, d => { S.frDocs[id] = d || { semana: id, linhas: [], pagos: {} }; renderDados(); }); });
+}
+const mesFreela = () => S.ui.frMes || diaComercial(agora()).slice(0, 7);
+const semDoDia = dia => segundaDe(diaDe(dia));
+const linhasDoDia = dia => (((S.frDocs[semDoDia(dia)] || {}).linhas) || []).filter(l => l.dia === dia);
+const mudaFreelas = (sem, fn) => DB.mutate('freelas', sem, c => { c = c || { semana: sem, linhas: [], pagos: {} }; c.linhas = c.linhas || []; c.pagos = c.pagos || {}; return fn(c) === false ? undefined : c; });
+const mudaLinhaFr = (sem, lid, fn) => mudaFreelas(sem, c => { const l = c.linhas.find(x => x.id === lid); if (!l) return false; fn(l, c); });
 function novaLinhaFr(c, funcao, dia, nome) {
   const v = freelaValores(); const ant = c.linhas.filter(x => x.funcao === funcao && x.pEnt).slice(-1)[0] || {};
   return { id: uid().slice(0, 8), nome: nome || '', funcao, dia, pEnt: ant.pEnt || '', pSai: ant.pSai || '', ent: '', sai: '', desloc: true, refeicao: true, vh: v[funcao] || v.outro, vd: v.desloc };
 }
+// quem ainda não chegou segue os valores atuais; na chegada o valor fica gravado na linha
+const valFr = l => { if (l.ent) return { vh: +l.vh || 0, vd: +l.vd || 0 }; const v = freelaValores(); return { vh: v[l.funcao] || v.outro, vd: v.desloc }; };
+const prevFreela = l => { const p = minutosFreela(l.pEnt, l.pSai); const x = valFr(l); return p ? Math.round(p / 60 * x.vh * 100) / 100 + (l.desloc !== false ? x.vd : 0) : 0; };
+// o que a noite custa: o real de quem já chegou, o previsto (combinado) de quem ainda não chegou
+const somaNoite = ls => ls.reduce((a, l) => { const k = contaFreela(l); if (l.ent) a.real += k.total; else a.prev += prevFreela(l); return a; }, { real: 0, prev: 0 });
+
+// ---- fases da lua (Meeus, Astronomical Algorithms, cap. 49), na hora do aparelho ----
+function luaFase(k, q) {
+  const T = k / 1236.85, rad = Math.PI / 180, s = Math.sin, c = Math.cos;
+  let jde = 2451550.09766 + 29.530588861 * k + 0.00015437 * T * T - 0.00000015 * T ** 3 + 0.00000000073 * T ** 4;
+  const E = 1 - 0.002516 * T - 0.0000074 * T * T;
+  const M = (2.5534 + 29.1053567 * k - 0.0000014 * T * T) * rad;
+  const Mp = (201.5643 + 385.81693528 * k + 0.0107582 * T * T + 0.00001238 * T ** 3) * rad;
+  const Fa = (160.7108 + 390.67050284 * k - 0.0016118 * T * T) * rad;
+  const Om = (124.7746 - 1.56375588 * k + 0.0020672 * T * T) * rad;
+  if (q === 0 || q === 2) {
+    const t = q === 0 ? [-0.40720, 0.17241, 0.01608, 0.01039, 0.00739, -0.00514, 0.00208] : [-0.40614, 0.17302, 0.01614, 0.01043, 0.00734, -0.00515, 0.00209];
+    jde += t[0] * s(Mp) + t[1] * E * s(M) + t[2] * s(2 * Mp) + t[3] * s(2 * Fa) + t[4] * E * s(Mp - M) + t[5] * E * s(Mp + M) + t[6] * E * E * s(2 * M);
+  } else {
+    jde += -0.62801 * s(Mp) + 0.17172 * E * s(M) - 0.01183 * E * s(Mp + M) + 0.00862 * s(2 * Mp) + 0.00804 * s(2 * Fa) + 0.00454 * E * s(Mp - M) + 0.00204 * E * E * s(2 * M);
+    const W = 0.00306 - 0.00038 * E * c(M) + 0.00026 * c(Mp) - 0.00002 * c(Mp - M) + 0.00002 * c(Mp + M) + 0.00002 * c(2 * Fa);
+    jde += q === 1 ? W : -W;
+  }
+  jde += -0.00017 * s(Om);
+  return new Date((jde - 2440587.5) * 86400000 - 69000);
+}
+const LUA_NOMES = ['Lua nova', 'Lua crescente', 'Lua cheia', 'Lua minguante'];
+// as fases principais perto de uma data (uma lunação antes até duas depois)
+function luasPerto(y, m) {
+  const k0 = Math.floor((y + (m - 0.5) / 12 - 2000) * 12.3685) - 1; const out = [];
+  for (let i = 0; i < 16; i++) { const k = k0 + Math.floor(i / 4), q = i % 4; const dt = luaFase(k + q / 4, q); out.push({ q, dt, dia: ymd(dt) }); }
+  return out.sort((a, b) => a.dt - b.dt);
+}
+const luasDoMes = ym => { const [y, m] = ym.split('-').map(Number); return luasPerto(y, m).filter(x => x.dia.slice(0, 7) === ym); };
+// fase em que a noite está (a última fase principal até as 21h do dia) e quanto da lua está iluminado
+function luaDoDia(dia) {
+  const [y, m] = dia.split('-').map(Number); const t = diaDe(dia).getTime() + 21 * 3600e3;
+  const ls = luasPerto(y, m); const ult = ls.filter(x => x.dt.getTime() <= t).pop() || ls[0];
+  const nova = ls.filter(x => x.q === 0 && x.dt.getTime() <= t).pop();
+  const idade = nova ? (t - nova.dt.getTime()) / 86400e3 : 0;
+  return { q: ult.q, desde: ult.dia, ilum: Math.round((1 - Math.cos(2 * Math.PI * idade / 29.530588861)) / 2 * 100) };
+}
+// desenho da lua como se vê no hemisfério sul (a crescente acende do lado esquerdo)
+function luaSvg(q, tam) {
+  const t = tam || 14, cl = '#fbbc04', es = '#5f6368';
+  const meia = lado => `<path d="M7 1 A6 6 0 0 ${lado} 7 13 Z" fill="${cl}"/>`;
+  const corpo = q === 0 ? `<circle cx="7" cy="7" r="6" fill="${es}"/>` : q === 2 ? `<circle cx="7" cy="7" r="6" fill="${cl}"/>` : `<circle cx="7" cy="7" r="6" fill="${es}"/>${meia(q === 1 ? 0 : 1)}`;
+  return `<svg class="lua" width="${t}" height="${t}" viewBox="0 0 14 14" aria-label="${LUA_NOMES[q]}">${corpo}<circle cx="7" cy="7" r="6" fill="none" stroke="${es}" stroke-width="1"/></svg>`;
+}
+// ---- feriados (nacionais e os de Belo Horizonte) ----
+function pascoa(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, mm = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * mm + 114; return new Date(y, Math.floor(n / 31) - 1, (n % 31) + 1);
+}
+function feriados(y) {
+  const f = {}, p = pascoa(y); const rel = n => { const d = new Date(p); d.setDate(d.getDate() + n); return ymd(d); };
+  [['01-01', 'Confraternização Universal'], ['04-21', 'Tiradentes'], ['05-01', 'Dia do Trabalho'], ['08-15', 'Assunção de Nossa Senhora (BH)'], ['09-07', 'Independência'], ['10-12', 'Nossa Senhora Aparecida'], ['11-02', 'Finados'], ['11-15', 'Proclamação da República'], ['11-20', 'Consciência Negra'], ['12-08', 'Imaculada Conceição (BH)'], ['12-25', 'Natal']].forEach(([d, n]) => { f[y + '-' + d] = n; });
+  f[rel(-48)] = 'Carnaval (ponto facultativo)'; f[rel(-47)] = 'Carnaval'; f[rel(-2)] = 'Sexta-feira Santa'; f[ymd(p)] = 'Páscoa'; f[rel(60)] = 'Corpus Christi';
+  return f;
+}
+const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const DIAS_DOM = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+const hhmmDe = dt => String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+
 function telaFreelas() {
   if (!ACESSO_TOTAL.includes((S.eu || {}).papel)) return '';
-  const sem = semanaFreela(); assinarFreelas(sem);
-  const d = S.freelas || { linhas: [], pagos: {} }; const linhas = d.linhas || []; const pagos = d.pagos || {}; const v = freelaValores(); const pode = podeSensivel();
-  const hoje = diaComercial(agora()); const fim = somaDias(sem, 6);
-  const nomes = [...new Set((cfg().freelaNomes || []).concat(linhas.map(l => l.nome)).filter(Boolean))];
-  let h = `<div class="card fr-card"><div class="entre" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">${ic('badge')} Freelas da semana</h2>
-    <div class="linha fr-sem"><button class="bt" data-a="frSemana" data-c="-7" title="Semana anterior">${ic('chevron_left')}</button><b>${ddmm(sem)} a ${ddmm(fim)}</b><button class="bt" data-a="frSemana" data-c="7" title="Próxima semana">${ic('chevron_right')}</button>${sem !== segundaDe(new Date(hoje + 'T12:00:00')) ? `<button class="bt" data-a="frSemana" data-c="0">Esta semana</button>` : ''}</div></div>
-    <p class="sub">Combine o dia, a função e o horário; na hora, toque em <b>Chegou</b> e em <b>Saiu</b> (dá para corrigir o horário). O valor sai das horas trabalhadas × a hora da função, mais o deslocamento do dia.</p>
-    <div class="fr-valores">${FREELA_FUNCOES.slice(0, 3).map(([k, l]) => `<span>${esc(l)} <b>${R(v[k])}/h</b></span>`).join('')}<span>Deslocamento <b>${R(v.desloc)}/dia</b></span><span>+ 1 refeição/dia</span>${pode ? `<button class="bt" data-a="frValores">${ic('edit')} Valores</button>` : ''}</div>
-    <div class="linha fr-add"><select class="inp" data-f="frDia">${DIAS_SEM.map((n, i) => { const s = somaDias(sem, i); return `<option value="${s}" ${(F.frDia || (hoje >= sem && hoje <= fim ? hoje : somaDias(sem, 4))) === s ? 'selected' : ''}>${n} ${ddmm(s)}</option>`; }).join('')}</select>
-    <select class="inp" data-f="frFuncao">${FREELA_FUNCOES.map(([k, l]) => `<option value="${k}" ${(F.frFuncao || 'chapa') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-    <button class="bt pri" data-a="frAdd">${ic('person_add')} Freela</button><button class="bt" data-a="frPadrao" title="Sexta, sábado e domingo: chapa, fritadeira e atendente">${ic('event_repeat')} Fim de semana padrão</button></div>
-    <datalist id="frNomes">${nomes.map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
-  if (!linhas.length) h += `<div class="sub fr-vazio">Nenhum freela nesta semana. Use <b>Fim de semana padrão</b> (chapa, fritadeira e atendente de sexta a domingo) ou acrescente um a um.</div>`;
-  DIAS_SEM.forEach((n, i) => {
-    const s = somaDias(sem, i); const ls = linhas.filter(l => l.dia === s); if (!ls.length) return;
-    const tDia = ls.reduce((a, l) => a + contaFreela(l).total, 0);
-    h += `<div class="fr-dia ${s === hoje ? 'hoje' : ''}"><div class="entre fr-dia-t"><b>${n} ${ddmm(s)}${s === hoje ? ' · hoje' : ''}</b><span>${R(tDia)}</span></div>`;
-    h += ls.map(l => {
-      const k = contaFreela(l); const fn = (FREELA_FUNCOES.find(x => x[0] === l.funcao) || [, 'Freela'])[1];
-      return `<div class="fr-linha ${k.aberto ? 'aberto' : ''}">
-        <div class="fr-l1"><input class="inp fr-nome" list="frNomes" placeholder="Nome do freela" value="${esc(l.nome)}" data-ch="frCampo" data-id="${l.id}" data-k="nome" autocomplete="off">
-        <select class="inp fr-fn" data-ch="frCampo" data-id="${l.id}" data-k="funcao">${FREELA_FUNCOES.map(([kk, ll]) => `<option value="${kk}" ${l.funcao === kk ? 'selected' : ''}>${ll}</option>`).join('')}</select>
-        <button class="bt fr-x" data-a="frTirar" data-id="${l.id}" title="Tirar esta linha">${ic('close')}</button></div>
-        <div class="fr-l2"><label>Combinado <input class="inp" type="time" value="${esc(l.pEnt)}" data-ch="frCampo" data-id="${l.id}" data-k="pEnt"> às <input class="inp" type="time" value="${esc(l.pSai)}" data-ch="frCampo" data-id="${l.id}" data-k="pSai"></label>
-        <span class="fr-real">${l.ent ? `<label>Chegou <input class="inp" type="time" value="${esc(l.ent)}" data-ch="frCampo" data-id="${l.id}" data-k="ent"></label>` : `<button class="bt verde" data-a="frMarca" data-id="${l.id}" data-c="ent">${ic('login')} Chegou</button>`}
-        ${l.ent ? (l.sai ? `<label>Saiu <input class="inp" type="time" value="${esc(l.sai)}" data-ch="frCampo" data-id="${l.id}" data-k="sai"></label>` : `<button class="bt" data-a="frMarca" data-id="${l.id}" data-c="sai">${ic('logout')} Saiu</button>`) : ''}</span></div>
-        <div class="fr-l3"><label class="fr-ck"><input type="checkbox" ${l.desloc !== false ? 'checked' : ''} data-ch="frCheck" data-id="${l.id}" data-k="desloc"> Deslocamento</label><label class="fr-ck"><input type="checkbox" ${l.refeicao !== false ? 'checked' : ''} data-ch="frCheck" data-id="${l.id}" data-k="refeicao"> Refeição</label>
-        <span class="fr-conta">${l.ent ? (k.aberto ? `trabalhando desde ${esc(l.ent)}` : `${txtHoras(k.min)} × ${R(l.vh)}${k.desl ? ' + ' + R(k.desl) : ''} = <b>${R(k.total)}</b>`) : (k.prev ? `previsto ${txtHoras(k.prev)} ≈ ${R(Math.round(k.prev / 60 * l.vh * 100) / 100 + (l.desloc !== false ? +l.vd || 0 : 0))}` : `${esc(fn)} · ${R(l.vh)}/h`)}</span></div></div>`;
-    }).join('') + '</div>';
+  const ym = mesFreela(); const [y, m] = ym.split('-').map(Number);
+  const pri = new Date(y, m - 1, 1), nDias = new Date(y, m, 0).getDate(), vazio = pri.getDay();
+  const dias = []; for (let i = 1; i <= nDias; i++) dias.push(ymd(new Date(y, m - 1, i)));
+  const sems = [...new Set(dias.map(semDoDia))]; assinarFreelas(sems);
+  const hoje = diaComercial(agora()); const fer = feriados(y); const luaDia = {}; luasDoMes(ym).forEach(x => { luaDia[x.dia] = x; });
+  const v = freelaValores(); const pode = podeSensivel(); const mesHoje = hoje.slice(0, 7);
+  let mesReal = 0, mesPrev = 0, noites = 0;
+  let h = `<div class="card fr-card"><div class="entre" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">${ic('badge')} Freelas</h2>${ym !== mesHoje ? `<button class="bt" data-a="frMes" data-c="0">Este mês</button>` : ''}</div>
+    <p class="sub">Toque no dia para escalar os freelas da noite, o horário combinado e o real. A soma do que pagar sai sozinha.</p>
+    <div class="fc"><div class="fc-cab"><button class="bt fc-nav" data-a="frMes" data-c="-1" title="Mês anterior">${ic('chevron_left')}</button><div class="fc-tit"><span>${MESES[m - 1]}</span><span>${y}</span></div><button class="bt fc-nav" data-a="frMes" data-c="1" title="Próximo mês">${ic('chevron_right')}</button></div>
+    <div class="fc-grade">${['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'].map((n, i) => `<div class="fc-sem ${i === 0 ? 'ver' : ''}">${n}</div>`).join('')}`;
+  for (let i = 0; i < vazio; i++) h += '<div class="fc-vazio"></div>';
+  dias.forEach((s, i) => {
+    const ls = linhasDoDia(s); const t = somaNoite(ls); const dw = (vazio + i) % 7; const lua = luaDia[s];
+    if (ls.length) { noites++; mesReal += t.real; mesPrev += t.prev; }
+    const nomes = ls.map(l => (l.nome || '').trim().split(' ')[0]).filter(Boolean);
+    h += `<button class="fc-dia ${dw === 0 || fer[s] ? 'ver' : ''} ${s === hoje ? 'hoje' : ''} ${ls.length ? 'tem' : ''} ${s < hoje ? 'passou' : ''}" data-a="frDia" data-c="${s}" title="${esc((fer[s] ? fer[s] + ' · ' : '') + (lua ? LUA_NOMES[lua.q] + ' às ' + hhmmDe(lua.dt) : ''))}">
+      <span class="fc-num">${i + 1}</span>${lua ? `<span class="fc-lua">${luaSvg(lua.q, 13)}</span>` : ''}
+      ${ls.length ? `<span class="fc-info"><span class="fc-q">${ic('person')}${ls.length}</span><span class="fc-v">${t.real ? 'R$ ' + Math.round(t.real) : t.prev ? '≈' + Math.round(t.prev) : ''}</span></span>${nomes.length ? `<span class="fc-nomes">${esc(nomes.join(', '))}</span>` : ''}` : ''}</button>`;
   });
-  // a pagar por pessoa na semana
-  const porNome = {}; linhas.filter(l => l.ent).forEach(l => { const nm = (l.nome || '').trim() || '(sem nome)'; const p = porNome[nm] = porNome[nm] || { dias: 0, min: 0, desl: 0, total: 0, ref: 0, abertos: 0 }; const k = contaFreela(l); p.dias++; p.min += k.min; p.desl += k.desl; p.total += k.total; if (l.refeicao !== false) p.ref++; if (k.aberto) p.abertos++; });
-  const gente = Object.keys(porNome).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  if (gente.length) {
+  const resto = (7 - (vazio + nDias) % 7) % 7; for (let i = 0; i < resto; i++) h += '<div class="fc-vazio"></div>';
+  h += `</div><div class="fc-leg">${ic('person')} freelas da noite · R$ já trabalhado · ≈ combinado · em vermelho: domingos e feriados</div></div>`;
+  if (noites) h += `<div class="fc-mesTot"><span>${noites} noite${noites === 1 ? '' : 's'} com freela em ${MESES[m - 1].toLowerCase()}</span><b>${R(mesReal)}${mesPrev ? ` <small>+ ${R(mesPrev)} combinado</small>` : ''}</b></div>`;
+  // a pagar: o pagamento continua por semana (segunda a domingo), como no grupo
+  sems.forEach(sem => {
+    const d = S.frDocs[sem]; if (!d) return; const linhas = d.linhas || []; const pagos = d.pagos || {};
+    const porNome = {}; linhas.filter(l => l.ent).forEach(l => { const nm = (l.nome || '').trim() || '(sem nome)'; const p = porNome[nm] = porNome[nm] || { dias: 0, min: 0, desl: 0, total: 0, ref: 0, abertos: 0 }; const k = contaFreela(l); p.dias++; p.min += k.min; p.desl += k.desl; p.total += k.total; if (l.refeicao !== false) p.ref++; if (k.aberto) p.abertos++; });
+    const gente = Object.keys(porNome).sort((a, b) => a.localeCompare(b, 'pt-BR')); if (!gente.length) return;
     const tot = gente.reduce((a, nm) => a + porNome[nm].total, 0); const falta = gente.filter(nm => !pagos[norm(nm)]).reduce((a, nm) => a + porNome[nm].total, 0);
-    h += `<div class="secao-t">A pagar na semana</div><table class="tab fr-tab"><tr><th>Freela</th><th class="n">Dias</th><th class="n">Horas</th><th class="n">Total</th><th></th></tr>${gente.map(nm => { const p = porNome[nm]; const pg = pagos[norm(nm)]; return `<tr class="${pg ? 'fr-pago' : ''}"><td>${esc(nm)}<div class="sub">${p.ref} refeiç${p.ref === 1 ? 'ão' : 'ões'}${p.desl ? ' · desloc. ' + R(p.desl) : ''}${p.abertos ? ' · ' + p.abertos + ' sem saída' : ''}</div></td><td class="n">${p.dias}</td><td class="n">${txtHoras(p.min)}</td><td class="n"><b>${R(p.total)}</b></td><td class="n">${pode ? `<button class="bt ${pg ? 'ton' : ''}" data-a="frPago" data-c="${esc(nm)}" title="${pg ? 'Pago por ' + esc(pg.por) + ' em ' + dataBR(pg.em) : 'Marcar como pago'}">${ic(pg ? 'check_circle' : 'payments')} ${pg ? 'Pago' : 'Pagar'}</button>` : (pg ? 'Pago' : '')}</td></tr>`; }).join('')}
+    h += `<div class="secao-t">A pagar · semana ${ddmm(sem)} a ${ddmm(somaDias(sem, 6))}</div><table class="tab fr-tab"><tr><th>Freela</th><th class="n">Dias</th><th class="n">Horas</th><th class="n">Total</th><th></th></tr>${gente.map(nm => { const p = porNome[nm]; const pg = pagos[norm(nm)]; return `<tr class="${pg ? 'fr-pago' : ''}"><td>${esc(nm)}<div class="sub">${p.ref} refeiç${p.ref === 1 ? 'ão' : 'ões'}${p.desl ? ' · desloc. ' + R(p.desl) : ''}${p.abertos ? ' · ' + p.abertos + ' sem saída' : ''}</div></td><td class="n">${p.dias}</td><td class="n">${txtHoras(p.min)}</td><td class="n"><b>${R(p.total)}</b></td><td class="n">${pode ? `<button class="bt ${pg ? 'ton' : ''}" data-a="frPago" data-s="${sem}" data-c="${esc(nm)}" title="${pg ? 'Pago por ' + esc(pg.por) + ' em ' + dataBR(pg.em) : 'Marcar como pago'}">${ic(pg ? 'check_circle' : 'payments')} ${pg ? 'Pago' : 'Pagar'}</button>` : (pg ? 'Pago' : '')}</td></tr>`; }).join('')}
       <tr><td><b>Total da semana</b></td><td></td><td></td><td class="n"><b>${R(tot)}</b></td><td class="n sub">${falta > 0.004 ? 'falta ' + R(falta) : 'tudo pago'}</td></tr></table>`;
-  }
+  });
+  // rodapé: a dinâmica de pagamento e os ciclos da lua do mês
+  const luas = luasDoMes(ym);
+  h += `<div class="fc-rodape"><div class="fc-r-t">Dinâmica de pagamento atual</div>
+    <div class="fr-valores"><span>Atendente <b>${R(v.atendente)}/h</b></span><span>Fritadeira <b>${R(v.fritadeira)}/h</b></span><span>Chapa <b>${R(v.chapa)}/h</b></span><span>+ <b>${R(v.desloc)}</b> de deslocamento por dia</span><span>+ 1 refeição</span>${pode ? `<button class="bt" data-a="frValores">${ic('edit')} Valores</button>` : ''}</div>
+    <div class="fc-r-t">Ciclos da lua em ${MESES[m - 1].toLowerCase()}</div>
+    <div class="fc-luas">${luas.map(x => `<span class="fc-l">${luaSvg(x.q, 18)}<span><b>${LUA_NOMES[x.q]}</b><small>${DIAS_DOM[x.dt.getDay()].slice(0, 3).toLowerCase()} ${ddmm(x.dia)} às ${hhmmDe(x.dt)}</small></span></span>`).join('')}</div>
+    <p class="sub fc-r-txt">A lua dá uma volta completa em cerca de 29 dias e meio: nova, crescente, cheia e minguante, perto de 7 dias em cada fase. Na lua nova a noite é a mais escura; na cheia, a mais clara. Os horários são os de Brasília.</p></div>`;
   return h + '</div>';
 }
-A.frSemana = d => { const n = +d.c; S.ui.frSemana = n ? somaDias(semanaFreela(), n) : null; F.frDia = null; render(); };
-A.frAdd = () => { const sem = semanaFreela(); const dia = F.frDia || (() => { const h = diaComercial(agora()); return h >= sem && h <= somaDias(sem, 6) ? h : somaDias(sem, 4); })(); const fn = F.frFuncao || 'chapa'; return mudaFreelas(c => { c.linhas.push(novaLinhaFr(c, fn, dia)); }); };
-A.frPadrao = () => { const sem = semanaFreela(); return mudaFreelas(c => { let n = 0; [4, 5, 6].forEach(i => { const dia = somaDias(sem, i); ['fritadeira', 'chapa', 'atendente'].forEach(fn => { if (c.linhas.some(l => l.dia === dia && l.funcao === fn)) return; const ant = c.linhas.filter(l => l.funcao === fn && l.nome).slice(-1)[0]; c.linhas.push(novaLinhaFr(c, fn, dia, ant ? ant.nome : '')); n++; }); }); if (!n) { toast('O fim de semana padrão já está na lista'); return false; } c.linhas.sort((a, b) => a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0); }); };
-A.frTirar = d => { const l = ((S.freelas || {}).linhas || []).find(x => x.id === d.id); if (l && l.ent && !confirm('Este freela já tem chegada marcada. Tirar mesmo assim?')) return; return mudaFreelas(c => { c.linhas = c.linhas.filter(x => x.id !== d.id); }); };
-A.frMarca = d => mudaLinhaFr(d.id, l => { l[d.c] = hhmmAgora(); l[d.c + 'Por'] = quem(); });
+// linha de um freela na noite (dentro da janela do dia)
+function linhaFr(l, sem) {
+  const k = contaFreela(l); const fn = (FREELA_FUNCOES.find(x => x[0] === l.funcao) || [, 'Freela'])[1]; const at = `data-id="${l.id}" data-s="${sem}"`;
+  return `<div class="fr-linha ${k.aberto ? 'aberto' : ''}">
+    <div class="fr-l1"><input class="inp fr-nome" list="frNomes" placeholder="Nome do freela" value="${esc(l.nome)}" data-ch="frCampo" ${at} data-k="nome" autocomplete="off">
+    <select class="inp fr-fn" data-ch="frCampo" ${at} data-k="funcao">${FREELA_FUNCOES.map(([kk, ll]) => `<option value="${kk}" ${l.funcao === kk ? 'selected' : ''}>${ll}</option>`).join('')}</select>
+    <button class="bt fr-x" data-a="frTirar" ${at} title="Tirar este freela">${ic('close')}</button></div>
+    <div class="fr-l2"><span class="fr-rot">Combinado</span><input class="inp" type="time" value="${esc(l.pEnt)}" data-ch="frCampo" ${at} data-k="pEnt"><span class="fr-rot">às</span><input class="inp" type="time" value="${esc(l.pSai)}" data-ch="frCampo" ${at} data-k="pSai"></div>
+    <div class="fr-l2"><span class="fr-rot">Real</span>${l.ent ? `<input class="inp" type="time" value="${esc(l.ent)}" data-ch="frCampo" ${at} data-k="ent">` : `<button class="bt verde" data-a="frMarca" ${at} data-c="ent">${ic('login')} Chegou</button>`}
+    ${l.ent ? `<span class="fr-rot">às</span>` + (l.sai ? `<input class="inp" type="time" value="${esc(l.sai)}" data-ch="frCampo" ${at} data-k="sai">` : `<button class="bt" data-a="frMarca" ${at} data-c="sai">${ic('logout')} Saiu</button>`) : ''}</div>
+    <div class="fr-l3"><label class="fr-ck"><input type="checkbox" ${l.desloc !== false ? 'checked' : ''} data-ch="frCheck" ${at} data-k="desloc"> Deslocamento</label><label class="fr-ck"><input type="checkbox" ${l.refeicao !== false ? 'checked' : ''} data-ch="frCheck" ${at} data-k="refeicao"> Refeição</label>
+    <span class="fr-conta">${l.ent ? (k.aberto ? `trabalhando desde ${esc(l.ent)}` : `${txtHoras(k.min)} × ${R(l.vh)}${k.desl ? ' + ' + R(k.desl) : ''} = <b>${R(k.total)}</b>`) : (k.prev ? `combinado ${txtHoras(k.prev)} ≈ <b>${R(prevFreela(l))}</b>` : `${esc(fn)} · ${R(valFr(l).vh)}/h`)}</span></div></div>`;
+}
+function janelaDia(dia) {
+  const sem = semDoDia(dia); if (!frOffs[sem]) assinarFreelas(Object.keys(frOffs).concat(sem));
+  const ls = linhasDoDia(dia); const t = somaNoite(ls); const fer = feriados(+dia.slice(0, 4))[dia]; const lua = luaDoDia(dia);
+  const nomes = [...new Set((cfg().freelaNomes || []).concat(ls.map(l => l.nome)).filter(Boolean))];
+  let h = `<div class="entre fd-cab"><h2 style="margin:0">${DIAS_DOM[diaDe(dia).getDay()]}, ${ddmm(dia)}</h2><button class="bt fr-x" data-a="fecharModal" title="Fechar">${ic('close')}</button></div>
+    <div class="fd-info">${fer ? `<span class="fd-fer">${ic('event')} ${esc(fer)}</span>` : ''}<span>${luaSvg(lua.q, 16)} ${LUA_NOMES[lua.q]} desde ${ddmm(lua.desde)} · ${lua.ilum}% iluminada</span></div>
+    <datalist id="frNomes">${nomes.map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
+  h += ls.length ? `<div class="fr-dia">${ls.map(l => linhaFr(l, sem)).join('')}</div>` : `<div class="sub fr-vazio">Ninguém escalado nesta noite. Use <b>Noite padrão</b> (chapa, fritadeira e atendente) ou acrescente um a um.</div>`;
+  h += `<div class="linha fr-add"><select class="inp" data-f="frFuncao">${FREELA_FUNCOES.map(([k, l]) => `<option value="${k}" ${(F.frFuncao || 'chapa') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <button class="bt pri" data-a="frAdd" data-c="${dia}">${ic('person_add')} Freela</button><button class="bt" data-a="frPadrao" data-c="${dia}" title="Chapa, fritadeira e atendente">${ic('event_repeat')} Noite padrão</button></div>`;
+  if (ls.length) h += `<div class="fd-total"><span>A pagar nesta noite</span><b>${R(t.real + t.prev)}</b>${t.prev && t.real ? `<small>${R(t.real)} já trabalhado + ${R(t.prev)} combinado</small>` : t.prev ? `<small>pelo horário combinado; acerta quando marcar a chegada e a saída</small>` : ''}</div>`;
+  return h;
+}
+A.frMes = d => { const n = +d.c; if (!n) S.ui.frMes = null; else { const [y, m] = mesFreela().split('-').map(Number); const dt = new Date(y, m - 1 + n, 1); S.ui.frMes = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0'); } render(); };
+A.frDia = d => { const dia = d.c; abrirModal({ render: () => janelaDia(dia) }); };
+A.frAdd = d => { const dia = d.c; const fn = F.frFuncao || 'chapa'; return mudaFreelas(semDoDia(dia), c => { c.linhas.push(novaLinhaFr(c, fn, dia)); }); };
+A.frPadrao = d => { const dia = d.c; return mudaFreelas(semDoDia(dia), c => { let n = 0; ['chapa', 'fritadeira', 'atendente'].forEach(fn => { if (c.linhas.some(l => l.dia === dia && l.funcao === fn)) return; const ant = c.linhas.filter(l => l.funcao === fn && l.nome).slice(-1)[0]; c.linhas.push(novaLinhaFr(c, fn, dia, ant ? ant.nome : '')); n++; }); if (!n) { toast('A noite padrão já está escalada'); return false; } c.linhas.sort((a, b) => a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0); }); };
+A.frTirar = d => { const l = ((S.frDocs[d.s] || {}).linhas || []).find(x => x.id === d.id); if (l && l.ent && !confirm('Este freela já tem chegada marcada. Tirar mesmo assim?')) return; return mudaFreelas(d.s, c => { c.linhas = c.linhas.filter(x => x.id !== d.id); }); };
+A.frMarca = d => mudaLinhaFr(d.s, d.id, l => { if (d.c === 'ent') Object.assign(l, valFr(Object.assign({}, l, { ent: '' }))); l[d.c] = hhmmAgora(); l[d.c + 'Por'] = quem(); });
 CH.frCampo = (el, d) => {
   const val = el.value.trim();
-  return mudaLinhaFr(d.id, l => {
+  return mudaLinhaFr(d.s, d.id, l => {
     if (d.k === 'funcao') { l.funcao = val; if (!l.ent) l.vh = freelaValores()[val] || freelaValores().outro; return; }
     l[d.k] = val;
   }).then(() => { if (d.k === 'nome' && val && !(cfg().freelaNomes || []).some(n => norm(n) === norm(val))) DB.mutate('config', 'main', c => { c.freelaNomes = (c.freelaNomes || []).concat(val).slice(-40); return c; }).catch(() => {}); });
 };
-CH.frCheck = (el, d) => mudaLinhaFr(d.id, l => { l[d.k] = el.checked; });
+CH.frCheck = (el, d) => mudaLinhaFr(d.s, d.id, l => { l[d.k] = el.checked; });
 A.frPago = d => {
   if (!podeSensivel()) { toast('Só o sócio gestor marca o pagamento'); return; }
-  const k = norm(d.c); const ja = ((S.freelas || {}).pagos || {})[k];
+  const k = norm(d.c); const doc = S.frDocs[d.s] || {}; const ja = (doc.pagos || {})[k];
   if (ja && !confirm('Desmarcar o pagamento de ' + d.c + '?')) return;
-  const total = ((S.freelas || {}).linhas || []).filter(l => l.ent && (((l.nome || '').trim() || '(sem nome)') === d.c)).reduce((a, l) => a + contaFreela(l).total, 0);
-  return mudaFreelas(c => { if (ja) delete c.pagos[k]; else c.pagos[k] = { em: agora(), por: quem(), valor: Math.round(total * 100) / 100 }; }).then(() => toast(ja ? 'Pagamento desmarcado' : d.c + ': pago ' + R(total)));
+  const total = (doc.linhas || []).filter(l => l.ent && (((l.nome || '').trim() || '(sem nome)') === d.c)).reduce((a, l) => a + contaFreela(l).total, 0);
+  return mudaFreelas(d.s, c => { if (ja) delete c.pagos[k]; else c.pagos[k] = { em: agora(), por: quem(), valor: Math.round(total * 100) / 100 }; }).then(() => toast(ja ? 'Pagamento desmarcado' : d.c + ': pago ' + R(total)));
 };
 A.frValores = () => {
   if (!podeSensivel()) { toast('Só o sócio gestor muda os valores'); return; }
   const v = freelaValores(); ['chapa', 'fritadeira', 'atendente', 'outro', 'desloc'].forEach(k => { F['frv_' + k] = String(v[k]).replace('.', ','); });
   abrirModal({
     render: () => `<h2>Valores dos freelas</h2><p class="sub">Valem para as linhas novas. As que já existem guardam o valor do dia em que foram criadas (menos as que ainda não começaram, se a função mudar).</p>
-      ${campo('Chapa (R$ por hora)', 'frv_chapa', '20', 'decimal')}${campo('Fritadeira (R$ por hora)', 'frv_fritadeira', '16', 'decimal')}${campo('Atendente de mesa (R$ por hora)', 'frv_atendente', '15', 'decimal')}${campo('Outra função (R$ por hora)', 'frv_outro', '15', 'decimal')}${campo('Deslocamento (R$ por dia)', 'frv_desloc', '20', 'decimal')}
+      ${campo('Chapa (R$ por hora)', 'frv_chapa', '20', 'decimal')}${campo('Fritadeira (R$ por hora)', 'frv_fritadeira', '16', 'decimal')}${campo('Atendente de mesa (R$ por hora)', 'frv_atendente', '15', 'decimal')}${campo('Outra função (R$ por hora)', 'frv_outro', '15', 'decimal')}${campo('Deslocamento (R$ por dia)', 'frv_desloc', '25', 'decimal')}
       <div class="linha"><button class="bt" data-a="fecharModal">Cancelar</button><button class="bt pri" data-a="okFrv">${ic('save')} Salvar</button></div>`,
     async okFrv() {
       const n = {}; for (const k of ['chapa', 'fritadeira', 'atendente', 'outro', 'desloc']) { const x = +String(F['frv_' + k] || '').replace(',', '.'); if (!(x >= 0)) { toast('Valor inválido'); return; } n[k] = Math.round(x * 100) / 100; }
