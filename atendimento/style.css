@@ -1379,3 +1379,29 @@ body.tv-ajusta .tv-vazia{height:auto;min-height:40vh}
 .pd .pd-tg{width:32px;height:32px;margin:-6px -6px -6px 0}
 .pd.fechado{gap:6px}
 .pd.fechado .linha{gap:6px}
+/* v33 (04/12): botao Check geral nao estoura; freelas da semana em Equipe e loja */
+.lc-barra .bt{flex:1 1 auto;min-width:max-content}
+.fr-card{margin-top:12px}
+.fr-sem{gap:6px}.fr-sem .bt{min-height:34px;padding:4px 10px}
+.fr-valores{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:13px;color:var(--txt2);margin:4px 0 12px}
+.fr-valores b{color:var(--txt)}.fr-valores .bt{min-height:32px;padding:4px 12px;font-size:13px}
+.fr-add{margin-bottom:8px}.fr-add select{flex:1 1 140px;min-width:0;width:auto}
+.fr-vazio{padding:12px 0}
+.fr-dia{border:1px solid var(--borda);border-radius:12px;margin-top:10px;overflow:hidden}
+.fr-dia.hoje{border-color:var(--azul)}
+.fr-dia-t{padding:8px 12px;background:var(--azul-cl);font-size:14px}
+.fr-linha{padding:10px 12px;border-top:1px solid var(--borda);display:flex;flex-direction:column;gap:8px}
+.fr-linha.aberto{background:#e6f4ea}
+.fr-l1,.fr-l2,.fr-l3{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fr-l1{flex-wrap:nowrap}.fr-nome{flex:3 1 0;min-width:0}.fr-fn{flex:2 1 0;min-width:0;width:auto}.fr-x{flex:none}
+.fr-x{min-height:36px;padding:4px 8px}
+.fr-l2 label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--txt2);flex-wrap:wrap}
+.fr-l2 input[type=time]{width:auto;min-height:36px;padding:4px 8px}
+.fr-real{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.fr-real .bt{min-height:36px;padding:4px 14px}
+.fr-ck{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--txt2)}
+.fr-conta{margin-left:auto;font-size:13px;color:var(--txt2)}.fr-conta b{color:var(--txt)}
+.fr-tab .bt{min-height:32px;padding:4px 10px;font-size:13px}
+.fr-tab tr.fr-pago td{color:var(--txt2)}
+.fr-tab td{word-break:normal;overflow-wrap:normal}.fr-tab td .sub{font-size:12px}
+@media(max-width:430px){.fr-conta{margin-left:0;width:100%}.fr-tab th:nth-child(2),.fr-tab td:nth-child(2){display:none}.fr-tab .bt .ms{display:none}.fr-tab td,.fr-tab th{padding:6px 4px}.fr-tab{font-size:13px}}

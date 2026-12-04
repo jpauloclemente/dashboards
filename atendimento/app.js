@@ -869,7 +869,7 @@ async function chegadaTeste() {
 // teste apaga o que ficou de testes anteriores (mesas, cards da TV, pedidos, vendas, consumo, conferências, jornada,
 // compras, clientes e fretes) e zera a numeração dos pedidos. Fica só o que faz a loja funcionar: equipe e cardápio.
 // Só roda na loja de ensaio; a loja real nunca passa por aqui.
-const COLS_TESTE = ['mesas', 'cards', 'delivery', 'vendas', 'consumo', 'conferencias', 'jornada', 'compras', 'listacfg', 'resumos', 'clientes', 'fretes', 'comprovantes', 'ranking', 'relatos'];
+const COLS_TESTE = ['mesas', 'cards', 'delivery', 'vendas', 'consumo', 'conferencias', 'jornada', 'compras', 'listacfg', 'resumos', 'clientes', 'fretes', 'comprovantes', 'ranking', 'relatos', 'freelas'];
 async function limparLojaTeste() {
   if (!MODO_TESTE || LOJA === 'st1') return 0;
   let n = 0;
@@ -4614,7 +4614,7 @@ function telaEquipe() {
     ${campo('WhatsApp da casa', 'lWa', '31 9…', 'tel')}${campo('Endereço de retirada (Uber Flash)', 'lEnd', '')}${campo('Chave PIX', 'lPix', '')}${campo('Nome no PIX', 'lPixNome', '')}${campo('Cidade do PIX', 'lPixCid', '')}
     ${campo('InfiniteTag', 'lTag', 'seutrem')}${campo('Número de mesas', 'lMesas', '14', 'numeric')}${campo('Bebida com o prato entra em (min)', 'lMin', '15', 'numeric')}
     <button class="bt pri" data-a="salvarLoja">${ic('save')} Salvar</button>
-    <p class="sub" style="margin-top:12px">Dados: ${DB.modo === 'nuvem' ? 'nuvem (Firebase)' : 'modo local (ensaio)'} · loja ${esc(LOJA)}</p></div>` : avisoGestor('Dados da loja (WhatsApp, PIX, mesas)')}</div>`;
+    <p class="sub" style="margin-top:12px">Dados: ${DB.modo === 'nuvem' ? 'nuvem (Firebase)' : 'modo local (ensaio)'} · loja ${esc(LOJA)}</p></div>` : avisoGestor('Dados da loja (WhatsApp, PIX, mesas)')}</div>${telaFreelas()}`;
 }
 // JP assume o papel de gestor com o próprio código (só aparece enquanto não há gestor e só para ele)
 A.assumirGestor = () => pedirPIN('Assumir sócio gestor do sistema', SOCIOS, async p => {
@@ -4881,7 +4881,115 @@ function modalExtra(p) {
     }
   });
 }
-
+// ================= freelas da semana (JP, 04/12/2026) =================
+// Em Equipe e loja: os freelas da semana (função, dia, horário combinado), a chegada e a saída marcadas na hora e o
+// cálculo do que pagar a cada um: horas trabalhadas × valor da hora da função + deslocamento do dia. A refeição do dia
+// só se conta (não vira dinheiro). Coleção `freelas`, um doc por semana (id = a segunda-feira, aaaa-mm-dd):
+// { semana, linhas:[{id, nome, funcao, dia, pEnt, pSai, ent, sai, desloc, refeicao, vh, vd}], pagos:{nome: {em, por, valor}} }.
+// O valor da hora e o do deslocamento ficam gravados na linha quando ela nasce: mudar os valores não mexe em semana passada.
+const FREELA_FUNCOES = [['chapa', 'Chapa'], ['fritadeira', 'Fritadeira'], ['atendente', 'Atendente de mesa'], ['outro', 'Outra função']];
+const FREELA_PADRAO = { chapa: 20, fritadeira: 16, atendente: 15, outro: 15, desloc: 20 };
+const DIAS_SEM = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
+const freelaValores = () => Object.assign({}, FREELA_PADRAO, cfg().freelaValores || {});
+const diaDe = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
+const segundaDe = dt => { const d = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return ymd(d); };
+const somaDias = (s, n) => { const d = diaDe(s); d.setDate(d.getDate() + n); return ymd(d); };
+const ddmm = s => s.slice(8, 10) + '/' + s.slice(5, 7);
+const hhmmAgora = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+const minDe = t => { const m = /^(\d{1,2}):(\d{2})$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
+// minutos entre entrada e saída; saída menor que a entrada = passou da meia-noite
+const minutosFreela = (a, b) => { const x = minDe(a), y = minDe(b); if (x == null || y == null) return 0; let d = y - x; if (d < 0) d += 1440; return d; };
+const txtHoras = m => Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0');
+function contaFreela(l) {
+  const min = minutosFreela(l.ent, l.sai); const veio = !!l.ent;
+  const horas = Math.round(min / 60 * l.vh * 100) / 100; const desl = veio && l.desloc !== false ? (+l.vd || 0) : 0;
+  return { min, horas, desl, total: Math.round((horas + desl) * 100) / 100, prev: minutosFreela(l.pEnt, l.pSai), aberto: veio && !l.sai };
+}
+let frOff = null, frSem = null; S.freelas = null;
+function assinarFreelas(id) { if (frSem === id) return; frSem = id; if (frOff) frOff(); S.freelas = null; frOff = DB.listenDoc('freelas', id, d => { S.freelas = d; renderDados(); }); }
+const semanaFreela = () => S.ui.frSemana || segundaDe(new Date(diaComercial(agora()) + 'T12:00:00'));
+const mudaFreelas = fn => { const id = semanaFreela(); return DB.mutate('freelas', id, c => { c = c || { semana: id, linhas: [], pagos: {} }; c.linhas = c.linhas || []; c.pagos = c.pagos || {}; return fn(c) === false ? undefined : c; }); };
+const mudaLinhaFr = (lid, fn) => mudaFreelas(c => { const l = c.linhas.find(x => x.id === lid); if (!l) return false; fn(l, c); });
+function novaLinhaFr(c, funcao, dia, nome) {
+  const v = freelaValores(); const ant = c.linhas.filter(x => x.funcao === funcao && x.pEnt).slice(-1)[0] || {};
+  return { id: uid().slice(0, 8), nome: nome || '', funcao, dia, pEnt: ant.pEnt || '', pSai: ant.pSai || '', ent: '', sai: '', desloc: true, refeicao: true, vh: v[funcao] || v.outro, vd: v.desloc };
+}
+function telaFreelas() {
+  if (!ACESSO_TOTAL.includes((S.eu || {}).papel)) return '';
+  const sem = semanaFreela(); assinarFreelas(sem);
+  const d = S.freelas || { linhas: [], pagos: {} }; const linhas = d.linhas || []; const pagos = d.pagos || {}; const v = freelaValores(); const pode = podeSensivel();
+  const hoje = diaComercial(agora()); const fim = somaDias(sem, 6);
+  const nomes = [...new Set((cfg().freelaNomes || []).concat(linhas.map(l => l.nome)).filter(Boolean))];
+  let h = `<div class="card fr-card"><div class="entre" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">${ic('badge')} Freelas da semana</h2>
+    <div class="linha fr-sem"><button class="bt" data-a="frSemana" data-c="-7" title="Semana anterior">${ic('chevron_left')}</button><b>${ddmm(sem)} a ${ddmm(fim)}</b><button class="bt" data-a="frSemana" data-c="7" title="Próxima semana">${ic('chevron_right')}</button>${sem !== segundaDe(new Date(hoje + 'T12:00:00')) ? `<button class="bt" data-a="frSemana" data-c="0">Esta semana</button>` : ''}</div></div>
+    <p class="sub">Combine o dia, a função e o horário; na hora, toque em <b>Chegou</b> e em <b>Saiu</b> (dá para corrigir o horário). O valor sai das horas trabalhadas × a hora da função, mais o deslocamento do dia.</p>
+    <div class="fr-valores">${FREELA_FUNCOES.slice(0, 3).map(([k, l]) => `<span>${esc(l)} <b>${R(v[k])}/h</b></span>`).join('')}<span>Deslocamento <b>${R(v.desloc)}/dia</b></span><span>+ 1 refeição/dia</span>${pode ? `<button class="bt" data-a="frValores">${ic('edit')} Valores</button>` : ''}</div>
+    <div class="linha fr-add"><select class="inp" data-f="frDia">${DIAS_SEM.map((n, i) => { const s = somaDias(sem, i); return `<option value="${s}" ${(F.frDia || (hoje >= sem && hoje <= fim ? hoje : somaDias(sem, 4))) === s ? 'selected' : ''}>${n} ${ddmm(s)}</option>`; }).join('')}</select>
+    <select class="inp" data-f="frFuncao">${FREELA_FUNCOES.map(([k, l]) => `<option value="${k}" ${(F.frFuncao || 'chapa') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <button class="bt pri" data-a="frAdd">${ic('person_add')} Freela</button><button class="bt" data-a="frPadrao" title="Sexta, sábado e domingo: chapa, fritadeira e atendente">${ic('event_repeat')} Fim de semana padrão</button></div>
+    <datalist id="frNomes">${nomes.map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
+  if (!linhas.length) h += `<div class="sub fr-vazio">Nenhum freela nesta semana. Use <b>Fim de semana padrão</b> (chapa, fritadeira e atendente de sexta a domingo) ou acrescente um a um.</div>`;
+  DIAS_SEM.forEach((n, i) => {
+    const s = somaDias(sem, i); const ls = linhas.filter(l => l.dia === s); if (!ls.length) return;
+    const tDia = ls.reduce((a, l) => a + contaFreela(l).total, 0);
+    h += `<div class="fr-dia ${s === hoje ? 'hoje' : ''}"><div class="entre fr-dia-t"><b>${n} ${ddmm(s)}${s === hoje ? ' · hoje' : ''}</b><span>${R(tDia)}</span></div>`;
+    h += ls.map(l => {
+      const k = contaFreela(l); const fn = (FREELA_FUNCOES.find(x => x[0] === l.funcao) || [, 'Freela'])[1];
+      return `<div class="fr-linha ${k.aberto ? 'aberto' : ''}">
+        <div class="fr-l1"><input class="inp fr-nome" list="frNomes" placeholder="Nome do freela" value="${esc(l.nome)}" data-ch="frCampo" data-id="${l.id}" data-k="nome" autocomplete="off">
+        <select class="inp fr-fn" data-ch="frCampo" data-id="${l.id}" data-k="funcao">${FREELA_FUNCOES.map(([kk, ll]) => `<option value="${kk}" ${l.funcao === kk ? 'selected' : ''}>${ll}</option>`).join('')}</select>
+        <button class="bt fr-x" data-a="frTirar" data-id="${l.id}" title="Tirar esta linha">${ic('close')}</button></div>
+        <div class="fr-l2"><label>Combinado <input class="inp" type="time" value="${esc(l.pEnt)}" data-ch="frCampo" data-id="${l.id}" data-k="pEnt"> às <input class="inp" type="time" value="${esc(l.pSai)}" data-ch="frCampo" data-id="${l.id}" data-k="pSai"></label>
+        <span class="fr-real">${l.ent ? `<label>Chegou <input class="inp" type="time" value="${esc(l.ent)}" data-ch="frCampo" data-id="${l.id}" data-k="ent"></label>` : `<button class="bt verde" data-a="frMarca" data-id="${l.id}" data-c="ent">${ic('login')} Chegou</button>`}
+        ${l.ent ? (l.sai ? `<label>Saiu <input class="inp" type="time" value="${esc(l.sai)}" data-ch="frCampo" data-id="${l.id}" data-k="sai"></label>` : `<button class="bt" data-a="frMarca" data-id="${l.id}" data-c="sai">${ic('logout')} Saiu</button>`) : ''}</span></div>
+        <div class="fr-l3"><label class="fr-ck"><input type="checkbox" ${l.desloc !== false ? 'checked' : ''} data-ch="frCheck" data-id="${l.id}" data-k="desloc"> Deslocamento</label><label class="fr-ck"><input type="checkbox" ${l.refeicao !== false ? 'checked' : ''} data-ch="frCheck" data-id="${l.id}" data-k="refeicao"> Refeição</label>
+        <span class="fr-conta">${l.ent ? (k.aberto ? `trabalhando desde ${esc(l.ent)}` : `${txtHoras(k.min)} × ${R(l.vh)}${k.desl ? ' + ' + R(k.desl) : ''} = <b>${R(k.total)}</b>`) : (k.prev ? `previsto ${txtHoras(k.prev)} ≈ ${R(Math.round(k.prev / 60 * l.vh * 100) / 100 + (l.desloc !== false ? +l.vd || 0 : 0))}` : `${esc(fn)} · ${R(l.vh)}/h`)}</span></div></div>`;
+    }).join('') + '</div>';
+  });
+  // a pagar por pessoa na semana
+  const porNome = {}; linhas.filter(l => l.ent).forEach(l => { const nm = (l.nome || '').trim() || '(sem nome)'; const p = porNome[nm] = porNome[nm] || { dias: 0, min: 0, desl: 0, total: 0, ref: 0, abertos: 0 }; const k = contaFreela(l); p.dias++; p.min += k.min; p.desl += k.desl; p.total += k.total; if (l.refeicao !== false) p.ref++; if (k.aberto) p.abertos++; });
+  const gente = Object.keys(porNome).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  if (gente.length) {
+    const tot = gente.reduce((a, nm) => a + porNome[nm].total, 0); const falta = gente.filter(nm => !pagos[norm(nm)]).reduce((a, nm) => a + porNome[nm].total, 0);
+    h += `<div class="secao-t">A pagar na semana</div><table class="tab fr-tab"><tr><th>Freela</th><th class="n">Dias</th><th class="n">Horas</th><th class="n">Total</th><th></th></tr>${gente.map(nm => { const p = porNome[nm]; const pg = pagos[norm(nm)]; return `<tr class="${pg ? 'fr-pago' : ''}"><td>${esc(nm)}<div class="sub">${p.ref} refeiç${p.ref === 1 ? 'ão' : 'ões'}${p.desl ? ' · desloc. ' + R(p.desl) : ''}${p.abertos ? ' · ' + p.abertos + ' sem saída' : ''}</div></td><td class="n">${p.dias}</td><td class="n">${txtHoras(p.min)}</td><td class="n"><b>${R(p.total)}</b></td><td class="n">${pode ? `<button class="bt ${pg ? 'ton' : ''}" data-a="frPago" data-c="${esc(nm)}" title="${pg ? 'Pago por ' + esc(pg.por) + ' em ' + dataBR(pg.em) : 'Marcar como pago'}">${ic(pg ? 'check_circle' : 'payments')} ${pg ? 'Pago' : 'Pagar'}</button>` : (pg ? 'Pago' : '')}</td></tr>`; }).join('')}
+      <tr><td><b>Total da semana</b></td><td></td><td></td><td class="n"><b>${R(tot)}</b></td><td class="n sub">${falta > 0.004 ? 'falta ' + R(falta) : 'tudo pago'}</td></tr></table>`;
+  }
+  return h + '</div>';
+}
+A.frSemana = d => { const n = +d.c; S.ui.frSemana = n ? somaDias(semanaFreela(), n) : null; F.frDia = null; render(); };
+A.frAdd = () => { const sem = semanaFreela(); const dia = F.frDia || (() => { const h = diaComercial(agora()); return h >= sem && h <= somaDias(sem, 6) ? h : somaDias(sem, 4); })(); const fn = F.frFuncao || 'chapa'; return mudaFreelas(c => { c.linhas.push(novaLinhaFr(c, fn, dia)); }); };
+A.frPadrao = () => { const sem = semanaFreela(); return mudaFreelas(c => { let n = 0; [4, 5, 6].forEach(i => { const dia = somaDias(sem, i); ['fritadeira', 'chapa', 'atendente'].forEach(fn => { if (c.linhas.some(l => l.dia === dia && l.funcao === fn)) return; const ant = c.linhas.filter(l => l.funcao === fn && l.nome).slice(-1)[0]; c.linhas.push(novaLinhaFr(c, fn, dia, ant ? ant.nome : '')); n++; }); }); if (!n) { toast('O fim de semana padrão já está na lista'); return false; } c.linhas.sort((a, b) => a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0); }); };
+A.frTirar = d => { const l = ((S.freelas || {}).linhas || []).find(x => x.id === d.id); if (l && l.ent && !confirm('Este freela já tem chegada marcada. Tirar mesmo assim?')) return; return mudaFreelas(c => { c.linhas = c.linhas.filter(x => x.id !== d.id); }); };
+A.frMarca = d => mudaLinhaFr(d.id, l => { l[d.c] = hhmmAgora(); l[d.c + 'Por'] = quem(); });
+CH.frCampo = (el, d) => {
+  const val = el.value.trim();
+  return mudaLinhaFr(d.id, l => {
+    if (d.k === 'funcao') { l.funcao = val; if (!l.ent) l.vh = freelaValores()[val] || freelaValores().outro; return; }
+    l[d.k] = val;
+  }).then(() => { if (d.k === 'nome' && val && !(cfg().freelaNomes || []).some(n => norm(n) === norm(val))) DB.mutate('config', 'main', c => { c.freelaNomes = (c.freelaNomes || []).concat(val).slice(-40); return c; }).catch(() => {}); });
+};
+CH.frCheck = (el, d) => mudaLinhaFr(d.id, l => { l[d.k] = el.checked; });
+A.frPago = d => {
+  if (!podeSensivel()) { toast('Só o sócio gestor marca o pagamento'); return; }
+  const k = norm(d.c); const ja = ((S.freelas || {}).pagos || {})[k];
+  if (ja && !confirm('Desmarcar o pagamento de ' + d.c + '?')) return;
+  const total = ((S.freelas || {}).linhas || []).filter(l => l.ent && (((l.nome || '').trim() || '(sem nome)') === d.c)).reduce((a, l) => a + contaFreela(l).total, 0);
+  return mudaFreelas(c => { if (ja) delete c.pagos[k]; else c.pagos[k] = { em: agora(), por: quem(), valor: Math.round(total * 100) / 100 }; }).then(() => toast(ja ? 'Pagamento desmarcado' : d.c + ': pago ' + R(total)));
+};
+A.frValores = () => {
+  if (!podeSensivel()) { toast('Só o sócio gestor muda os valores'); return; }
+  const v = freelaValores(); ['chapa', 'fritadeira', 'atendente', 'outro', 'desloc'].forEach(k => { F['frv_' + k] = String(v[k]).replace('.', ','); });
+  abrirModal({
+    render: () => `<h2>Valores dos freelas</h2><p class="sub">Valem para as linhas novas. As que já existem guardam o valor do dia em que foram criadas (menos as que ainda não começaram, se a função mudar).</p>
+      ${campo('Chapa (R$ por hora)', 'frv_chapa', '20', 'decimal')}${campo('Fritadeira (R$ por hora)', 'frv_fritadeira', '16', 'decimal')}${campo('Atendente de mesa (R$ por hora)', 'frv_atendente', '15', 'decimal')}${campo('Outra função (R$ por hora)', 'frv_outro', '15', 'decimal')}${campo('Deslocamento (R$ por dia)', 'frv_desloc', '20', 'decimal')}
+      <div class="linha"><button class="bt" data-a="fecharModal">Cancelar</button><button class="bt pri" data-a="okFrv">${ic('save')} Salvar</button></div>`,
+    async okFrv() {
+      const n = {}; for (const k of ['chapa', 'fritadeira', 'atendente', 'outro', 'desloc']) { const x = +String(F['frv_' + k] || '').replace(',', '.'); if (!(x >= 0)) { toast('Valor inválido'); return; } n[k] = Math.round(x * 100) / 100; }
+      await DB.mutate('config', 'main', c => { c.freelaValores = n; c.logLoja = [{ t: agora(), quem: quem(), o: 'valores dos freelas: ' + Object.entries(n).map(([k, x]) => k + ' ' + x).join(', ') }].concat(c.logLoja || []).slice(0, 100); return c; });
+      fecharModal(); toast('Valores salvos');
+    }
+  });
+};
 // ================= ficha técnica (JP, 23 e 24/11/2026) =================
 // Em cada produto: ingredientes na ordem de montagem, com quantidade (g, ml ou un: dá o custo pelo preço do mercado) e
 // quantidade de montagem (orienta a linha), embalagem do delivery e glúten. Insumos com o preço da compra; preparos da
