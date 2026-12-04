@@ -5127,6 +5127,14 @@ function frLerEscala(txt) {
       if (!y) y = [y0 - 1, y0, y0 + 1].map(a => [a, Math.abs(new Date(a, m - 1, d) - diaDe(hoje))]).sort((a, b) => a[1] - b[1])[0][0];
       dia = ymd(new Date(y, m - 1, d)); return;
     }
+    // v36: só o dia da semana ("Sexta", "Sábado-feira") abre a próxima noite com esse nome: a primeira a partir de hoje,
+    // as seguintes depois da noite de cima
+    const ds = !hr && /^(domingo|segunda|terca|quarta|quinta|sexta|sabado)\b/.exec(norm(s).replace(/[^a-z\s-]/g, ' ').trim());
+    if (ds) {
+      const alvo = DIAS_DOM.findIndex(x => norm(x) === ds[1]); let d0 = dia ? somaDias(dia, 1) : hoje;
+      for (let i = 0; i < 7 && diaDe(d0).getDay() !== alvo; i++) d0 = somaDias(d0, 1);
+      dia = d0; return;
+    }
     if (!hr || !dia) { sobras.push(s); return; }
     let funcao = null; const nome = [];
     const vaga = /\bvaga/.test(norm(s));
@@ -5152,27 +5160,47 @@ function frJuntarEscala(c, itens) {
   c.linhas.sort((a, b) => a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0);
   return { novos, mudou };
 }
+// v36: a IA da plataforma (Firebase AI Logic) lê o texto quando o jeito do grupo foge do padrão. Vai só a escala
+// (primeiro nome dos freelas, função e horário), nada de cliente.
+const horaIA = t => { const m = /(\d{1,2})\s*[:h]\s*(\d{2})/.exec(String(t || '')); return m ? hhmmFr(m[1], m[2]) : ''; };
+async function iaLerEscala(txt) {
+  const hoje = diaComercial(agora());
+  const r = await iaPerguntar('texto', [IA_CASA + `Hoje é ${DIAS_DOM[diaDe(hoje).getDay()]}, ${hoje} (aaaa-mm-dd); a noite de hoje conta. O texto abaixo é a escala dos freelas das próximas noites, como foi mandada no grupo do WhatsApp. Responda só com JSON: uma lista de objetos {"dia":"aaaa-mm-dd","nome":"","funcao":"chapa|fritadeira|atendente|outro","entrada":"HH:MM","saida":"HH:MM"}, um por pessoa ou vaga em cada noite, na ordem do texto. Dia da semana sem data = a próxima data com esse nome a partir de hoje (e as seguintes depois da anterior). "Vaga aberta" ou linha sem nome de pessoa = nome vazio. Atendente de mesa, garçom e salão = atendente; fritura = fritadeira. Saída depois da meia-noite fica como está (00:00, 01:00). Não invente nada que não esteja no texto.\n\nTEXTO:\n${txt}`], true);
+  const lista = Array.isArray(r) ? r : (r && (r.escala || r.itens || r.lista)) || [];
+  return lista.map(x => ({ dia: String(x.dia || ''), funcao: FREELA_FUNCOES.some(f => f[0] === x.funcao) ? x.funcao : 'outro', nome: String(x.nome || '').trim(), pEnt: horaIA(x.entrada), pSai: horaIA(x.saida) }))
+    .filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x.dia) && x.pEnt && x.pSai);
+}
+// a escala que vale no modal: a da IA, se ela leu este mesmo texto; senão a leitura do próprio sistema
+const frEscalaAtual = () => F.frIA && F.frIATxt === F.frTxt ? { itens: F.frIA, sobras: [], ia: true } : frLerEscala(F.frTxt);
 A.frColar = () => {
-  F.frTxt = '';
+  F.frTxt = ''; F.frIA = null; F.frIATxt = ''; F.frLendo = false;
   abrirModal({ foco: 'frTxt', largo: true,
     render() {
-      const { itens, sobras } = frLerEscala(F.frTxt); const fnNome = k => (FREELA_FUNCOES.find(x => x[0] === k) || [, 'Freela'])[1];
+      const { itens, sobras, ia } = frEscalaAtual(); const fnNome = k => (FREELA_FUNCOES.find(x => x[0] === k) || [, 'Freela'])[1];
       let h = `<div class="entre"><h2>${ic('content_paste')} Colar a escala</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
         <textarea id="frTxt" class="inp lc-area" data-f="frTxt" rows="9" placeholder="04/12 Sexta&#10;Lele chapa 17:00 a 00:00&#10;Débora fritadeira 17:00 a 01:00&#10;Vaga aberta para atendente de mesa: 18:00 a 00:00&#10;&#10;05/12 Sábado&#10;...">${esc(F.frTxt || '')}</textarea>
-        <p class="sub" style="margin:6px 0 0">Uma linha com a data abre a noite; embaixo, uma pessoa por linha: nome, função e horário. "Vaga aberta" entra sem nome. Colar de novo só atualiza o horário combinado.</p>`;
+        <p class="sub" style="margin:6px 0 0">Uma linha com a data ou o dia da semana abre a noite; embaixo, uma pessoa por linha: nome, função e horário. "Vaga aberta" entra sem nome. Colar de novo só atualiza o horário combinado.</p>`;
       if (itens.length) {
         const dias = [...new Set(itens.map(i => i.dia))];
-        h += `<div class="secao-t">Como vai ficar · ${dias.length} noite${dias.length === 1 ? '' : 's'} · ${itens.length} escala${itens.length === 1 ? '' : 's'}</div><div class="lc-prev">` + dias.map(d => {
+        h += `<div class="secao-t">${ia ? 'Lido pela IA · ' : ''}Como vai ficar · ${dias.length} noite${dias.length === 1 ? '' : 's'} · ${itens.length} escala${itens.length === 1 ? '' : 's'}</div><div class="lc-prev">` + dias.map(d => {
           const ja = linhasDoDia(d).length;
           return `<div class="lc-prev-b"><div class="entre"><b>${ic('event')} ${DIAS_DOM[diaDe(d).getDay()]}, ${ddmm(d)}</b>${ja ? `<span class="sub">já tem ${ja} na noite</span>` : ''}</div>${itens.filter(i => i.dia === d).map(i => { const p = prevFreela({ funcao: i.funcao, pEnt: i.pEnt, pSai: i.pSai }); return `<div class="lc-prev-l"><span>${i.nome ? `<b>${esc(i.nome)}</b>` : '<i>Vaga aberta</i>'} · ${esc(fnNome(i.funcao))}</span><span class="sub">${esc(i.pEnt)} às ${esc(i.pSai)} · ≈ ${R(p)}</span></div>`; }).join('')}</div>`;
         }).join('') + `</div>`;
       }
-      if (sobras.length && F.frTxt) h += `<p class="sub" style="margin-top:8px">${ic('help')} Não entendi ${sobras.length === 1 ? 'esta linha' : 'estas linhas'} (fica${sobras.length === 1 ? '' : 'm'} de fora): ${sobras.map(x => `<i>${esc(x)}</i>`).join(' · ')}</p>`;
-      return h + `<div class="linha lc-pe"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Cancelar</button><button class="bt pri" data-a="gravar" ${itens.length ? '' : 'disabled'}>${ic('event_available')} Preencher o calendário</button></div>`;
+      if (sobras.length && F.frTxt) h += `<p class="sub" style="margin-top:8px">${ic('help')} Não entendi ${sobras.length === 1 ? 'esta linha' : 'estas linhas'} (fica${sobras.length === 1 ? '' : 'm'} de fora): ${sobras.map(x => `<i>${esc(x)}</i>`).join(' · ')}. Toque em <b>Ler com IA</b> para a IA ler o texto do jeito que está.</p>`;
+      const txtOk = (F.frTxt || '').trim();
+      return h + `<div class="linha lc-pe"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Cancelar</button>${txtOk && !ia ? `<button class="bt ${itens.length && !sobras.length ? '' : 'ton'}" data-a="lerIA" ${F.frLendo ? 'disabled' : ''}>${ic('auto_awesome')} ${F.frLendo ? 'A IA está lendo…' : 'Ler com IA'}</button>` : ''}<button class="bt pri" data-a="gravar" ${itens.length ? '' : 'disabled'}>${ic('event_available')} Preencher o calendário</button></div>`;
     },
     campo() { pintarModal(); },
+    async lerIA() {
+      const txt = (F.frTxt || '').trim(); if (!txt || F.frLendo) return;
+      F.frLendo = true; pintarModal();
+      try { const itens = await iaLerEscala(txt); if (!itens.length) toast('A IA não achou escala nesse texto'); else { F.frIA = itens; F.frIATxt = F.frTxt; } }
+      catch (e) { toast('A IA não respondeu: ' + (e && e.message || e)); }
+      finally { F.frLendo = false; pintarModal(); }
+    },
     async gravar() {
-      const { itens } = frLerEscala(F.frTxt); if (!itens.length) { toast('Cole a escala primeiro'); return; }
+      const { itens } = frEscalaAtual(); if (!itens.length) { toast('Cole a escala primeiro'); return; }
       const porSem = {}; itens.forEach(i => { (porSem[semDoDia(i.dia)] = porSem[semDoDia(i.dia)] || []).push(i); });
       let novos = 0, mudou = 0;
       // a gravação pode rodar a função mais de uma vez (nova tentativa): conta só a última
