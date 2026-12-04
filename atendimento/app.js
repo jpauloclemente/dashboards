@@ -5461,6 +5461,8 @@ function lcAprender(txts, sec) {
 }
 
 // --- ler o texto colado, no formato que JP escreve no WhatsApp ---
+//   Lista compras Yuri  quem compra, com ou sem o ">" (o jeito de JP desde 04/12/2026)
+//   Tarefas Yuri        daqui para baixo são tarefas do Yuri ("Tarefas do João" idem); "X" sozinho = nada ali
 //   > Lista Yuri        quem compra (vale também para os mercados que vierem depois, até aparecer outro nome)
 //   > Verdemar          mercado ("> Verdemar | João" ou "> Verdemar João" dizem quem vai)
 //   - *Bebidas*         os itens abaixo vão para essa seção
@@ -5507,6 +5509,17 @@ function lcItemTexto(s) {
 }
 // Vírgula e ponto e vírgula separam itens, menos dentro de parênteses ("uma garrafa de cada(a, b e c)") e no decimal (1,5kg)
 function pcPedacos(s) { return String(s || '').split(/;|,\s+(?![^()]*\))/).map(x => x.trim()).filter(Boolean); }
+// "lista compras yuri" → { lista: true, quem: 'Yuri' }; "tarefas do joao" → { tarefa: true, quem: <JP> }. Só vale nome
+// conhecido (equipe, sócios e freelas já usados), para "Tarefas da cozinha" ou "Compras do mês" não virarem pessoa.
+function lcPessoaDe(nt) {
+  const m = String(nt || '').match(/^(?:(tarefas?)|listas?(?: de)?(?: compras?)?|compras?)\s*:?\s+(d[aoe]s?\s+|pr[oa]\s+|para\s+)?([\p{L} ]{2,30}?)\s*:?$/u);
+  if (!m) return {};
+  const k = norm(m[3]); const gente = lcGente(); const fr = (LC_FREELAS || []).find(x => norm(x) === k);
+  const quem = gente[k] || fr || '';
+  // tarefa sem nome conhecido só é cabeçalho com "da/do" e sem dois-pontos ("Tarefas da cozinha"); "tarefa: ligar pro gás" segue sendo tarefa
+  if (m[1]) return quem || (m[2] && !nt.includes(':')) ? { tarefa: true, quem } : {};
+  return { lista: true, quem };
+}
 function pcLerTexto(txt) {
   const out = { blocos: [], tarefas: [] }; let atual = null, quemAtual = '', modoT = false, quemT = '', sec = '';
   const bloco = (nome, quemC) => { let b = out.blocos.find(x => norm(x.nome) === norm(nome) && norm(x.quem) === norm(quemC)); if (!b) { b = { nome, quem: quemC, itens: [] }; out.blocos.push(b); } return b; };
@@ -5527,6 +5540,13 @@ function pcLerTexto(txt) {
     const traco = /^[-•–]/.test(s); const negrito = /^[-•–\s]*([*_]).+\1\s*:?\s*(\|.*)?$/.test(s);
     const [tit, ...qt] = s.replace(/^[-•–\s]+/, '').replace(/[*_~]/g, '').split('|'); const nt = norm(tit).replace(/\s*:$/, '');
     if (/^tarefas?(\s+(do dia|de hoje|de amanha|pra fazer|para fazer|da equipe))?$/.test(nt)) { modoT = true; atual = atual || null; quemT = pcLimpa(qt.join(' ')); sec = ''; return; }
+    // JP 04/12/2026: cabeçalhos por pessoa sem o ">" ("Lista compras Yuri", "Compras João", "Tarefas Yuri", "Tarefas do João")
+    const pessoa = lcPessoaDe(nt);
+    if (pessoa.tarefa) { modoT = true; atual = null; quemT = pessoa.quem; sec = ''; return; } // "Tarefas da cozinha": tarefas sem responsável
+    if (pessoa.lista && pessoa.quem) { modoT = false; quemAtual = pessoa.quem; sec = ''; atual = bloco('', quemAtual); return; }
+    if (pessoa.lista && /^lista/.test(nt) && !pcEhLocal(nt.replace(/^listas?( de)?( compras?)?\s+/, ''))) return; // "Lista do mês": título solto
+    // marcador de lista vazia ("X", "-", "nada") embaixo de um cabeçalho: não é item nem tarefa
+    if (/^(x+|-+|nada|nenhum[ao]?|sem (compras?|tarefas?|itens?))$/.test(nt)) return;
     if (LC_APELIDO_SEC[nt] && (traco || negrito || !modoT)) { sec = LC_APELIDO_SEC[nt]; modoT = false; return; }
     if (negrito && traco) { sec = ''; modoT = false; return; }
     if (negrito || /^(lista( de)?( compras)?|compras( de amanha| de hoje| do dia)?)\s*:?$/.test(nt)) return; // título solto
@@ -5597,7 +5617,7 @@ A.lcColar = () => {
       const gente = [...new Set([lcEu(), 'Yuri'].concat(lcPessoas(org)))];
       let h = `<div class="entre"><h2>${ic('content_paste')} Inserir a lista</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
         <div class="chips" style="margin-bottom:10px">${[[hoje, 'Hoje'], [pcSomaDias(hoje, 1), 'Amanhã']].map(([d, r]) => `<button class="chip ${F.lcDia === d ? 'on' : ''}" data-a="dia" data-c="${d}">${r} · ${pcDM(d)}</button>`).join('')}</div>
-        <textarea id="lcTxt" class="inp lc-area" data-f="lcTxt" rows="8" placeholder="> Lista Yuri&#10;2x couve&#10;Batata inglesa&#10;> Verdemar&#10;Alface&#10;- *TAREFAS*&#10;Crispy">${esc(F.lcTxt || '')}</textarea>
+        <textarea id="lcTxt" class="inp lc-area" data-f="lcTxt" rows="8" placeholder="Lista compras Yuri&#10;2x couve&#10;Batata inglesa&#10;Lista compras João&#10;Azeite&#10;Tarefas Yuri&#10;Couve crispy&#10;Tarefas João&#10;Responder mensagens">${esc(F.lcTxt || '')}</textarea>
         <p class="sub" style="margin:6px 0 0">&gt; Nome ou &gt; Mercado abrem um bloco. Sem nome, quem compra é ${esc(lcEu())}; o nome vale também para os mercados de baixo.</p>`;
       if (tt.itens || org.tarefas.length) {
         h += `<div class="secao-t">Como vai ficar · ${tt.itens} ite${tt.itens === 1 ? 'm' : 'ns'} · ~${RS(tt.total)}${tt.sem ? ' · ' + tt.sem + ' sem preço' : ''}</div><div class="lc-prev">`;
