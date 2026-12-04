@@ -26,10 +26,17 @@ const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLow
 const minDesde = ts => Math.max(0, Math.floor((agora() - ts) / 60000));
 const hora = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const dataBR = ts => new Date(ts).toLocaleDateString('pt-BR');
+// Data curta do relógio da TV (Prompt 3B, item 1.1): "qua 03/12"
+const diaTV = ts => { const d = new Date(ts); return ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][d.getDay()] + ' ' + d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }); };
 const soDig = s => String(s || '').replace(/\D/g, '');
 const telWa = t => { let d = soDig(t); if (d.length === 10 || d.length === 11) d = '55' + d; return d; };
 const clone = o => o == null ? o : JSON.parse(JSON.stringify(o));
-const ic = n => `<span class="ms">${n}</span>`;
+// Ícones desenhados aqui, que a fonte Material Symbols não tem (Prompt 3B, item 1.2 · JP 30/11/2026: as iscas são de
+// cogumelo shimeji, não de peixe). Herdam a cor e o tamanho do .ms, como os glifos da fonte.
+const IC_SVG = {
+  shimeji: '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M11 21.5C10.6 17.2 9 13.8 6.6 11.3"/><path d="M12 21.5V9.1"/><path d="M13 21.5c.5-4 2.2-7.2 4.7-9.6"/><path d="M9.2 21.6h5.6"/></g><g fill="currentColor"><path d="M2.8 11.4a3.8 3.1 0 0 1 7.6 0z"/><path d="M8.1 9.2a3.9 3.3 0 0 1 7.8 0z"/><path d="M14.2 12a3.6 3 0 0 1 7.2 0z"/></g></svg>'
+};
+const ic = n => IC_SVG[n] ? `<span class="ms ms-svg">${IC_SVG[n]}</span>` : `<span class="ms">${n}</span>`;
 const PARAMS = new URLSearchParams(location.search);
 const VIEW = PARAMS.get('v') || 'inicio';
 // Celular: tela estreita com toque. Na base, o celular entra só com código de sócio (JP, 23/11/2026).
@@ -434,7 +441,8 @@ async function dbNuvem(cfg) {
           if (nx0 !== undefined) {
             const marca = (cc, iid, d, antes) => { if (!cobre(cc, iid, d || antes)) return; const k = k_(cc, iid); PENDK[k] = (PENDK[k] || 0) + 1; marcados.push([cc, String(iid)]); ovPend(cc, iid, d, antes); };
             marca(c, id, nx0, loc.d);
-            ops0.forEach(o => { if (o.op === 'set') marca(o.c, o.id, o.data, null); else if (o.op === 'del') { const l = local(o.c, o.id); marca(o.c, o.id, null, l.ok ? l.d : null); } });
+            // Prompt 3B, item 5 (R61): o update em outro documento também aparece na hora (ex.: o nome "Mesa 7 + 8" nos cards da TV)
+            ops0.forEach(o => { if (o.op === 'set') marca(o.c, o.id, o.data, null); else if (o.op === 'del') { const l = local(o.c, o.id); marca(o.c, o.id, null, l.ok ? l.d : null); } else if (o.op === 'update') { const l = local(o.c, o.id); if (l.ok && l.d) marca(o.c, o.id, Object.assign(clone(l.d), o.data), l.d); } });
           }
         } catch (e) { /* a função pode depender do que só a nuvem tem: segue sem a prévia */ }
       }
@@ -446,11 +454,14 @@ async function dbNuvem(cfg) {
           const d = await tx.get(ref(c, id)); const cur = d.exists() ? d.data() : null;
           const ops = []; const nx = fn(cur ? clone(cur) : null, ops);
           if (nx === undefined) return { cur, nx: undefined, ops: [] };
+          // update em outro documento (Prompt 3B, item 5): lê na transação (o Firestore pede as leituras antes das gravações)
+          // e grava o documento inteiro com a versão nova (_r), para a camada da tela confirmar e o canal caído não apagar
+          for (const o of ops) if (o.op === 'update') { const s = await tx.get(ref(o.c, o.id)); o.antes = s.exists() ? s.data() : null; }
           if (nx !== null) { nx._r = ((cur && cur._r) || 0) + 1; nx._c = (cur && cur._c) || nx._c || uid(); }
           if (nx === null) tx.delete(ref(c, id)); else tx.set(ref(c, id), limpo(nx));
           ops.forEach(o => {
             if (o.op === 'del') tx.delete(ref(o.c, o.id));
-            else if (o.op === 'update') tx.update(ref(o.c, o.id), limpo(o.data));
+            else if (o.op === 'update') { if (!o.antes) { tx.update(ref(o.c, o.id), limpo(o.data)); return; } o.full = limpo(Object.assign({}, o.antes, o.data, { _r: (o.antes._r || 0) + 1, _c: o.antes._c || uid() })); tx.set(ref(o.c, o.id), o.full); }
             else { o.data = Object.assign({}, o.data, { _r: 1, _c: uid() }); tx.set(ref(o.c, o.id), limpo(o.data)); }
           });
           return { cur, nx, ops };
@@ -466,6 +477,7 @@ async function dbNuvem(cfg) {
         ops.forEach(o => {
           cols.add(o.c);
           if (o.op === 'set') ovFinal(o.c, o.id, { d: o.data, r: o.data._r || 1, cc: o.data._c, antes: null });
+          else if (o.op === 'update' && o.full) ovFinal(o.c, o.id, { d: o.full, r: o.full._r, cc: o.full._c, antes: o.antes });
           else if (o.op === 'del') { const l = local(o.c, o.id); const a = l.ok ? l.d : null; ovFinal(o.c, o.id, { d: null, r: (a && a._r) || 0, cc: a && a._c, antes: a }); }
         });
       }
@@ -578,11 +590,12 @@ function tique() {
   document.querySelectorAll('[data-ate]').forEach(el => { el.textContent = Math.max(0, Math.ceil((+el.dataset.ate - agora()) / 60000)); });
   document.querySelectorAll('[data-cor]').forEach(el => { const m = minDesde(+el.dataset.cor); const cor = el.dataset.esc === 'bar' ? corBar(m) : corCoz(m); const p = el.dataset.pref || ''; CORES_T.forEach(c => el.classList.remove(p + c)); el.classList.add(p + cor); });
   document.querySelectorAll('[data-relogio]').forEach(el => { el.textContent = hora(agora()); });
+  document.querySelectorAll('[data-dia]').forEach(el => { const t = diaTV(agora()); if (el.textContent !== t) el.textContent = t; });
 }
 const DEPOIS = [];
 function posPintura() {
   if (VIEW === 'cozinha' || (VIEW === 'base' && S.ui.aba === 'cozinha')) ligarArrastar();
-  if (VIEW === 'lista') lcArrastar(); // lista de compras: arrastar item de seção no modo Organizar
+  ajustarTV();
   document.querySelectorAll('[data-qr]').forEach(el => { if (el.dataset.feito === el.dataset.qr) return; el.innerHTML = ''; desenharQR(el, el.dataset.qr); el.dataset.feito = el.dataset.qr; });
 }
 const cfg = () => S.cfg || {};
@@ -923,8 +936,10 @@ function cardNovo(setor, itens, o, filtro) {
 function temLadoB(it) { return [it.cod].concat((it.partes || []).map(p => p.cod)).some(k => P[k] && P[k].marca === 'ladob'); }
 async function marcarFeito(id) {
   const c = S.cards.find(x => x.id === id); if (!c) return;
-  await DB.update('cards', id, { status: 'feito', feitoEm: agora(), feitoPor: quem() });
-  toast((c.ref || 'Card') + ' feito', () => DB.update('cards', id, { status: c.status, feitoEm: null }));
+  // Prompt 3B, item 5 (R61): FEITO grava por transação (mudaDoc): sai da fila na hora, mesmo com o canal ao vivo caído
+  const t = agora(), eu = quem(), antes = c.status;
+  await mudaDoc('cards', id, { status: 'feito', feitoEm: t, feitoPor: eu });
+  toast((c.ref || 'Card') + ' feito', () => mudaDoc('cards', id, { status: antes, feitoEm: null }));
   // v30 (etapa 3.1): sem leva, o FEITO de um pedido em produção junta o que acabou de chegar (+N) ao número
   if (c.setor === 'cozinha' && c.naLeva && !levaDiv()) { const es = levaEspera(filaDe('cozinha')).filter(x => x.id !== id); if (es.length) poeNaLeva(es).catch(() => {}); }
   if (c.origem === 'whatsapp' && c.setor === 'cozinha') {
@@ -1413,7 +1428,8 @@ function telaConfigInicial() {
 function campo(rot, k, ph, modo, tipo) {
   return `<div class="campo"><label for="${k}">${esc(rot)}</label><input id="${k}" class="inp" data-f="${k}" placeholder="${esc(ph || '')}" ${modo ? `inputmode="${modo}"` : ''} type="${tipo || 'text'}" value="${esc(F[k] == null ? '' : F[k])}"></div>`;
 }
-function novaNoiteObj() { const d = new Date(); const id = d.toISOString().slice(0, 10) + '-' + uid().slice(0, 4); return { id, token: uid() + uid(), inicio: agora() }; }
+// Prompt 3A (03/12/2026): a noite guarda a sua data (dia comercial, recuo de HORAS_RECUO) e o id começa por ela
+function novaNoiteObj() { const t = agora(); const dia = diaComercial(t); return { id: dia + '-' + uid().slice(0, 4), dia, token: uid() + uid(), inicio: t }; }
 A.criarConfig = async () => {
   if (!F.cNome || !/^\d{4}$/.test(F.cPin || '')) { toast('Preencha o nome e um código de 4 números'); return; }
   const eu = { id: uid(), nome: F.cNome.trim(), h: await hashPin(F.cPin), papel: 'gerente' };
@@ -1622,6 +1638,34 @@ function totalPago(m) { return r2((m.pagamentos || []).reduce((s, p) => s + p.va
 // Números da conta com o que já foi pago (Prompt 1, etapa 1.1, JP 29/11/2026): a divisão, o texto, o PDF e a fila mostram
 // o que FALTA (com 10% e sem), nunca o total cheio, quando parte já entrou (ex.: 217,80 − 45,00 = 172,80; por 3 = 57,60)
 function contaNum(m) { const tot = subtotal(m.itens), dez = r2(tot * 0.1), com = r2(tot + dez), pago = totalPago(m); return { tot, dez, com, pago, falta: Math.max(0, r2(com - pago)), faltaSem: Math.max(0, r2(tot - pago)) }; }
+// ---- bebidas agrupadas (Prompt 3B, item 2 · JP 30/11 e 03/12/2026) ----
+// "Não quero as bebidas lançadas como itens soltos, quero agrupadas: 2x, 3x, 4x, para qualquer bebida." Na mesa e na
+// conta, a mesma bebida aparece numa linha só. Por dentro cada unidade segue sendo um item (cards, cancelamento,
+// relatório e fiscal não mudam). Só agrupa o mesmo produto com o mesmo preço: Belorihills e soda agrupam em qualquer
+// sabor (o barista vê o sabor de cada uma); com desconto, 900 ml ou whisky o preço muda e a linha fica separada.
+function chaveGrupo(it) { return ehBebida(it) ? 'b|' + (it.cod || it.nome) + '|' + precoItem(it) : 'u|' + it.uid; }
+function agrupar(itens) {
+  const g = [], idx = {};
+  (itens || []).forEach(it => { const k = chaveGrupo(it); if (idx[k] != null) g[idx[k]].its.push(it); else { idx[k] = g.length; g.push({ k, its: [it] }); } });
+  return g.map(x => Object.assign(x, { it: x.its[x.its.length - 1], q: x.its.length, total: r2(x.its.reduce((s, i) => s + precoItem(i), 0)) }));
+}
+// Nome do grupo: com sabores diferentes ("Soda italiana · Pitanga" e "· Morango") vale o nome do produto
+function nomeBaseGrupo(gr) { const it = gr.it; if (gr.its.every(i => i.nome === it.nome)) return it.nome; const p = P[it.cod]; return (p && p.nome) || String(it.nome).split(' · ')[0]; }
+// Detalhes das unidades, juntando os iguais ("2x Pitanga", "Morango")
+function descGrupo(gr) {
+  if (gr.q === 1) return descItem(gr.it);
+  const base = nomeBaseGrupo(gr);
+  const c = []; gr.its.forEach(i => { const suf = i.nome !== base ? String(i.nome).replace(base, '').replace(/^\s*[·\-:]\s*/, '') : ''; const t = [suf].concat(descItem(i)).filter(Boolean).join(', '); if (!t) return; const x = c.find(y => y.t === t); if (x) x.n++; else c.push({ t, n: 1 }); });
+  return c.map(x => (x.n > 1 ? x.n + 'x ' : '') + x.t);
+}
+const nomeGrupo = gr => (gr.q > 1 ? gr.q + 'x ' : '') + nomeBaseGrupo(gr);
+// Situação do grupo numa linha: "2 prontos ✓" e, das que faltam, a mais recente com a contagem ("1x · bar 3 min")
+function statusGrupo(gr) {
+  if (gr.q === 1) return statusItem(gr.it);
+  const pronta = i => { const cs = (i.cards || []).map(id => S.cards.find(c => c.id === id)).filter(Boolean); return cs.length && cs.every(c => c.status === 'feito'); };
+  const ok = gr.its.filter(pronta), falta = gr.its.filter(i => !pronta(i));
+  return (ok.length ? `<span class="tag ok">${ok.length} ${ok.length > 1 ? 'prontas' : 'pronta'} ✓</span> ` : '') + (falta.length ? `${falta.length > 1 ? `<b class="qx">${falta.length}x</b> ` : ''}${statusItem(falta[falta.length - 1])}` : '');
+}
 function quitada(m) { const tot = subtotal(m.itens); const dev = r2(tot + (m.dez !== false ? tot * 0.1 : 0)); return tot > 0 && totalPago(m) >= dev - 0.004; }
 const vazia = m => !(m.itens || []).length && !(m.pagamentos || []).length;
 function telaMesa(id) {
@@ -1652,9 +1696,10 @@ function telaMesa(id) {
       <p class="sub" style="margin-top:-4px">${esc(previaEnvio(pend))}</p>`;
   }
   if (env.length) {
-    h += `<div class="secao-t">Na produção e servidos</div><div class="itens">` + env.map(it => `
-      <div class="item enviado"><div class="corpo"><div class="nm toca" data-a="trocasItem" data-id="${id}" data-u="${it.uid}" title="Trocas: sem isso, com aquilo no lugar">${esc(it.nome)}${temTroca(it) ? ' <span class="tag troca-tag">troca</span>' : ''}</div>${descItem(it).map(l => `<div class="troca">${esc(l)}</div>`).join('')}${tagDesconto(it)}<div style="margin-top:4px">${statusItem(it)}</div></div>
-      ${precoHtml(it, id)}${ehBebida(it) ? `<button class="bt-ic mais-um" data-a="maisUm" data-id="${id}" data-u="${it.uid}" title="Mais um igual (vai para Enviar)">${ic('add')}</button>` : ''}<button class="bt-ic" data-a="cancelarItem" data-id="${id}" data-u="${it.uid}" title="Cancelar (pede código do gerente)">${ic('delete')}</button></div>`).join('') + '</div>';
+    // Prompt 3B, item 2: a mesma bebida numa linha só (2x, 3x); o + manda mais uma direto para o bar; a lixeira cancela uma
+    h += `<div class="secao-t">Na produção e servidos</div><div class="itens">` + agrupar(env).map(gr => { const it = gr.it; return `
+      <div class="item enviado"><div class="corpo"><div class="nm toca" data-a="trocasItem" data-id="${id}" data-u="${it.uid}" title="Trocas: sem isso, com aquilo no lugar">${gr.q > 1 ? `<b class="qx">${gr.q}x</b> ` : ''}${esc(nomeBaseGrupo(gr))}${temTroca(it) ? ' <span class="tag troca-tag">troca</span>' : ''}</div>${descGrupo(gr).map(l => `<div class="troca">${esc(l)}</div>`).join('')}${tagDesconto(it)}<div style="margin-top:4px">${statusGrupo(gr)}</div></div>
+      ${gr.q > 1 ? `<div class="pr toca" data-a="descontoItem" data-id="${id}" data-u="${it.uid}" title="Desconto em uma unidade (código de gerente ou sócio)">${R(gr.total)}<br><span class="sub pr-cada">${R(precoItem(it))} cada</span></div>` : precoHtml(it, id)}${ehBebida(it) ? `<button class="bt-ic mais-um" data-a="maisUm" data-id="${id}" data-u="${it.uid}" title="Mais uma igual: vai direto para o bar">${ic('add')}</button>` : ''}<button class="bt-ic" data-a="cancelarItem" data-id="${id}" data-u="${it.uid}" title="${gr.q > 1 ? 'Cancelar uma' : 'Cancelar'} (pede código do gerente)">${ic(gr.q > 1 ? 'remove' : 'delete')}</button></div>`; }).join('') + '</div>';
   }
   if (!val.length) h += `<div class="vazio">${ic('restaurant_menu')}<br>Digite o código ou o nome do prato acima.<br><span class="sub">Anotou no papel? Lance tudo em sequência e toque Enviar uma vez.</span></div>`;
   else h += `<p class="sub" style="margin-top:6px">${ic('swap_horiz')} Toque no <b>nome</b> do prato para trocas (sem isso, com aquilo no lugar), antes de enviar. ${ic('sell')} Toque no <b>preço</b> para desconto: d50 tira 50%, c5,40 tira R$ 5,40 (código de gerente ou sócio).</p>`;
@@ -2052,11 +2097,21 @@ CH.comPrato = (el, d) => { const v = el.checked; return DB.mutate('mesas', d.id,
 // v26 (JP, 28/11/2026): "a mesa quer o drink agora e a comida mais tarde": o item vai segurado (cozinha e doce em pausa)
 CH.segurar = (el, d) => { const v = el.checked; return DB.mutate('mesas', d.id, m => { const it = m && m.itens.find(i => i.uid === d.u); if (!it || it.enviado) return undefined; it.segurar = v; if (v) it.comPrato = false; return m; }); };
 // v26 (JP, 28/11/2026): bebida já lançada ganha um + para lançar outra igual; aparece o Enviar e vai para o bar
+// Prompt 3B, item 2 (JP, 30/11/2026): "ao clicar no mais eu envio pro barista": a unidade nova já sai enviada, num card
+// só dela (o barista recebe só o acréscimo, com o sabor), e na mesa e na conta soma na linha agrupada (2x, 3x)
 A.maisUm = d => {
   const m0 = S.mesas[d.id]; const it0 = m0 && m0.itens.find(i => i.uid === d.u); if (!it0) return;
-  const novo = Object.assign(clone(it0), { uid: uid(), enviado: false, enviadoEm: null, cards: [], sel: false, comPrato: false, segurar: false, cancelado: null, desconto: null, por: quem(), ts: agora() });
-  delete novo.cancelado; delete novo.desconto; delete novo.enviadoEm;
-  return DB.mutate('mesas', d.id, m => { if (!m) return undefined; m.itens = (m.itens || []).concat(novo); m.log = (m.log || []).concat(logLinha('lançou mais 1 ' + novo.nome)); return m; }).then(() => toast('+1 ' + novo.nome + ': toque Enviar'));
+  const t = agora(); const ids = [uid(), uid(), uid()];
+  const novo = Object.assign(clone(it0), { uid: uid(), enviado: true, enviadoEm: t, cards: [], sel: false, comPrato: false, segurar: false, por: quem(), ts: t });
+  delete novo.cancelado; delete novo.desconto;
+  let nCards = 0;
+  return DB.mutate('mesas', d.id, (m, ops) => {
+    nCards = 0; if (!m) return undefined;
+    const x = clone(novo); const cards = cardsDaMesa(m, d.id, [x], t, ids);
+    cards.forEach(([, c]) => { ops.push({ op: 'set', c: 'cards', id: c.id, data: c }); x.cards.push(c.id); });
+    m.itens = (m.itens || []).concat(x); m.log = (m.log || []).concat(logLinha('lançou mais 1 ' + x.nome + (cards.length ? ' (foi direto para o bar)' : '')));
+    nCards = cards.length; return m;
+  }).then(() => toast('+1 ' + novo.nome + (nCards ? ' · foi para o bar' : '')));
 };
 A.tirarItem = d => DB.mutate('mesas', d.id, m => { const it = m && m.itens.find(i => i.uid === d.u); if (!it || it.enviado) return undefined; m.itens = m.itens.filter(i => i.uid !== d.u); m.log = (m.log || []).concat(logLinha('tirou ' + it.nome + ' (antes de enviar)')); return m; });
 A.cancelarItem = d => {
@@ -2082,7 +2137,7 @@ A.zerarMesa = d => {
         zerou = false; if (!m) return undefined;
         const enviados = itensValidos(m.itens).filter(i => i.enviado);
         const reg = {
-          id: 'z' + id + '-' + t, noiteId: noiteId(), canal: 'salao', marca: 'st', ref: rot + ' (ZERADA)', cancelado: true, zerada: true, nomes: m.nomes || [],
+          id: 'z' + id + '-' + t, noiteId: m.noiteId || noiteId(), canal: 'salao', marca: 'st', ref: rot + ' (ZERADA)', cancelado: true, zerada: true, nomes: m.nomes || [],
           itens: [], cancelados: enviados.map(i => ({ nome: i.nome, valor: precoItem(i), pediu: quem(), autorizou: p.nome, motivo, ts: t })),
           estornos: (m.pagamentos || []).map(x => Object.assign({}, x, { tiradoPor: quem(), autorizou: p.nome, motivo, tiradoEm: t })),
           garcons: [...new Set((m.itens || []).map(i => i.por).concat([m.por]))].filter(Boolean),
@@ -2156,7 +2211,7 @@ function sugestoesDivisao(tot, n) { if (!(tot > 0)) return []; return [...new Se
 function contaTexto(m, n) {
   const val = itensValidos(m.itens); const c = contaNum(m); const tot = c.tot, dez = c.dez;
   let s = `*${NOME_CURTO}* · ${m.label || rotuloMesa(m.id)}\n${(m.nomes || []).join(', ')}\n\n`;
-  val.forEach(it => { s += `• ${it.nome}: ${R(precoItem(it))}\n`; descItem(it).forEach(l => { s += `   ${l}\n`; }); });
+  agrupar(val).forEach(gr => { s += `• ${nomeGrupo(gr)}: ${R(gr.total)}\n`; descGrupo(gr).forEach(l => { s += `   ${l}\n`; }); });
   s += `\nSubtotal: ${R(tot)}\n10%: ${R(dez)}\n${c.pago ? 'Total com 10%' : '*Total com 10%'}: ${R(c.com)}${c.pago ? '' : '*'}\n`;
   // etapa 1.1: com pagamento já feito, a divisão é do que falta
   if (c.pago) s += `Já recebido: ${R(c.pago)}\n*FALTA: ${R(c.falta)}* (sem 10%: ${R(c.faltaSem)})\n`;
@@ -2185,7 +2240,7 @@ A.conta = d => {
       const chave = (cfg().pix || {}).chave || WA_CASA;
       return `<div class="entre"><h2>Conta · ${esc(m.label || rotuloMesa(id))}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
         <details class="conta-itens"><summary><span>${itensValidos(m.itens).length} itens</span><span>Subtotal <b>${R(tot)}</b></span></summary>
-        ${itensValidos(m.itens).map(it => `<div class="total-linha"><span>${esc(it.nome)}${descItem(it).length ? `<br><span class="sub">${esc(descItem(it).join(' · '))}</span>` : ''}</span><span>${R(precoItem(it))}</span></div>`).join('')}</details>
+        ${agrupar(itensValidos(m.itens)).map(gr => `<div class="total-linha"><span>${esc(nomeGrupo(gr))}${descGrupo(gr).length ? `<br><span class="sub">${esc(descGrupo(gr).join(' · '))}</span>` : ''}</span><span>${R(gr.total)}</span></div>`).join('')}</details>
         <div class="total-linha"><span>10% (opcional)</span><span>${R(dez)}</span></div>
         <div class="total-linha forte"><span>Total com 10%</span><span>${R(tot + dez)}</span></div>
         ${pago ? `<div class="total-linha"><span>Já recebido</span><span>− ${R(pago)}</span></div><div class="falta-conta"><span>FALTA</span><b>${R(cn.falta)}</b><small>sem 10%: ${R(cn.faltaSem)}</small></div>` : ''}
@@ -2283,7 +2338,7 @@ async function pdfConta(id, nomeCli, nDiv) {
   doc.setFontSize(9); doc.text(dataBR(agora()) + ' ' + hora(agora()), D, 19, { align: 'right' });
   y = 34;
   if ((m.nomes || []).length) linha('Na mesa: ' + m.nomes.join(', '), '', { t: 9, cor: [95, 99, 104], esp: 3 });
-  val.forEach(it => { linha(it.nome, R(precoItem(it)), { t: 10.5 }); descItem(it).forEach(l => linha(l, '', { t: 8.5, cor: [176, 96, 0], x: X + 3, esp: 1.2 })); y += 1; });
+  agrupar(val).forEach(gr => { linha(nomeGrupo(gr), R(gr.total), { t: 10.5 }); descGrupo(gr).forEach(l => linha(l, '', { t: 8.5, cor: [176, 96, 0], x: X + 3, esp: 1.2 })); y += 1; });
   traco();
   linha('Subtotal', R(tot)); linha('10% (opcional)', R(dez)); linha('Total com 10%', R(r2(tot + dez)), { b: !pago, t: pago ? 11 : 13, esp: 2.5 });
   // etapa 1.1: com pagamento já feito, FALTA em destaque e a divisão é do que falta
@@ -2419,7 +2474,7 @@ CH.dez = (el, d) => { const v = el.checked; return DB.mutate('mesas', d.id, m =>
 function vendaDaMesa(m, id, t) {
   const tot = subtotal(m.itens), dez = m.dez !== false ? r2(tot * 0.1) : 0;
   return {
-    id: 'm' + id + '-' + m.abertaEm, noiteId: noiteId(), canal: 'salao', marca: 'st', ref: m.label || rotuloMesa(id), nomes: m.nomes || [], clientes: m.clientes || [],
+    id: 'm' + id + '-' + m.abertaEm, noiteId: m.noiteId || noiteId() /* Prompt 3A: a noite escolhida na virada */, canal: 'salao', marca: 'st', ref: m.label || rotuloMesa(id), nomes: m.nomes || [], clientes: m.clientes || [],
     itens: itensValidos(m.itens).map(i => Object.assign({ cod: i.cod, nome: i.nome, preco: precoItem(i), desc: descItem(i), pt: ptVenda(i) }, temDesc(i) ? Object.assign({ cheio: precoCheio(i), descPct: i.desconto.pct }, i.desconto.fixo != null ? { descFixo: i.desconto.fixo } : {}) : {})),
     descontos: itensValidos(m.itens).filter(temDesc).map(i => ({ nome: i.nome, pct: i.desconto.pct, fixo: i.desconto.fixo != null ? i.desconto.fixo : null, cheio: precoCheio(i), valor: r2(precoCheio(i) - precoItem(i)), pediu: i.desconto.pediu, autorizou: i.desconto.autorizou, motivo: i.desconto.motivo || '', ts: i.desconto.ts })),
     cancelados: (m.itens || []).filter(i => i.cancelado).map(i => Object.assign({ nome: i.nome }, typeof i.cancelado === 'object' ? i.cancelado : {})),
@@ -2442,7 +2497,8 @@ async function fecharMesa(id) {
     ops.push({ op: 'set', c: 'vendas', id: v.id, data: v }); delJuntas(m, ops); venda = v; return null;
   });
   if (!venda) { toast(motivo || 'A mesa não fechou'); return false; }
-  toast((venda.ref) + ' fechada · ' + R(venda.total));
+  toast((venda.ref) + ' fechada · ' + R(venda.total) + (venda.noiteId !== noiteId() ? ' · na ' + rotNoiteId(venda.noiteId).replace('Noite de ', 'noite de ') : ''));
+  if (venda.noiteId !== noiteId()) refazRank([venda.noiteId]); // Prompt 3A: mesa de uma noite que já fechou
   // Depois de fechada: bebidas pendentes da mesa saem do bar e os clientes ganham a visita (não seguram o fechamento)
   const ops = S.cards.filter(c => c.refId === id && c.origem === 'salao' && c.setor === 'bar' && c.status !== 'feito').map(c => ({ op: 'update', c: 'cards', id: c.id, data: { status: 'feito', feitoEm: agora(), semFazer: true } }));
   if (ops.length) DB.batch(ops).catch(e => console.warn(e));
@@ -2529,6 +2585,7 @@ function cardCozinha(c) {
   (c.notas || []).forEach(n => { h += `<div class="knota">${ic('campaign')} ${esc(n.txt)}</div>`; });
   // Na TV, a abreviação da linha de produção (como nas fichas de montagem); sem abreviação, o nome
   const linhaK = (l, sep) => `<div class="kl ${sep ? 'sep' : ''}">${esc(l.ab || l.nome)}${l.partir ? `<div class="kpartir">${ic('content_cut')} PARTIR AO MEIO</div>` : ''}${l.trocas.length ? '<br>' + l.trocas.filter(t => !(l.troca || []).includes(t)).map(t => `<span class="kt">${esc(t)}</span>`).join('') : ''}${(l.troca || []).length ? `<div class="kx">${l.troca.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}${l.alergia ? `<br><span class="ka">${esc(l.alergia)}</span>` : ''}</div>`;
+  h += '<div class="klinhas">'; // Prompt 3B, item 1.3: as linhas juntas, para o card alto poder abrir em 2 colunas na TV
   c.blocos.forEach(b => {
     if (b.combo) {
       let g = null;
@@ -2537,6 +2594,7 @@ function cardCozinha(c) {
       h += b.linhas.map(l => linhaK(l, false)).join('');
     }
   });
+  h += '</div>';
   if (ag) h += `<div class="aviso-pg">${ic('hourglass_top')} Aguardando pagamento<small>a base confirma e o tempo começa</small></div>`;
   else {
     if (c.pgPendente) h += `<div class="linha"><span class="tag aviso">pagamento a confirmar na base</span></div>`;
@@ -2606,7 +2664,7 @@ function chipsLeva(a) {
   const it = (v, t, cls, ic1) => v ? `<span class="lv ${cls || ''}">${ic1 ? ic(ic1) : ''}<b>${v}</b>${t}</span>` : '';
   return [
     it(a.gb, 'grão de bico', 'gb', 'grain'), it(a.soja, 'soja', 'soja', 'eco'), it(a.protX, 'proteína extra (ver card)', '', 'add_circle'),
-    it(a.isca, a.isca > 1 ? 'recheios de isca' : 'recheio de isca', 'isca', 'set_meal'),
+    it(a.isca, a.isca > 1 ? 'recheios de isca' : 'recheio de isca', 'isca', 'shimeji'),
     it(a.bacon, a.bacon > 1 ? 'bacons de shitake' : 'bacon de shitake', 'isca', 'bakery_dining'),
     it(a.oniB, 'onions nos burguers', 'oni', 'donut_large'), it(a.oniP, a.oniP > 1 ? 'porções de onion' : 'porção de onion', 'oni', 'donut_small'),
     it(a.P, 'fritas P', 'fri', 'fastfood'), it(a.M, 'fritas M', 'fri', 'fastfood'), it(a.G, 'fritas G' + (a.meio ? ` <small>(${a.meio} meio a meio)</small>` : ''), 'fri', 'fastfood')
@@ -2648,7 +2706,7 @@ function telaPainel(fila, compacta) {
   if (!atual.length && !espera.length) return '';
   const a = somaLeva(atual), e = somaLeva(espera), sa = somaFila(atual), se = somaFila(espera);
   const T = [['burg', 'lunch_dining', 'hambúrgueres', a.burg, e.burg], ['gb', 'grain', 'grão de bico', a.gb, e.gb], ['soja', 'eco', 'soja', a.soja, e.soja], ['protX', 'add_circle', 'proteína extra', a.protX, e.protX],
-    ['isca', 'set_meal', 'recheios de isca', a.isca, e.isca], ['iscaP', 'set_meal', 'porções de iscas', a.iscaP, e.iscaP], ['bacon', 'bakery_dining', 'bacon de shitake', a.bacon, e.bacon],
+    ['isca', 'shimeji', 'recheios de isca', a.isca, e.isca], ['iscaP', 'shimeji', 'porções de iscas', a.iscaP, e.iscaP], ['bacon', 'bakery_dining', 'bacon de shitake', a.bacon, e.bacon],
     ['oniB', 'donut_large', 'onions nos burguers', a.oniB, e.oniB], ['oniP', 'donut_small', 'porções de onion', a.oniP, e.oniP],
     ['P', 'fastfood', 'fritas P', a.P, e.P], ['M', 'fastfood', 'fritas M', a.M, e.M], ['G', 'fastfood', 'fritas G', a.G, e.G],
     ['quesa', 'layers', 'quesadillas', sa.quesadilla, se.quesadilla], ['cogu', 'nature', 'cogumelos', sa.cogumelo, se.cogumelo]].filter(t => t[3] || t[4]);
@@ -2726,12 +2784,63 @@ function telaFilaCozinha(compacta) {
   const topo = `<div class="tv-topo">${compacta ? '' : `<b style="font-size:20px">Cozinha</b>`}${div ? `<div class="soma" title="Só o que está na leva"><div class="s"><b>${s.burguer}</b>hambúrgueres na leva</div><div class="s"><b>${s.quesadilla}</b>quesadillas</div><div class="s"><b>${s.cogumelo}</b>cogumelos</div></div>` : ''}
     ${chipProducao('cozinha')}<span class="esp" style="flex:1"></span>${botaoLevaModo()}${botaoSom()}
     <button class="bt-tv" data-a="receitasTV">${ic('menu_book')} Cardápio</button><button class="bt-tv ${DESPACHO ? 'on' : ''}" data-a="despacho">${ic('package_2')} Despachar${nDesp ? ` <span class="badge">${nDesp}</span>` : ''}</button>
-    ${pilulaRede()}<span style="font-size:22px;font-weight:700" data-relogio>${hora(agora())}</span>${compacta ? '' : `<button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button>`}</div>`;
+    ${pilulaRede()}${relogioTV()}${compacta ? '' : `<button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button>`}</div>`;
   const prod = `${leva}${fila.length ? `<div class="fila" id="fila">${fila.map(cardCozinha).join('')}</div>` : '<div class="tv-vazia">Fila vazia</div>'}${telaPausados()}${telaFrituras(fila, compacta)}`;
   const rec = receitaNaTela();
-  if (DESPACHO) return topo + `<div class="tv-split"><div class="tv-prod">${prod}</div>${telaDespacho()}</div>` + rec;
+  if (DESPACHO) return topo + `<div class="tv-split${nDesp ? '' : ' desp-vazio'}"><div class="tv-prod">${prod}</div>${telaDespacho()}</div>` + rec;
   return topo + prod + (compacta ? telaFeitosRecentes() : '') + rec;
 }
+// Relógio das telas da cozinha com a data do dia (Prompt 3B, item 1.1 · JP 30/11/2026)
+function relogioTV() { return `<span class="tv-rel"><span class="tv-dia" data-dia>${diaTV(agora())}</span><span class="tv-hora" data-relogio>${hora(agora())}</span></span>`; }
+// ---- a TV nunca esconde informação (Prompt 3B, item 1.3 · JP 30/11/2026) ----
+// "À medida que forem chegando pedidos maiores ou em maior quantidade, a tela precisa ir se adaptando para exibir todas
+// as informações de preparo, o menu no alto, a fritadeira no rodapé, o despacho quando acionado." Depois de cada pintura,
+// a TV principal (?v=cozinha, sem painel de área) mede se tudo cabe na tela, sem rolar, e, se não couber, reduz o zoom
+// aos poucos até caber; com zoom menor cabem mais colunas de cards. Pedido pequeno volta ao tamanho cheio sozinho.
+// Abaixo do último degrau (32%) para de reduzir e a tela rola. A fila das frituras e o despacho deixam de rolar por
+// dentro (quebram linha), para nada ficar escondido. A receita do canto mantém o tamanho.
+const TV_ZOOMS = [1, .92, .85, .78, .72, .66, .6, .55, .5, .46, .42, .38, .35, .32];
+let tvAjTimer = null;
+function ajustarTV() {
+  // Só na tela deitada (a TV, ou o celular deitado espelhado nela); em pé, na mão, a tela rola como antes
+  let tv = document.querySelector('#app .tv[data-ajusta]');
+  if (tv && innerWidth <= innerHeight) { [...tv.children].forEach(ch => { ch.style.zoom = ''; }); tv.classList.remove('apertada'); const f = tv.querySelector('#fila'); if (f) { f.classList.remove('fila-encaixe'); f.querySelectorAll('.kc').forEach(c => { c.style.gridRowEnd = ''; c.classList.remove('largo', 'largo3'); }); } delete tv.dataset.zoom; tv = null; }
+  document.body.classList.toggle('tv-ajusta', !!tv); if (!tv) return;
+  const de = document.documentElement; const cabe = () => de.scrollHeight <= innerHeight + 1 && de.scrollWidth <= innerWidth + 1;
+  const fila = tv.querySelector('#fila');
+  let z = 1;
+  // apertada: os detalhes da linha (+ ISCAS, SEM CEBOLA) seguem ao lado do nome, em vez de descer uma linha
+  const passos = [[1, false]].concat(TV_ZOOMS.map(x => [x, true]));
+  // o menu do alto e a receita do canto ficam sempre no tamanho cheio; só a produção (painel, cards, frituras, despacho) encolhe
+  const partes = [...tv.children].filter(ch => !ch.classList.contains('tv-topo') && !ch.classList.contains('receita-tv'));
+  const tenta = i => { const [zz, ap] = passos[i]; z = zz; partes.forEach(ch => { ch.style.zoom = z === 1 ? '' : z; }); tv.classList.toggle('apertada', ap); if (fila) encaixarFila(fila); return cabe(); };
+  // busca binária pelo maior tamanho que cabe (poucas medições: a TV da cozinha é um aparelho fraco)
+  if (!tenta(0)) { let lo = 1, hi = passos.length - 1, ok = hi; while (lo <= hi) { const m = (lo + hi) >> 1; if (tenta(m)) { ok = m; hi = m - 1; } else lo = m + 1; }
+    // o encaixe dos cards muda aos saltos: confere os dois degraus maiores antes de decidir
+    for (const i of [ok - 2, ok - 1]) if (i >= 1 && tenta(i)) { ok = i; break; }
+    tenta(ok); }
+  tv.dataset.zoom = Math.round(z * 100);
+}
+// Cards encaixados: cada card ocupa só a altura que tem e o seguinte sobe para o espaço livre embaixo do mais curto
+// (a ordem da fila segue da esquerda para a direita). Antes, uma linha nova de cards começava abaixo do card mais alto.
+function encaixarFila(fila) {
+  const cs = [...fila.children].filter(e => e.classList.contains('kc'));
+  fila.classList.remove('fila-encaixe'); cs.forEach(c => { c.style.gridRowEnd = ''; c.classList.remove('largo', 'largo3'); });
+  if (!cs.length) return;
+  const esc = (fila.getBoundingClientRect().width / (fila.offsetWidth || 1)) || 1; // zoom efetivo, em qualquer navegador
+  const alt = () => cs.map(c => c.getBoundingClientRect().height / esc);
+  let hs = alt();
+  // Card mais alto que meia tela, havendo colunas sobrando: fica 2 (ou 3) colunas de largura, com as linhas lado a lado
+  const vh = innerHeight / esc; const ncol = getComputedStyle(fila).gridTemplateColumns.split(' ').length;
+  let mudou = false;
+  cs.forEach((c, i) => { if (ncol >= 2 && hs[i] > vh * .55) { c.classList.add(ncol >= 3 && hs[i] > vh * 1.1 ? 'largo3' : 'largo'); mudou = true; } });
+  if (mudou) hs = alt();
+  if (cs.length < 2) return;
+  fila.classList.add('fila-encaixe');
+  cs.forEach((c, i) => { c.style.gridRowEnd = 'span ' + Math.ceil((hs[i] + 12) / 4); });
+}
+window.addEventListener('resize', () => { clearTimeout(tvAjTimer); tvAjTimer = setTimeout(ajustarTV, 150); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => ajustarTV()).catch(() => {});
 // ================= despacho (v22, JP e Yuri, 26 e 27/11/2026) =================
 // Botão "Despachar" na TV: a tela se divide ao meio (a produção segue à esquerda, como está) e à direita aparece o que
 // já ficou pronto e precisa sair: o prato e a mesa para onde vai; no delivery (WhatsApp e iFood), o pedido completo
@@ -2787,7 +2896,7 @@ function htmlSaidos() { const l = saidosRecentes(); if (!l.length) return '';
   return `<details class="saidos"><summary>${ic('history')} Saíram há pouco (${l.length}) · recuperar um marcado sem querer</summary>${l.map(x => `<div class="saido"><span><b>${esc(x.ref)}</b> <span class="sub">${hora(x.t)}</span></span><span class="saido-bts"><button class="bt txt" data-a="saidoVolta" data-k="${esc(x.k)}" data-c="desp">Voltar ao despacho</button><button class="bt txt" data-a="saidoVolta" data-k="${esc(x.k)}" data-c="coz">Voltar à cozinha</button></span></div>`).join('')}</details>`; }
 function telaDespacho(solo) {
   const l = despachoLista();
-  return `<div class="desp${solo ? ' solo' : ''}"><div class="desp-cab">${ic('package_2')}<b>Despacho</b><span class="sub">${l.length ? l.length + ' para sair' : 'nada pronto agora'}</span><span style="flex:1"></span>${solo ? '' : `<button class="bt-ic" data-a="despacho" title="Fechar o despacho">${ic('close')}</button>`}</div>
+  return `<div class="desp${solo ? ' solo' : ''}"><div class="desp-cab">${ic('package_2')}<b>Despacho</b><span class="sub">${l.length ? l.length + ' para sair' : 'nada pronto agora'}</span><span style="flex:1"></span>${botaoHistDesp()}${solo ? '' : `<button class="bt-ic" data-a="despacho" title="Fechar o despacho">${ic('close')}</button>`}</div>
     <div class="desp-lista">${l.map(cardDesp).join('') || '<div class="desp-vazio">Quando um prato ficar pronto (FEITO), ele aparece aqui com o destino: a mesa, ou o pedido completo para montar o pacote.</div>'}${htmlSaidos()}</div></div>`;
 }
 // ================= áreas (v24, JP 27/11/2026) =================
@@ -2811,10 +2920,14 @@ A.abrirPainel = d => window.open(BQ + 'v=cozinha&painel=' + d.c, '_blank');
 A.despacho = () => { DESPACHO = !DESPACHO; LS.set('st-despacho', DESPACHO); window.scrollTo(0, 0); render(); };
 A.despOk = async d => {
   const x = despachoLista().find(y => y.id === d.id); if (!x) return;
-  const t = agora(); const ops = x.cards.map(c => ({ op: 'update', c: 'cards', id: c.id, data: Object.assign({ despachadoEm: t, despachadoPor: quem() }, c.status !== 'feito' ? { status: 'feito', feitoEm: t } : {}) }));
-  await DB.batch(ops);
-  if (x.tipo === 'whatsapp') DB.update('delivery', x.id, { embaladoEm: t }).catch(() => {});
-  toast(x.tipo === 'mesa' ? 'Entregue: ' + x.ref : 'Pacote pronto: ' + x.ref, () => DB.batch(x.cards.map(c => ({ op: 'update', c: 'cards', id: c.id, data: { despachadoEm: null } }))));
+  // Prompt 3B, item 5 (R61): PACOTE PRONTO e ENTREGUE NA MESA gravam por transação, todos os cards juntos; saem do
+  // despacho na hora, mesmo com o canal ao vivo caído (antes, batch: só sumiam quando o canal voltava)
+  const t = agora(), eu = quem();
+  const patches = x.cards.map(c => ({ id: c.id, data: Object.assign({ despachadoEm: t, despachadoPor: eu }, c.status !== 'feito' ? { status: 'feito', feitoEm: t } : {}) }));
+  const juntos = ps => { const [p0, ...resto] = ps; return DB.mutate('cards', p0.id, (c, ops) => { if (!c) return undefined; resto.forEach(p => ops.push({ op: 'update', c: 'cards', id: p.id, data: p.data })); return Object.assign(c, p0.data); }); };
+  await juntos(patches);
+  if (x.tipo === 'whatsapp') mudaDoc('delivery', x.id, { embaladoEm: t }).catch(() => {});
+  toast(x.tipo === 'mesa' ? 'Entregue: ' + x.ref : 'Pacote pronto: ' + x.ref, () => juntos(x.cards.map(c => ({ id: c.id, data: { despachadoEm: null, despachadoPor: null } }))));
 };
 A.ligarSom = () => { destravarSom(); SOM_LIGADO = true; LS.set('st-som-tv', true); setTimeout(() => { bip(2); render(); }, 150); };
 A.vozTV = acaoVozTV; A.falasPitty = acaoFalasPitty; // etapa 5: voz da Pitty (parte 05)
@@ -2858,7 +2971,7 @@ A.notaCard = d => {
 // ================= frituras em aberto (v20, JP 26/11/2026) =================
 // No rodapé da cozinha: tudo o que a fritura ainda precisa entregar, na ordem da fila, com o tempo de cada pedido.
 // Quem chega sabe o que falta; quem frita vê a fila. Some sozinho quando o prato é marcado FEITO.
-const FRIT = [['isca', 'set_meal', 'recheio de isca', 'recheios de isca'], ['iscaP', 'set_meal', 'porção de iscas', 'porções de iscas'], ['bacon', 'bakery_dining', 'bacon de shitake', 'bacons de shitake'], ['P', 'fastfood', 'fritas P', 'fritas P'], ['M', 'fastfood', 'fritas M', 'fritas M'], ['G', 'fastfood', 'fritas G', 'fritas G'], ['oniB', 'donut_large', 'onion no burguer', 'onions nos burguers'], ['oniP', 'donut_small', 'porção de onion', 'porções de onion']];
+const FRIT = [['isca', 'shimeji', 'recheio de isca', 'recheios de isca'], ['iscaP', 'shimeji', 'porção de iscas', 'porções de iscas'], ['bacon', 'bakery_dining', 'bacon de shitake', 'bacons de shitake'], ['P', 'fastfood', 'fritas P', 'fritas P'], ['M', 'fastfood', 'fritas M', 'fritas M'], ['G', 'fastfood', 'fritas G', 'fritas G'], ['oniB', 'donut_large', 'onion no burguer', 'onions nos burguers'], ['oniP', 'donut_small', 'porção de onion', 'porções de onion']];
 function friturasDoCard(c) {
   const r = {}; FRIT.forEach(([k]) => { r[k] = 0; }); r.meio = 0;
   (c.blocos || []).forEach(b => (b.linhas || []).forEach(l => { const x = prodLinha(l); FRIT.forEach(([k]) => { r[k] += x[k] || 0; }); r.meio += x.meio || 0; }));
@@ -2902,15 +3015,30 @@ async function voltarCozinha(cards, origem, refId) {
 }
 A.despVolta = d => { const x = despachoLista().find(y => y.id === d.id); if (x) return voltarCozinha(x.cards, x.tipo === 'mesa' ? 'salao' : x.tipo, x.tipo === 'mesa' ? null : x.id); };
 // Saíram há pouco: o que o despacho já deu como entregue/pronto nesta noite, para recuperar um marcado sem querer
-function saidosRecentes() {
-  const nid = noiteId(); const lim = agora() - 3 * 3600000; const out = []; const vistos = new Set();
+// horas = até quantas horas atrás (0 = a noite toda); max = quantos no máximo
+function saidosDaNoite(horas, max) {
+  const nid = noiteId(); const lim = horas ? agora() - horas * 3600000 : 0; const out = []; const vistos = new Set();
   S.cards.filter(c => c.despachadoEm && c.despachadoEm > lim && (!c.noiteId || c.noiteId === nid)).sort((a, b) => b.despachadoEm - a.despachadoEm).forEach(c => {
     const k = c.origem === 'salao' ? c.id : c.refId; if (vistos.has(k) || (c.origem === 'salao' && c.setor !== 'cozinha')) return; vistos.add(k);
-    out.push({ k, ref: c.ref, t: c.despachadoEm, origem: c.origem, cards: c.origem === 'salao' ? [c] : S.cards.filter(x => x.refId === c.refId && x.despachadoEm) });
+    out.push({ k, ref: c.ref, t: c.despachadoEm, por: c.despachadoPor || '', origem: c.origem, marca: c.marca, cards: c.origem === 'salao' ? [c] : S.cards.filter(x => x.refId === c.refId && x.despachadoEm) });
   });
-  return out.slice(0, 8);
+  return max ? out.slice(0, max) : out;
 }
-A.saidoVolta = d => { const x = saidosRecentes().find(y => y.k === d.k); if (!x) return; if (d.c === 'desp') return Promise.all(x.cards.map(c => mudaDoc('cards', c.id, { despachadoEm: null, despachadoPor: null }))).then(() => toast('De volta para o despacho')); return voltarCozinha(x.cards, x.origem, x.origem === 'salao' ? null : x.k); };
+const saidosRecentes = () => saidosDaNoite(3, 8);
+// ---- histórico dos despachados (Prompt 3B, item 4.1 · JP 30/11/2026) ----
+// "Um botão para eu poder acessar os pedidos que já foram despachados, um histórico": todos os pedidos que saíram nesta
+// noite (salão, WhatsApp e iFood), do mais recente ao mais antigo, com a hora, quem despachou e o que foi; dá para
+// trazer de volta ao despacho ou à cozinha. Botão no painel Despachar da TV e no WhatsApp do dia da base.
+const botaoHistDesp = (rot) => { const n = saidosDaNoite(0, 0).length; return `<button class="bt-tv hist-desp" data-a="histDesp" title="Pedidos que já saíram nesta noite">${ic('history')} ${rot || 'Histórico'}${n ? ` <span class="badge cinza">${n}</span>` : ''}</button>`; };
+A.histDesp = () => abrirModal({ largo: true, render: () => {
+  const l = saidosDaNoite(0, 0); const rotO = o => o === 'salao' ? 'salão' : o === 'ifood' ? 'iFood' : 'WhatsApp';
+  const its = x => x.cards.flatMap(c => (c.blocos || []).flatMap(b => (b.linhas || []).map(li => li.ab || li.nome))).join(' · ');
+  return `<div class="entre"><h2>${ic('history')} Despachados nesta noite · ${l.length}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+    <p class="sub" style="margin-top:0">Do mais recente ao mais antigo. Saiu sem querer? Traga de volta ao despacho ou à cozinha.</p>
+    ${l.map(x => `<div class="hd-l"><div class="hd-h"><span class="tag ${x.origem}">${rotO(x.origem)}</span>${x.marca === 'ladob' ? '<span class="tag ladob">Lado B</span>' : ''}<b>${esc(x.ref)}</b><span style="flex:1"></span><span class="sub">${hora(x.t)}${x.por ? ' · ' + esc(x.por) : ''}</span></div>
+      <div class="sub hd-its">${esc(its(x))}</div>
+      <div class="saido-bts"><button class="bt txt" data-a="saidoVolta" data-k="${esc(x.k)}" data-c="desp">Voltar ao despacho</button><button class="bt txt" data-a="saidoVolta" data-k="${esc(x.k)}" data-c="coz">Voltar à cozinha</button></div></div>`).join('') || '<div class="vazio">Nada saiu ainda nesta noite.</div>'}`; } });
+A.saidoVolta = d => { const x = saidosDaNoite(0, 0).find(y => y.k === d.k); if (!x) return; if (d.c === 'desp') return Promise.all(x.cards.map(c => mudaDoc('cards', c.id, { despachadoEm: null, despachadoPor: null }))).then(() => toast('De volta para o despacho')); return voltarCozinha(x.cards, x.origem, x.origem === 'salao' ? null : x.k); };
 // ---- corrigir um pedido já enviado (Prompt 1B, etapa 3.3; JP, 29/11/2026) ----
 // Pelo painel da cozinha e pelo despacho: nota no card (o botão que só existia na base) e o item que faltou (ex.: o
 // refrigerante). O item novo vai para a cozinha ou o bar e entra na venda: na mesa, como item enviado da conta; no
@@ -3014,12 +3142,17 @@ function msgCobranca(d) {
   s += d.nPedido > 1 ? '\nSeu pedido já está indo para a produção.' : '\nAssim que o pagamento for confirmado, começamos o seu pedido.';
   return s + `\n\n${FRASE}`;
 }
+// Prompt 3A (JP, 02/12/2026: "virei a noite porém a trilha do WhatsApp não zerou"): a trilha mostra só os pedidos da
+// noite aberta. Sem noite aberta, mostra os que seguem abertos. Pedido de outra noite que ficou aberto aparece numa faixa
+// com Resolver (fica na noite de hoje ou vai para o histórico da noite dele).
+function pedidosDaTrilha() { return S.delivery.filter(d => noiteAberta() ? d.noiteId === noiteId() : !['fim', 'cancelado', 'mesa'].includes(d.status)); }
 function telaWhatsApp() {
-  const ped = S.delivery.filter(d => d.noiteId === noiteId() || !['fim', 'cancelado'].includes(d.status)).sort((a, b) => a.ts - b.ts);
+  const ped = pedidosDaTrilha().sort((a, b) => a.ts - b.ts);
+  const outras = noiteAberta() ? S.delivery.filter(d => d.noiteId !== noiteId() && !['fim', 'cancelado', 'mesa', 'despachado'].includes(d.status)) : [];
   const cols = [['frete', 'Aguardando frete'], ['pagamento', 'Aguardando pagamento'], ['preparo', 'Em preparo'], ['pronto', 'Pronto'], ['despachado', 'Despachado'], ['posvenda', 'Pós-venda']].filter(([k]) => k !== 'frete' || ped.some(d => colunaPedido(d) === 'frete'));
   const linkPedido = BQ + 'v=pedido';
   let h = `<div class="entre" style="margin-bottom:12px"><div><h2 style="margin:0">WhatsApp do dia</h2><div class="sub">Link para a saudação do WhatsApp: ${esc(linkPedido)}</div></div>
-    <div class="linha"><button class="bt" data-a="copiar" data-c="${esc(linkPedido)}">${ic('content_copy')} Copiar link</button><button class="bt ton" data-a="lancarPedidoWa">${ic('add')} Lançar pedido</button></div></div><div class="kanban" data-rola="kanban">`;
+    <div class="linha"><button class="bt" data-a="histDesp" title="Pedidos que já saíram nesta noite (Prompt 3B, item 4.1)">${ic('history')} Histórico de despachados</button><button class="bt" data-a="copiar" data-c="${esc(linkPedido)}">${ic('content_copy')} Copiar link</button><button class="bt ton" data-a="lancarPedidoWa">${ic('add')} Lançar pedido</button></div></div>${outras.length ? `<div class="faixa-noite velha">${ic('history')}<span><b>${outras.length} pedido${outras.length > 1 ? 's' : ''} de outra noite ${outras.length > 1 ? 'ficaram abertos' : 'ficou aberto'}</b> (${outras.map(d => '#' + esc(String(d.num))).join(', ')}) e não ${outras.length > 1 ? 'aparecem' : 'aparece'} na trilha de hoje.</span><button class="bt pri" data-a="resolverPedidos">${ic('rule')} Resolver</button></div>` : ''}<div class="kanban" data-rola="kanban">`;
   // v30 (etapa 3.4, JP 29/11/2026): cada coluna abre e fecha no título, para não empilhar; o Pós-venda começa fechado e
   // o aparelho lembra o que ficou aberto ou fechado
   const fech = colsFechadas();
@@ -3031,9 +3164,16 @@ function telaWhatsApp() {
 }
 const colsFechadas = () => { const v = LS.get('st-wa-fechadas', null); return Array.isArray(v) ? v : ['posvenda']; };
 A.waCol = d => { const f = colsFechadas(); LS.set('st-wa-fechadas', f.includes(d.c) ? f.filter(k => k !== d.c) : f.concat(d.c)); render(); };
+// Prompt 3B, item 4.2 (JP, 02/12/2026): "além de fechar a coluna pelo título, abrir ou fechar cada pedido, para a tela
+// não ficar tão longa". Fechado, o card mostra só o número, o nome, o total e a situação; o aparelho lembra.
+const cardsFechados = () => { const v = LS.get('st-wa-cards', null); return Array.isArray(v) ? v : []; };
+A.waCard = d => { const f = cardsFechados(); LS.set('st-wa-cards', (f.includes(d.id) ? f.filter(k => k !== d.id) : f.concat(d.id)).slice(-300)); render(); };
 function cardPedido(d, col) {
-  const tot = totalPedido(d); const pg = d.pg || {};
-  let h = `<div class="pd"><div class="entre"><span class="pt">#${d.num} · ${esc(d.cliente.nome)}</span><span class="sub">${hora(d.ts)}</span></div>
+  const tot = totalPedido(d); const pg = d.pg || {}; const fechado = cardsFechados().includes(d.id);
+  const tg = `<button class="bt-ic pd-tg" data-a="waCard" data-id="${d.id}" title="${fechado ? 'Abrir' : 'Fechar'} este pedido">${ic(fechado ? 'expand_more' : 'expand_less')}</button>`;
+  if (fechado) return `<div class="pd fechado"><div class="entre"><span class="pt">#${d.num} · ${esc(d.cliente.nome)}</span><span class="pd-cab-d"><span class="sub">${hora(d.ts)}</span>${tg}</span></div>
+    <div class="linha"><b>${R(tot)}</b><span class="tag cinza">${ic(icEntrega(d.entrega.tipo))} ${rotEntrega(d.entrega.tipo)}</span>${pg.confirmado ? '<span class="tag ok">pago ✓</span>' : '<span class="tag aviso">a confirmar</span>'}${d.embaladoEm ? '<span class="tag ok">pacote pronto ✓</span>' : ''}</div></div>`;
+  let h = `<div class="pd"><div class="entre"><span class="pt">#${d.num} · ${esc(d.cliente.nome)}</span><span class="pd-cab-d"><span class="sub">${hora(d.ts)}</span>${tg}</span></div>
     <div class="linha"><span class="tag ${d.nPedido > 1 ? 'ok' : 'aviso'}">${ordinal(d.nPedido)} pedido</span><span class="tag ${tipoEntrega(d.entrega.tipo) ? 'cinza' : 'aviso'}">${ic(icEntrega(d.entrega.tipo))} ${rotEntrega(d.entrega.tipo)}</span>${d.pagamento ? `<span class="tag cinza">${d.pagamento === 'pix' ? 'PIX' : 'cartão'}</span>` : ''}${d.embaladoEm ? '<span class="tag ok">pacote pronto ✓</span>' : ''}</div>
     <div class="sub">${ic('call')} ${esc(d.cliente.tel)}</div>
     <div class="sub">${d.itens.map(i => esc(i.nome)).join(' · ')}</div>
@@ -3115,20 +3255,16 @@ A.despachar = async d => {
   const p = pedidoDe(d.id);
   if (!(p.pg && p.pg.confirmado)) { if (!confirm('O pagamento ainda não foi confirmado. Despachar mesmo assim?')) return; }
   await DB.update('delivery', d.id, { status: 'despachado', despachadoEm: agora() });
-  await DB.set('vendas', 'w' + p.id, {
-    id: 'w' + p.id, noiteId: noiteId(), canal: 'whatsapp', marca: 'st', ref: 'Pedido ' + p.num + ' · ' + p.cliente.nome, cliente: p.cliente,
-    itens: itensValidos(p.itens).map(i => ({ cod: i.cod, nome: i.nome, preco: precoItem(i), desc: descItem(i), pt: ptVenda(i) })),
-    subtotal: subtotal(p.itens), dez: 0, frete: p.frete || 0, total: subtotal(p.itens),
-    entrega: tipoEntrega(p.entrega.tipo) || null,
-    pagamentos: [{ forma: (p.pg && p.pg.forma) || (p.pagamento === 'pix' ? 'PIX' : 'Cartão'), valor: totalPedido(p), por: (p.pg && p.pg.por) || quem(), ts: (p.pg && p.pg.em) || agora(), txid: p.pagamento === 'pix' ? 'P' + p.num : null }],
-    comprovante: !!(p.pg && p.pg.comprovante), infinitepay: (p.pg && p.pg.ip) || null, abertaEm: p.ts, fechadaEm: agora(), por: quem()
-  });
+  // Prompt 3A: a venda entra na noite do pedido (a que a virada escolheu); sem noite real, na noite aberta
+  const nid = ehNoiteReal(p.noiteId) && !p.passa ? p.noiteId : noiteId();
+  await DB.set('vendas', 'w' + p.id, vendaDoPedido(p, nid));
+  if (nid !== noiteId()) refazRank([nid]);
 };
 A.posVenda = d => mudaDoc('delivery', d.id, { status: 'fim', posVendaEm: agora() });
 A.cancelarPedido = d => pedirAutorizacao('Cancelar o pedido?', async (pe, motivo) => {
   const p = pedidoDe(d.id);
   await DB.update('delivery', d.id, { status: 'cancelado', canceladoPor: pe.nome, canceladoEm: agora(), motivoCancel: motivo });
-  await DB.set('vendas', 'x' + d.id, { id: 'x' + d.id, noiteId: noiteId(), canal: 'whatsapp', marca: 'st', ref: 'Pedido ' + p.num + ' · ' + p.cliente.nome + ' (CANCELADO)', cancelado: true, itens: [], cancelados: itensValidos(p.itens).map(i => ({ nome: i.nome, valor: precoItem(i), autorizou: pe.nome, pediu: quem(), motivo, ts: agora() })), subtotal: 0, dez: 0, frete: 0, total: 0, pagamentos: [], fechadaEm: agora(), por: quem() });
+  await DB.set('vendas', 'x' + d.id, { id: 'x' + d.id, noiteId: ehNoiteReal(p.noiteId) ? p.noiteId : noiteId(), canal: 'whatsapp', marca: 'st', ref: 'Pedido ' + p.num + ' · ' + p.cliente.nome + ' (CANCELADO)', cancelado: true, itens: [], cancelados: itensValidos(p.itens).map(i => ({ nome: i.nome, valor: precoItem(i), autorizou: pe.nome, pediu: quem(), motivo, ts: agora() })), subtotal: 0, dez: 0, frete: 0, total: 0, pagamentos: [], fechadaEm: agora(), por: quem() });
   await DB.batch(S.cards.filter(c => c.refId === d.id).map(c => ({ op: 'del', c: 'cards', id: c.id })));
   toast('Pedido cancelado');
 });
@@ -3634,8 +3770,8 @@ function telaNoite() {
   const descs = descontosDaNoite(); const totDesc = r2(descs.reduce((s, x) => s + (x.valor || 0), 0));
   // ETAPA 4 (JP, 29/11/2026): a lista de compras entra por um botão, no alto da aba
   let h = telaCardLista() + `<div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))">
-    <div class="card"><h3>${ic('smartphone')} Link dos garçons desta noite</h3><div class="qr" data-qr="${esc(linkG)}"></div><div class="copia">${esc(linkG)}</div>
-      ${botoesLink(linkG)}<p class="sub">O link muda a cada "Nova noite". Cada um entra com o próprio código.</p></div>
+    ${noiteAberta() ? `<div class="card"><h3>${ic('smartphone')} Link dos garçons desta noite</h3><div class="qr" data-qr="${esc(linkG)}"></div><div class="copia">${esc(linkG)}</div>
+      ${botoesLink(linkG)}<p class="sub">O link muda a cada noite iniciada. Cada um entra com o próprio código.</p></div>` : `<div class="card"><h3>${ic('smartphone')} Link dos garçons</h3><p class="sub">Nenhuma noite aberta: o link dos garçons nasce quando você toca em Iniciar noite.</p></div>`}
     <div class="card"><h3>${ic('tv')} Cozinha (celular da TV)</h3><div class="qr" data-qr="${esc(linkC)}"></div><div class="copia">${esc(linkC)}</div>
       ${botoesLink(linkC)}
       <p class="sub">Abre no celular da cozinha, entra com um código de cozinha ou gerente e espelha na TV com o celular deitado.</p></div>
@@ -3646,8 +3782,7 @@ function telaNoite() {
       ${botoesLink(linkD)}
       <p class="sub">Só o despacho: a mesa de cada prato pronto e o pacote completo do delivery, com Voltar à cozinha e Saíram há pouco. Entra com um código de cozinha, gerente ou sócio.</p></div>
     <button class="card prod-card" data-a="verProducao" data-c="ambos"><h3>${ic('task_alt')} Produção da noite</h3><div class="prod-big">${pc + pb}</div><div class="sub">cozinha ${pc} · bar ${pb} · toque para ver o detalhe</div></button>
-    <div class="card"><h3>${ic('dark_mode')} Noite</h3><p>Começou ${dataBR(n.inicio)} às ${hora(n.inicio)}.</p><p class="sub">Nova noite: novo link dos garçons, limpa a fila da cozinha e começa outro relatório. Mesas abertas impedem.</p>
-      <button class="bt verm" data-a="novaNoite">${ic('restart_alt')} Nova noite</button></div></div>`;
+    <div class="card">${cartaoNoite()}</div></div>`;
   // ETAPA 3B: a contagem da noite se guarda com qualquer pessoa da base na aba Noite (não só com o gestor no relatório)
   assinarRank(); guardarRank(S.ui.noiteVer || noiteId()); rankEmDia();
   if (!podeSensivel()) return h + `<div style="margin-top:20px">${avisoGestor('Relatório da noite e conferência do caixa')}</div>`;
@@ -3655,7 +3790,7 @@ function telaNoite() {
   // na caixa coloque o título da categoria". Fechadas por padrão; no Imprimir / PDF saem todas abertas.
   const nl = notasLancadas(vs);
   h += `<div class="nao-imprimir rel-topo"><div class="entre" style="flex-wrap:wrap"><h2 style="margin:0">Relatório da noite</h2>
-      <select class="inp" style="width:auto;max-width:100%" data-ch="verNoite">${[n.id].concat((cfg().noites || []).map(x => x.id)).map(id => `<option ${id === S.ui.noiteVer ? 'selected' : ''} value="${id}">${id === n.id ? 'Noite atual' : id}</option>`).join('')}</select></div>
+      <select class="inp" style="width:auto;max-width:100%" data-ch="verNoite">${(noiteAberta() ? [n.id] : ['sem-noite']).concat((cfg().noites || []).map(x => x.id)).filter((id, i, a) => id && a.indexOf(id) === i).map(id => `<option ${id === S.ui.noiteVer ? 'selected' : ''} value="${id}">${esc(rotNoiteId(id))}${noiteAberta() && id === n.id ? ' · atual' : ''}</option>`).join('')}</select></div>
       <div class="linha" style="margin-top:8px"><button class="bt" data-a="imprimir">${ic('print')} Imprimir / PDF</button><button class="bt" data-a="csv">${ic('download')} Planilha (CSV)</button><button class="bt" data-a="fiscalExportar" title="Toda terça: a semana de quarta a segunda">${ic('outbox')} Semana para o fiscal</button><button class="bt" data-a="rkDiaAnos">${ic('stacked_line_chart')} Este dia nos anos</button><button class="bt-link" style="margin-left:auto" data-a="relTodas">${REL_CX.every(k => (S.ui.relCx || {})[k]) ? 'fechar todas' : 'abrir todas'}</button></div></div>
     <div class="rel-lista">
     ${caixaRel('numeros', 'monitoring', 'Números da noite', `${R(tot)} · ${nl.total} venda${nl.total === 1 ? '' : 's'}`, `<div class="kpis" style="margin:0"><div class="kpi"><div class="v">${R(tot)}</div><div class="l">Total para NFC-e (com 10%)</div></div><div class="kpi"><div class="v">${nl.total}</div><div class="l">Vendas fechadas</div></div><div class="kpi"><div class="v">${R(dez)}</div><div class="l">10% incluído</div></div>${descs.length ? `<div class="kpi" style="border-color:var(--laranja)"><div class="v" style="color:var(--laranja)">−${R(totDesc)}</div><div class="l">${descs.length} desconto${descs.length > 1 ? 's' : ''} nas contas (pelo cardápio)</div></div>` : ''}
@@ -3704,7 +3839,10 @@ const linhaDet = (k, v) => v === '' || v == null ? '' : `<div class="total-linha
 // histórico, um documento por mês (ranking/hist-AAAA-MM). Num dia com anotação do histórico, vale a anotação.
 // Nenhuma noite fica sem registro: a base confere, uma vez por sessão, as noites fechadas sem ranking e as monta
 // (rankEmDia), e a Nova noite grava a que fecha (mesmo sem venda).
-const diaComercial = ts => ymd(new Date(ts - 6 * 3600e3));
+// Prompt 3A (JP, 03/12/2026): a data da noite é a do lançamento menos 6 horas (o que passa da meia-noite continua na
+// noite anterior). Leitura de partida, a confirmar com JP: se mudar, muda só aqui.
+const HORAS_RECUO = 6;
+const diaComercial = ts => ymd(new Date(ts - HORAS_RECUO * 3600e3));
 function addDias(dia, n) { const [y, m, d] = dia.split('-').map(Number); return ymd(new Date(y, m - 1, d + n, 12)); }
 function anoAntes(dia, modo) { if (modo === 'semana') return addDias(dia, -364); const [y, m, d] = dia.split('-'); return m === '02' && d === '29' ? `${y - 1}-02-28` : `${y - 1}-${m}-${d}`; }
 const diaBR = dia => dia.slice(8, 10) + '/' + dia.slice(5, 7);
@@ -4237,24 +4375,223 @@ A.csv = () => {
   const csv = '﻿' + linhas.map(l => l.map(x => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"').join(';')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'Relatorio da noite ' + (S.ui.noiteVer || noiteId()) + '.csv'; a.click();
 };
-A.novaNoite = () => {
-  const abertas = Object.keys(S.mesas).length;
-  if (abertas) { toast(abertas + ' mesa(s) aberta(s). Feche antes da nova noite.'); return; }
-  pedirPIN('Começar uma nova noite?', ACESSO_TOTAL, async p => {
-    const antiga = cfg().noite; const nova = novaNoiteObj();
-    // ranking: a contagem da noite que fecha fica guardada (calculada antes de a noite virar). ETAPA 3B: se a tela estiver
-    // mostrando outra noite, as vendas da que fecha se leem da nuvem; e a noite sem venda também fica registrada.
-    const vsA = (S.ui.noiteVer || noiteId()) === antiga.id ? S.vendas : await lerUmaVez('vendas', ['noiteId', antiga.id]).catch(() => []);
-    const rk = rankDoc(antiga.id, vsA);
-    await DB.mutate('config', 'main', c => { c.noites = [{ id: antiga.id, inicio: antiga.inicio, fim: agora() }].concat(c.noites || []).slice(0, 60); c.noite = nova; return c; });
-    const ops = S.cards.filter(c => c.status === 'feito').map(c => ({ op: 'del', c: 'cards', id: c.id }));
-    S.delivery.filter(d => ['fim', 'cancelado', 'despachado', 'mesa'].includes(d.status)).forEach(d => ops.push({ op: 'del', c: 'delivery', id: d.id }));
-    ops.push({ op: 'set', c: 'ranking', id: antiga.id, data: rk });
-    await DB.batch(ops);
-    S.ui.noiteVer = nova.id; assinarVendas(nova.id);
-    toast('Nova noite aberta por ' + p.nome + '. Mande o link novo aos garçons.');
+// ================= noite: FECHAR e INICIAR (Prompt 3A, item 1 · JP 30/11, 01 e 02/12/2026) =================
+// A casa abre todo dia às 17:30 (cozinha até 23:00; sexta e sábado até 00:00) e fecha na terça. Tudo o que se lança
+// pertence à noite da data do lançamento menos HORAS_RECUO. "Nova noite" virou dois botões: FECHAR NOITE (fim do
+// expediente) e INICIAR NOITE (começo). Nenhum dos dois trava com mesa aberta: a virada lista as mesas abertas, os pedidos
+// do WhatsApp e as vendas de hoje (iFood, mesas, WhatsApp) e pergunta quais ficam na noite de hoje (as de hoje já vêm
+// marcadas); vendas, relatório e caixa seguem a escolha. Pedido da noite velha sai da trilha e fica no histórico da noite
+// dele; o aguardando pagamento e o pago e não entregue aparecem antes de arquivar.
+// Entre o FECHAR e o INICIAR não há noite aberta (config.noite = null): o link dos garçons vence e o que se lançar fica
+// em 'sem-noite' até o INICIAR, que pergunta para onde vai.
+const noiteAberta = () => !!(cfg().noite && cfg().noite.id);
+const diaDaNoite = n => n ? (n.dia || (n.inicio ? diaComercial(n.inicio) : '')) : '';
+const rotDia = dia => dia ? dsemDe(dia) + ', ' + diaBR(dia) : '';
+function objNoite(id) { const n = cfg().noite; if (n && n.id && n.id === id) return n; return (cfg().noites || []).find(x => x.id === id) || null; }
+const ehNoiteReal = id => !!id && id !== 'sem-noite' && !!objNoite(id);
+function rotNoiteId(id) {
+  const o = objNoite(id); if (!o) return id === 'sem-noite' ? 'Lançado sem noite aberta' : id;
+  const dia = diaDaNoite(o); const rep = [cfg().noite].concat(cfg().noites || []).filter(x => x && x.id && diaDaNoite(x) === dia).length > 1;
+  return 'Noite de ' + rotDia(dia) + (rep && o.inicio ? ' (' + hora(o.inicio) + ')' : '');
+}
+function noitePorDia(dia) { const n = cfg().noite; if (n && n.id && diaDaNoite(n) === dia) return n.id; const x = (cfg().noites || []).find(y => diaDaNoite(y) === dia); return x ? x.id : null; }
+const ultimaNoite = () => ((cfg().noites || [])[0] || {}).id || null;
+const noiteDoRelatorio = () => noiteAberta() ? noiteId() : (ultimaNoite() || 'sem-noite');
+// o ranking de uma noite que já fechou se refaz quando uma venda entra nela depois (mesa ou pedido arquivado)
+async function refazRank(ids) {
+  for (const id of new Set(ids)) { if (!ehNoiteReal(id) || id === noiteId()) continue; try { const vs = await lerComPrazo('vendas', ['noiteId', id], 15000); if (vs) await DB.set('ranking', id, rankDoc(id, vs)); } catch (e) { console.warn('ranking', id, e); } }
+}
+function cartaoNoite() {
+  const n = cfg().noite || {}; const hoje = diaComercial(agora());
+  if (!noiteAberta()) {
+    const u = (cfg().noites || [])[0];
+    return `<h3>${ic('bedtime')} Noite</h3><div class="noite-dia fechada">Nenhuma noite aberta</div>
+      <p class="sub">${u ? `A última foi a de ${rotDia(diaDaNoite(u))} (${hora(u.inicio)} a ${u.fim ? hora(u.fim) : '?'}). ` : ''}O que for lançado agora entra na noite que você iniciar.</p>
+      <div class="linha"><button class="bt" disabled>${ic('nightlight')} Fechar noite</button><button class="bt pri" data-a="iniciarNoite">${ic('play_arrow')} Iniciar noite</button></div>`;
+  }
+  const dn = diaDaNoite(n); const velha = dn < hoje;
+  return `<h3>${ic('dark_mode')} Noite</h3><div class="noite-dia${velha ? ' velha' : ''}">${rotDia(dn)}</div>
+    <p class="sub">Aberta às ${hora(n.inicio)}${n.inicio && diaComercial(n.inicio) !== ymd(new Date(n.inicio)) ? ' (madrugada)' : ''}${n.por ? ' por ' + esc(n.por) : ''}. Tudo o que se lança até as ${String(HORAS_RECUO).padStart(2, '0')}:00 do dia seguinte fica nesta noite.</p>
+    ${velha ? `<p class="sub" style="color:var(--laranja)"><b>Hoje é ${rotDia(hoje)}.</b> Ao iniciar a de hoje, você escolhe o que fica nela.</p>` : ''}
+    <div class="linha"><button class="bt verm" data-a="fecharNoite">${ic('nightlight')} Fechar noite</button><button class="bt ${velha ? 'pri' : ''}" data-a="iniciarNoite" ${velha ? '' : 'disabled title="A noite de hoje já está aberta"'}>${ic('play_arrow')} Iniciar noite</button></div>
+    <p class="sub" style="margin-top:8px">Fechar guarda o relatório e o ranking, vence o link dos garçons e tira da cozinha o que já foi feito. Mesas abertas não travam: a janela mostra cada uma.</p>`;
+}
+// faixa no alto da base: a noite aberta é de outro dia (esqueceram de virar) ou não há noite aberta
+function faixaNoite() {
+  const hoje = diaComercial(agora()); const n = cfg().noite;
+  if (noiteAberta()) {
+    const dn = diaDaNoite(n); if (dn >= hoje) return '';
+    return `<div class="faixa-noite velha nao-imprimir">${ic('event_busy')}<span><b>A noite aberta é a de ${rotDia(dn)}.</b> Hoje é ${rotDia(hoje)}: o que se lança agora ainda cai na noite de ${diaBR(dn)}. Ao iniciar a de hoje, você escolhe o que fica nela.</span><button class="bt" data-a="fecharNoite">Fechar a de ${diaBR(dn)}</button><button class="bt pri" data-a="iniciarNoite">${ic('play_arrow')} Iniciar a de hoje</button></div>`;
+  }
+  return `<div class="faixa-noite nao-imprimir">${ic('bedtime')}<span><b>Nenhuma noite aberta.</b> O que for lançado agora entra na noite que você iniciar.</span><button class="bt pri" data-a="iniciarNoite">${ic('play_arrow')} Iniciar a noite de ${rotDia(hoje)}</button></div>`;
+}
+// selo da noite no alto da base (a data da noite sempre à vista)
+function chipNoite() {
+  if (!noiteAberta()) return `<button class="chip-noite fechada" data-a="aba" data-c="noite" title="Nenhuma noite aberta">${ic('bedtime')}<span class="cn-t">sem noite</span></button>`;
+  const n = cfg().noite; const dn = diaDaNoite(n); const velha = dn < diaComercial(agora());
+  return `<button class="chip-noite${velha ? ' velha' : ''}" data-a="aba" data-c="noite" title="Noite de ${rotDia(dn)}, aberta às ${hora(n.inicio)}">${ic('dark_mode')}<span class="cn-t">Noite ${rotDia(dn)}</span></button>`;
+}
+const ROT_COL = { frete: 'aguardando frete', pagamento: 'aguardando pagamento', preparo: 'em preparo', pronto: 'pronto', despachado: 'despachado', posvenda: 'pós-venda' };
+// o que a virada precisa saber: mesas abertas, pedidos do WhatsApp fora da noite de hoje, vendas e consumo de hoje
+// em outra noite (ou sem noite). modo: 'iniciar' | 'fechar' | 'resolver' (pedidos de outras noites, com a noite aberta)
+async function dadosVirada(modo) {
+  const O = noiteAberta() && modo !== 'resolver' ? clone(cfg().noite) : null;
+  const hoje = diaComercial(agora());
+  const N = modo === 'iniciar' ? { dia: hoje } : modo === 'resolver' ? clone(cfg().noite) : null;
+  const dN = N ? diaDaNoite(N) : '';
+  const deHoje = ts => !!dN && !!ts && diaComercial(ts) === dN;
+  const M = { modo, O, N, dN, hoje, esc: {}, mesas: [], peds: [], silencio: [], vendas: [], consumo: [] };
+  // mesas (iniciar e fechar): a principal leva as juntas (vinculo); cada comanda é uma linha
+  if (modo !== 'resolver') Object.values(S.mesas).filter(m => !m.vinculo).sort((a, b) => (a.abertaEm || 0) - (b.abertaEm || 0)).forEach(m => {
+    const ids = [m.id].concat(Object.values(S.mesas).filter(x => x.vinculo === m.id).map(x => x.id));
+    const r = { id: m.id, ids, rot: m.label || rotuloMesa(m.id), abertaEm: m.abertaEm, noiteId: m.noiteId || '', total: subtotal(m.itens || []), nomes: m.nomes || [] };
+    M.mesas.push(r); if (N) M.esc['m:' + m.id] = deHoje(m.abertaEm);
   });
+  // pedidos do WhatsApp
+  S.delivery.slice().sort((a, b) => (a.ts || 0) - (b.ts || 0)).forEach(d => {
+    const col = colunaPedido(d); const final = ['fim', 'cancelado', 'mesa', 'despachado'].includes(d.status);
+    if (modo === 'fechar') { if (final) M.silencio.push(d.id); else { M.peds.push(d); M.esc['p:' + d.id] = false; } return; }
+    if (N && N.id && d.noiteId === N.id) return; // já é da noite aberta (resolver)
+    if (modo === 'resolver' && final) return;
+    if (final && !(deHoje(d.ts) && col)) { M.silencio.push(d.id); return; }
+    M.peds.push(d); M.esc['p:' + d.id] = !!d.passa || deHoje(d.ts);
+  });
+  // vendas e consumo de hoje que estão na noite velha ou sem noite (só ao iniciar)
+  if (modo === 'iniciar') {
+    const ids = [O && O.id, 'sem-noite'].filter(Boolean); const ligadas = new Set(M.peds.map(d => 'w' + d.id).concat(M.peds.map(d => 'x' + d.id)));
+    // com a conexão parada a leitura não volta: espera até 6 s e avisa na janela (a virada segue com o que está na tela)
+    const ler = (c, f) => lerComPrazo(c, f).then(a => { if (!a) M.semLeitura = true; return a || []; });
+    for (const id of ids) {
+      (await ler('vendas', ['noiteId', id])).forEach(v => { if (id === 'sem-noite' || deHoje(v.fechadaEm)) { if (ligadas.has(v.id)) M.vendasPed = (M.vendasPed || []).concat(v); else { M.vendas.push(v); M.esc['v:' + v.id] = deHoje(v.fechadaEm); } } });
+      (await ler('consumo', ['noiteId', id])).forEach(c => { if (id === 'sem-noite' || deHoje(c.ts)) M.consumo.push(c); });
+    }
+    M.vendas.sort((a, b) => (a.fechadaEm || 0) - (b.fechadaEm || 0));
+  }
+  return M;
+}
+// leitura única com prazo (null se a conexão não responder)
+const lerComPrazo = (c, f, ms) => Promise.race([lerUmaVez(c, f).catch(() => null), new Promise(ok => setTimeout(() => ok(null), ms || 6000))]);
+// para onde vai o que não fica na noite de hoje: a noite dele, se existir; senão a do dia do lançamento; senão a que fecha
+function noiteDeArquivo(M, nid, ts) { if (ehNoiteReal(nid) && !(M.N && M.N.id === nid)) return nid; return noitePorDia(diaComercial(ts || agora())) || (M.O && M.O.id) || ultimaNoite() || 'sem-noite'; }
+function consPedido(M, d) {
+  const alvo = rotNoiteId(noiteDeArquivo(M, d.noiteId, d.ts)).replace('Noite de ', 'noite de ');
+  if (['despachado', 'fim'].includes(d.status)) return { t: 'sai da trilha (a venda já está na ' + alvo + ')' };
+  if (d.pg && d.pg.confirmado) return { t: 'PAGO E NÃO ENTREGUE: a venda entra na ' + alvo + ' e o pedido sai da trilha', alerta: true };
+  return { t: 'NÃO PAGO: sai da trilha sem venda e fica registrado como não concluído na ' + alvo, alerta: true };
+}
+function htmlVirada(M) {
+  const { modo, O, N } = M; const rN = N ? rotDia(M.dN) : '';
+  const hojeTxt = modo === 'fechar' ? '' : `noite de ${rN}`;
+  const lin = (k, on, titulo, sub, cons, tag) => `<label class="vr-l${on ? ' on' : ''}"><input type="checkbox" data-ch="vrSel" data-c="${esc(k)}" ${on ? 'checked' : ''}><span class="vr-tx"><b>${titulo}</b><small>${sub}</small>${cons && !on ? `<small class="${cons.alerta ? 'vr-cons' : ''}">${esc(cons.t)}</small>` : ''}</span>${tag || ''}</label>`;
+  const quando = ts => ts ? hora(ts) + (diaComercial(ts) === M.hoje ? '' : ' de ' + rotDia(diaComercial(ts))) : '';
+  const tagHoje = ts => ts && diaComercial(ts) === M.dN ? '<span class="tag ok">hoje</span>' : '';
+  let h = '';
+  if (modo === 'iniciar') {
+    h += `<h2>${ic('play_arrow')} Iniciar a noite de ${rN}</h2><p class="sub">Tudo o que se lança até as ${String(HORAS_RECUO).padStart(2, '0')}:00 de amanhã fica nesta noite. Marque o que fica nela; as de hoje já vêm marcadas.</p>`;
+    if (O) h += `<div class="vr-aviso">${ic('event_busy')}<span>A <b>noite de ${rotDia(diaDaNoite(O))}</b> (aberta às ${hora(O.inicio)}) ainda está aberta: ela fecha agora, com o relatório e o ranking guardados.</span></div>`;
+    const u = (cfg().noites || [])[0]; if (!O && u && diaDaNoite(u) === M.dN) h += `<div class="vr-aviso">${ic('info')}<span>A noite de hoje já foi fechada às ${hora(u.fim)}. Você vai abrir outra noite com a mesma data.</span></div>`;
+  } else if (modo === 'fechar') {
+    h += `<h2>${ic('nightlight')} Fechar a noite de ${rotDia(diaDaNoite(O))}</h2><p class="sub">Aberta às ${hora(O.inicio)}${O.por ? ' por ' + esc(O.por) : ''}. Fechar guarda o relatório e o ranking, vence o link dos garçons e tira da cozinha o que já foi feito. A próxima começa no Iniciar noite.</p>`;
+  } else {
+    h += `<h2>${ic('history')} Pedidos de outras noites</h2><p class="sub">Estes pedidos são de noites que já viraram e não aparecem na trilha de hoje. Marque os que ficam na noite de ${rN}; os outros saem da trilha e ficam no histórico da noite deles.</p>`;
+  }
+  if (M.mesas.length) {
+    h += `<div class="vr-sec"><h3>${ic('table_restaurant')} Mesas abertas (${M.mesas.length})</h3>`;
+    if (modo === 'fechar') h += `<p class="sub">Seguem abertas. Quando fecharem, a venda entra nesta noite (ou, ao iniciar a próxima, você pode passá-las para ela).</p>` + M.mesas.map(r => `<div class="vr-l info"><span class="vr-tx"><b>${esc(r.rot)}</b><small>aberta às ${quando(r.abertaEm)} · ${R(r.total)}${r.nomes.length ? ' · ' + esc(r.nomes.join(', ')) : ''}</small></span></div>`).join('');
+    else h += `<p class="sub">Marcadas ficam na ${hojeTxt}. Desmarcadas continuam abertas e, quando fecharem, a venda entra na ${rotNoiteId(M.O ? M.O.id : ultimaNoite() || 'sem-noite').replace('Noite de ', 'noite de ')}.</p>` + M.mesas.map(r => lin('m:' + r.id, M.esc['m:' + r.id], esc(r.rot), `aberta às ${quando(r.abertaEm)} · ${R(r.total)}${r.nomes.length ? ' · ' + esc(r.nomes.join(', ')) : ''}`, null, tagHoje(r.abertaEm))).join('');
+    h += '</div>';
+  }
+  if (M.peds.length) {
+    h += `<div class="vr-sec"><h3>${ic('chat')} Pedidos do WhatsApp (${M.peds.length})</h3><p class="sub">${modo === 'fechar' ? 'Marque o que segue aberto para a próxima noite; os outros saem da trilha agora e ficam no histórico desta noite.' : `Marcados ficam na trilha da ${hojeTxt}. Desmarcados saem da trilha e ficam no histórico da noite deles.`}</p>`;
+    h += M.peds.map(d => lin('p:' + d.id, M.esc['p:' + d.id], `#${esc(String(d.num))} · ${esc((d.cliente || {}).nome || '')}`, `${quando(d.ts)} · ${ROT_COL[colunaPedido(d)] || d.status} · ${R(totalPedido(d))}${d.pg && d.pg.confirmado ? ' · pago' : ''}${modo === 'fechar' && M.esc['p:' + d.id] ? ' · segue aberto para a próxima noite' : ''}`, consPedido(M, d), tagHoje(d.ts))).join('') + '</div>';
+  }
+  if (M.vendas.length) {
+    h += `<div class="vr-sec"><h3>${ic('receipt_long')} Vendas já registradas hoje fora da noite de hoje (${M.vendas.length})</h3><p class="sub">iFood, mesas fechadas e WhatsApp despachados. Marcadas vão para a ${hojeTxt}: vendas, relatório e caixa seguem a escolha.</p>`;
+    h += M.vendas.map(v => lin('v:' + v.id, M.esc['v:' + v.id], `<span class="tag ${v.canal}">${v.canal === 'salao' ? 'salão' : esc(v.canal)}</span> ${esc(v.ref || '')}`, `fechada às ${quando(v.fechadaEm)} · ${R(v.total || 0)}${v.cancelado ? ' · cancelada' : ''} · hoje na ${esc(rotNoiteId(v.noiteId).replace('Noite de ', 'noite de '))}`, null, tagHoje(v.fechadaEm))).join('') + '</div>';
+  }
+  const info = [];
+  if (M.consumo.length) { const n = M.consumo.filter(c => diaComercial(c.ts) === M.dN).length; if (n) info.push(`${n} lançamento${n > 1 ? 's' : ''} de consumo interno de hoje ${n > 1 ? 'vão' : 'vai'} junto`); }
+  if (M.silencio.length) info.push(`${M.silencio.length} pedido${M.silencio.length > 1 ? 's' : ''} já despachado${M.silencio.length > 1 ? 's' : ''}, cancelado${M.silencio.length > 1 ? 's' : ''} ou levado${M.silencio.length > 1 ? 's' : ''} à mesa sa${M.silencio.length > 1 ? 'em' : 'i'} da trilha (a venda já está registrada)`);
+  if (modo === 'iniciar') info.push('o que está na cozinha agora segue na fila; o que foi feito hoje conta na produção da noite de hoje');
+  if (!M.mesas.length && !M.peds.length && !M.vendas.length) info.unshift('nada aberto nem lançado hoje: tudo limpo');
+  if (M.semLeitura) h += `<div class="vr-aviso">${ic('wifi_off')}<span>Sem conexão agora: as vendas e o consumo de hoje não puderam ser lidos. Se houver venda de hoje na noite velha, ela fica lá; tente de novo quando a conexão voltar.</span></div>`;
+  h += `<div class="vr-sec"><p class="sub">${info.map(x => '· ' + x).join('<br>')}</p></div>`;
+  const rotOk = modo === 'iniciar' ? `${ic('play_arrow')} Iniciar a noite de ${rN}` : modo === 'fechar' ? `${ic('nightlight')} Fechar a noite` : `${ic('done')} Confirmar`;
+  return h + `<div class="linha" style="margin-top:16px;justify-content:flex-end"><button class="bt" data-a="fecharModal">Cancelar</button><button class="bt ${modo === 'fechar' ? 'verm' : 'pri'}" data-a="vrOk">${rotOk}</button></div>`;
+}
+CH.vrSel = (el, d) => { if (MODAL && MODAL.virada) { MODAL.virada.esc[d.c] = el.checked; pintarModal(); } };
+function modalVirada(M) {
+  abrirModal({ largo: true, virada: M, render: () => htmlVirada(M),
+    vrOk() { const tit = M.modo === 'iniciar' ? 'Iniciar a noite de ' + rotDia(M.dN) + '?' : M.modo === 'fechar' ? 'Fechar a noite de ' + rotDia(diaDaNoite(M.O)) + '?' : 'Confirmar os pedidos de outras noites?';
+      pedirPIN(tit, ACESSO_TOTAL, p => executarVirada(M, p).catch(e => { console.error(e); toast('A virada não terminou: ' + msgErro(e)); })); } });
+}
+// a venda do pedido do WhatsApp (a mesma do Despachado), na noite pedida
+function vendaDoPedido(p, nid) {
+  return {
+    id: 'w' + p.id, noiteId: nid, canal: 'whatsapp', marca: 'st', ref: 'Pedido ' + p.num + ' · ' + p.cliente.nome, cliente: p.cliente,
+    itens: itensValidos(p.itens).map(i => ({ cod: i.cod, nome: i.nome, preco: precoItem(i), desc: descItem(i), pt: ptVenda(i) })),
+    subtotal: subtotal(p.itens), dez: 0, frete: p.frete || 0, total: subtotal(p.itens),
+    entrega: tipoEntrega((p.entrega || {}).tipo) || null,
+    pagamentos: [{ forma: (p.pg && p.pg.forma) || (p.pagamento === 'pix' ? 'PIX' : 'Cartão'), valor: totalPedido(p), por: (p.pg && p.pg.por) || quem(), ts: (p.pg && p.pg.em) || agora(), txid: p.pagamento === 'pix' ? 'P' + p.num : null }],
+    comprovante: !!(p.pg && p.pg.comprovante), infinitepay: (p.pg && p.pg.ip) || null, abertaEm: p.ts, fechadaEm: agora(), por: quem()
+  };
+}
+async function executarVirada(M, pe) {
+  const { modo, O } = M; const t = agora();
+  const N = modo === 'iniciar' ? Object.assign(novaNoiteObj(), { dia: M.dN, por: pe.nome }) : modo === 'resolver' ? M.N : null;
+  if (N && modo === 'iniciar') N.id = M.dN + '-' + N.id.slice(-4);
+  const ops = []; const nids = new Set(); let nAr = 0, nFica = 0;
+  // 1. mesas: a escolha vai para a mesa (e para as juntas); a venda sai na noite marcada quando a mesa fechar
+  for (const r of M.mesas) {
+    const alvo = N && M.esc['m:' + r.id] ? N.id : (ehNoiteReal(r.noiteId) ? r.noiteId : (O ? O.id : noiteDeArquivo(M, null, r.abertaEm)));
+    if (alvo === N?.id) nFica++;
+    for (const id of r.ids) await DB.mutate('mesas', id, m => { if (!m) return undefined; m.noiteId = alvo; return m; });
+  }
+  // 2. pedidos do WhatsApp: ficam (na noite de hoje ou abertos para a próxima) ou saem da trilha para o histórico da noite deles
+  for (const d0 of M.peds) {
+    const d = pedidoDe(d0.id) || d0; const fica = !!M.esc['p:' + d.id];
+    if (fica) {
+      nFica++;
+      if (N) { await DB.mutate('delivery', d.id, x => { if (!x) return undefined; x.noiteId = N.id; delete x.passa; return x; }); (M.vendasPed || []).filter(v => v.id === 'w' + d.id || v.id === 'x' + d.id).forEach(v => ops.push({ op: 'update', c: 'vendas', id: v.id, data: { noiteId: N.id } })); }
+      else await DB.mutate('delivery', d.id, x => { if (!x) return undefined; x.passa = true; return x; });
+      continue;
+    }
+    nAr++; const alvo = noiteDeArquivo(M, d.noiteId, d.ts); const pago = d.pg && d.pg.confirmado;
+    if (['despachado', 'fim'].includes(d.status)) { /* a venda já existe */ }
+    else if (pago) { ops.push({ op: 'set', c: 'vendas', id: 'w' + d.id, data: Object.assign(vendaDoPedido(d, alvo), { semDespacho: true, obs: 'pago e não despachado: arquivado ao virar a noite (' + pe.nome + ')' }) }); nids.add(alvo); }
+    else ops.push({ op: 'set', c: 'vendas', id: 'x' + d.id, data: { id: 'x' + d.id, noiteId: alvo, canal: 'whatsapp', marca: 'st', ref: 'Pedido ' + d.num + ' · ' + ((d.cliente || {}).nome || '') + ' (NÃO PAGO)', cancelado: true, naoPago: true, itens: [], cancelados: itensValidos(d.itens || []).map(i => ({ nome: i.nome, valor: precoItem(i), autorizou: pe.nome, pediu: quem(), motivo: 'não pago: arquivado ao virar a noite', ts: t })), subtotal: 0, dez: 0, frete: 0, total: 0, pagamentos: [], abertaEm: d.ts, fechadaEm: t, por: quem() } });
+    ops.push({ op: 'del', c: 'delivery', id: d.id });
+    S.cards.filter(c => c.refId === d.id).forEach(c => ops.push({ op: 'del', c: 'cards', id: c.id }));
+  }
+  M.silencio.forEach(id => ops.push({ op: 'del', c: 'delivery', id }));
+  // 3. vendas e consumo de hoje (iniciar)
+  M.vendas.forEach(v => { const alvo = M.esc['v:' + v.id] ? N.id : noiteDeArquivo(M, v.noiteId, v.fechadaEm); if (alvo !== v.noiteId) { ops.push({ op: 'update', c: 'vendas', id: v.id, data: { noiteId: alvo } }); nids.add(alvo); nids.add(v.noiteId); } });
+  M.consumo.forEach(c => { const alvo = N && diaComercial(c.ts) === M.dN ? N.id : noiteDeArquivo(M, c.noiteId, c.ts); if (alvo !== c.noiteId) ops.push({ op: 'update', c: 'consumo', id: c.id, data: { noiteId: alvo } }); });
+  // 4. cozinha: ao fechar, sai o que já foi feito; ao iniciar, sai o feito de outros dias e o resto passa para a noite nova
+  const prod = O ? { cozinha: producao('cozinha').total, bar: producao('bar').total } : null;
+  if (modo === 'fechar') S.cards.filter(c => c.status === 'feito').forEach(c => ops.push({ op: 'del', c: 'cards', id: c.id }));
+  if (modo === 'iniciar') S.cards.forEach(c => { if (ops.some(o => o.c === 'cards' && o.id === c.id)) return; if (c.status === 'feito' && diaComercial(c.feitoEm || c.criadoEm || 0) !== M.dN) ops.push({ op: 'del', c: 'cards', id: c.id }); else if (c.noiteId !== N.id) ops.push({ op: 'update', c: 'cards', id: c.id, data: { noiteId: N.id } }); });
+  if (ops.length) await DB.batch(ops);
+  // 5. a noite que fecha: ranking (com as vendas já no lugar) e a lista das noites; a nova vira a atual
+  if (O) { const vsO = await lerComPrazo('vendas', ['noiteId', O.id]); if (vsO) DB.set('ranking', O.id, rankDoc(O.id, vsO)).catch(e => console.warn('ranking', e)); } // sem leitura, o rankEmDia monta depois
+  if (modo !== 'resolver') {
+    const fim = { id: O && O.id, inicio: O && O.inicio, dia: O ? diaDaNoite(O) : '', fim: t, fechouPor: pe.nome, prod };
+    await DB.mutate('config', 'main', c => { if (!c) return undefined; if (fim.id && c.noite && c.noite.id === fim.id) c.noites = [fim].concat((c.noites || []).filter(x => x.id !== fim.id)).slice(0, 60); c.noite = N || null; return c; });
+  }
+  S.ui.noiteVer = N ? N.id : (O ? O.id : S.ui.noiteVer); assinarVendas(S.ui.noiteVer); assinarConsumo(S.ui.noiteVer); salvarUI();
+  refazRank([...nids].filter(id => id !== (O && O.id) && id !== (N && N.id)));
+  const extra = (nFica ? ` · ${nFica} na noite de hoje` : '') + (nAr ? ` · ${nAr} pedido(s) arquivado(s)` : '');
+  toast(modo === 'iniciar' ? `Noite de ${rotDia(M.dN)} iniciada por ${pe.nome}${extra}. Mande o link novo aos garçons.` : modo === 'fechar' ? `Noite de ${rotDia(diaDaNoite(O))} fechada por ${pe.nome}${extra}.` : `Pedidos resolvidos${extra}.`);
+  render();
+}
+A.iniciarNoite = async () => {
+  const hoje = diaComercial(agora()); const n = cfg().noite;
+  if (noiteAberta() && diaDaNoite(n) >= hoje) { toast('A noite de ' + rotDia(diaDaNoite(n)) + ' já está aberta desde ' + hora(n.inicio) + '.'); return; }
+  toast('Conferindo o que já foi lançado hoje…'); modalVirada(await dadosVirada('iniciar'));
 };
+A.fecharNoite = async () => { if (!noiteAberta()) { toast('Nenhuma noite aberta.'); return; } modalVirada(await dadosVirada('fechar')); };
+A.resolverPedidos = async () => { if (!noiteAberta()) return; modalVirada(await dadosVirada('resolver')); };
+A.novaNoite = () => A.iniciarNoite(); // nome antigo (v30)
 
 // ================= equipe e loja =================
 // Enquanto ninguém é gestor (antes de JP assumir), vale o de antes: sócio faz o sensível. Depois, só o gestor.
@@ -4914,11 +5251,14 @@ function modalInsumo(ins) {
 // mercado, com o valor estimado de cada seção, um checkpoint em cada item e as tarefas à parte. No link ele ajusta
 // (arrasta de seção, soma, tira). Os preços vêm do fiscal (lojas/<loja>/precos/main, importados toda semana); a
 // lista fica em lojas/<loja>/compras/<aaaa-mm-dd> e as seções que ele arrasta em lojas/<loja>/listacfg/secoes.
-let PRECOS = undefined, precosOff = null, comprasOff = null, listaCfgOff = null, LC_MAPA = {};
+// Prompt 3A, item 2 (JP 30/11 e 01/12/2026): no mesmo documento listacfg/secoes ficam também o preço que JP corrigiu
+// (meus: vale nas próximas listas até o fiscal importar uma nota mais nova), as categorias que ele criou (cats, com o
+// mapa delas em mapaCat, fora do mapa que vai ao fiscal) e os nomes dos freelas já usados nas tarefas (freelas).
+let PRECOS = undefined, precosOff = null, comprasOff = null, listaCfgOff = null, LC_MAPA = {}, LC_MAPA_CAT = {}, LC_MEUS = {}, LC_CATS = [], LC_FREELAS = [];
 S.compras = [];
 function assinarPrecos() { if (precosOff) return; precosOff = DB.listenDoc('precos', 'main', d => { PRECOS = d; PC_ALIAS = null; renderDados(); }); }
 function assinarCompras() { if (comprasOff) return; comprasOff = DB.listen('compras', a => { S.compras = a; renderDados(); }); }
-function assinarListaCfg() { if (listaCfgOff) return; listaCfgOff = DB.listenDoc('listacfg', 'secoes', d => { LC_MAPA = (d && d.mapa) || {}; renderDados(); }); }
+function assinarListaCfg() { if (listaCfgOff) return; listaCfgOff = DB.listenDoc('listacfg', 'secoes', d => { d = d || {}; LC_MAPA = d.mapa || {}; LC_MAPA_CAT = d.mapaCat || {}; LC_MEUS = d.meus || {}; LC_CATS = d.cats || []; LC_FREELAS = d.freelas || []; renderDados(); }); }
 const pcDoc = id => S.compras.find(d => d.id === id) || null;
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 function pcSomaDias(id, n) { const d = new Date(id + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d); }
@@ -5008,10 +5348,11 @@ function pcQtd(L, cat) {
 }
 // Preço provável de uma linha num mercado: valor que JP digitou > valor escrito na lista > nota daquele mercado >
 // nota de outro mercado (a mais nova) > estimativa do catálogo > nota parecida (sem catálogo) > sem preço
-function pcPreco(it, local) {
-  const L = pcLer(it.txt);
-  if (it.manual != null && it.manual !== '') return { total: r2(it.manual), fonte: 'voce', L };
-  if (L.valorFixo != null) return { total: r2(L.valorFixo), fonte: 'fixo', L };
+// Item 2.3 (Prompt 3A): por cima disso, a quantidade (i.qtd) e o valor por unidade (i.vu) que JP corrigiu no toque, e o
+// "seu preço" (LC_MEUS), que vale até o fiscal importar, depois da correção, uma nota do mesmo dia ou mais nova.
+// o.semMeu: o preço do fiscal puro (é a "Sugestão do fiscal" da janela do item)
+function pcPrecoBase(it, local, L) {
+  if (L.valorFixo != null) return { total: r2(L.valorFixo), un: L.qtd > 0 ? r2(L.valorFixo / L.qtd) : L.valorFixo, q: L.qtd, fonte: 'fixo', L };
   const cat = pcAchar(L.nome, L.obs);
   if (cat) {
     const q = pcQtd(L, cat); const ps = (cat.precos || []).slice().sort((a, b) => String(b.data).localeCompare(String(a.data)));
@@ -5020,12 +5361,32 @@ function pcPreco(it, local) {
     const barato = menor && usado && menor.preco <= usado.preco * 0.85 && menor.local !== local ? menor : null;
     if (usado) return { total: r2(usado.preco * q), un: usado.preco, q, cat, fonte: aqui ? 'nota' : 'outro', data: usado.data, onde: usado.local, barato, L };
     if (cat.est != null) return { total: r2(cat.est * q), un: cat.est, q, cat, fonte: 'est', L };
+    const dc = lcDica(L); if (dc) return { total: r2(dc.p * lcQtdDica(L, dc)), un: dc.p, q: lcQtdDica(L, dc), cat, fonte: 'est', dica: dc, L };
     return { fonte: 'sem', cat, L };
   }
   const n = pcNotaParecida(L, local);
   if (n) return { total: r2(n.p * L.qtd), un: n.p, q: L.qtd, fonte: 'parecido', data: n.d, onde: n.l, parecido: n.n, L };
+  const dc = lcDica(L); if (dc) return { total: r2(dc.p * lcQtdDica(L, dc)), un: dc.p, q: lcQtdDica(L, dc), fonte: 'est', dica: dc, L };
   return { fonte: 'sem', L };
 }
+function pcPreco(it, local, o) {
+  const L = pcLer(it.txt);
+  if (it.manual != null && it.manual !== '' && it.vu == null) return { total: r2(it.manual), fonte: 'voce', L }; // listas antigas: valor da linha inteira
+  const r = pcPrecoBase(it, local, L); const qM = it.qtd != null && it.qtd !== '' && +it.qtd > 0 ? +it.qtd : null;
+  const meu = !(o && o.semMeu) && LC_MEUS[pcChave(it.txt)];
+  if (meu && +meu.p > 0 && r.fonte !== 'fixo') {
+    const notaNova = r.data && (r.fonte === 'nota' || r.fonte === 'outro') && r.data >= meu.em && PRECOS && PRECOS.geradoEm > (meu.t || 0);
+    if (!notaNova) { r.un = +meu.p; r.fonte = 'meu'; r.data = meu.em; r.onde = meu.l || r.onde; r.barato = null; if (r.q == null) r.q = L.qtd; if (!r.cat && meu.u) r.uM = meu.u; }
+  }
+  if (!(o && o.semVu) && it.vu != null && it.vu !== '' && +it.vu >= 0) { r.un = +it.vu; r.fonte = 'voce'; r.data = it.vuEm || null; r.barato = null; if (r.q == null) r.q = L.qtd; }
+  if (qM != null) r.q = qM;
+  if (r.un != null) r.total = r2(r.un * (r.q != null ? r.q : L.qtd));
+  return r;
+}
+// Item 2.6 (JP 01/12/2026): fritas, o pacote ideal é o do BH, 1,7 kg por R$ 18 a 21 (sem nota do fiscal, vale o meio)
+const LC_DICAS = [{ re: /\bfrita/, txt: 'pacote ideal do BH · 1,7 kg · R$ 18 a 21', local: 'BH', un: 'pct', kg: 1.7, p: 19.5 }];
+const lcDica = L => LC_DICAS.find(x => x.re.test(norm(L.nome || ''))) || null;
+const lcQtdDica = (L, dc) => L.un === 'kg' && dc.kg ? Math.max(1, Math.round(L.qtd / dc.kg)) : L.qtd;
 // Sem catálogo: procura nas notas um item com as mesmas palavras (prefere o mesmo mercado e a nota mais nova)
 function pcNotaParecida(L, local) {
   const tk = pcTokens(L.nome).filter(w => !/^\d/.test(w));
@@ -5079,16 +5440,25 @@ const PC_SEC = {}; PC_SECOES.forEach(s => { PC_SEC[s.id] = s; });
 // Ordem de checagem (a mais específica primeiro: "água sanitária" é limpeza, "óleo de soja" é mercearia, "batata congelada" é congelado)
 const PC_CLASSIF = ['limpeza', 'embalagens', 'molhos', 'frios', 'bebidas', 'mercearia', 'graos', 'padaria', 'horti'];
 const pcChave = txt => pcTokens(pcLer(txt).nome).join(' ');
+// Categorias que JP criou (item 2.5) entram depois das fixas, antes de "Outros"
+const lcSecInfo = id => PC_SEC[id] || LC_CATS.find(c => c.id === id) || null;
+const lcTodasSecoes = () => PC_SECOES.filter(s => s.id !== 'outros').concat(LC_CATS.map(c => ({ id: c.id, nome: c.nome, ic: 'label' })), [PC_SEC.outros]);
 function pcSecaoDe(txt) {
-  const L = pcLer(txt); const meu = LC_MAPA[pcChave(txt)]; if (meu && PC_SEC[meu]) return meu;
+  const L = pcLer(txt); const k = pcChave(txt); const minha = LC_MAPA_CAT[k]; if (minha && lcSecInfo(minha)) return minha;
+  const meu = LC_MAPA[k]; if (meu && PC_SEC[meu]) return meu;
   const cat = pcAchar(L.nome, L.obs); if (cat && PC_SEC[cat.secao]) return cat.secao;
   for (const alvo of (cat ? [norm(cat.nome), norm(L.nome)] : [norm(L.nome)])) for (const id of PC_CLASSIF) if (PC_SEC[id].re.test(alvo)) return id;
   return 'outros';
 }
-const pcSecao = i => (i.secao && PC_SEC[i.secao]) ? i.secao : pcSecaoDe(i.txt);
-function pcPorSecao(itens) { const g = {}; (itens || []).forEach(i => { const s = pcSecao(i); (g[s] = g[s] || []).push(i); }); return PC_SECOES.filter(s => g[s.id]).map(s => ({ s, itens: g[s.id] })); }
-// JP mudou um item de seção: o sistema guarda para as próximas listas
-function lcAprender(txt, sec) { const k = pcChave(txt); if (!k || !PC_SEC[sec]) return; return DB.mutate('listacfg', 'secoes', c => { c = c || {}; c.mapa = c.mapa || {}; c.mapa[k] = sec; c.em = agora(); return c; }); }
+const pcSecao = i => (i.secao && lcSecInfo(i.secao)) ? i.secao : pcSecaoDe(i.txt);
+function pcPorSecao(itens) { const g = {}; (itens || []).forEach(i => { const s = pcSecao(i); (g[s] = g[s] || []).push(i); }); return lcTodasSecoes().filter(s => g[s.id]).map(s => ({ s, itens: g[s.id] })); }
+// JP mudou um item de seção: o sistema guarda para as próximas listas (categoria criada por ele fica em mapaCat, e a
+// seção fixa deixa de valer para aquele item; seção fixa vai ao mapa que o fiscal recebe)
+function lcAprender(txts, sec) {
+  const ks = [].concat(txts).map(pcChave).filter(Boolean); if (!ks.length || !lcSecInfo(sec)) return; const minha = !PC_SEC[sec];
+  ks.forEach(k => { if (minha) LC_MAPA_CAT[k] = sec; else { LC_MAPA[k] = sec; delete LC_MAPA_CAT[k]; } });
+  return DB.mutate('listacfg', 'secoes', c => { c = c || {}; c.mapa = c.mapa || {}; c.mapaCat = c.mapaCat || {}; ks.forEach(k => { if (minha) c.mapaCat[k] = sec; else { c.mapa[k] = sec; delete c.mapaCat[k]; } }); c.em = agora(); return c; });
+}
 
 // --- ler o texto colado, no formato que JP escreve no WhatsApp ---
 //   > Lista Yuri        quem compra (vale também para os mercados que vierem depois, até aparecer outro nome)
@@ -5098,7 +5468,11 @@ function lcAprender(txt, sec) { const k = pcChave(txt); if (!k || !PC_SEC[sec]) 
 //   Leite *vidaveg*     o que está entre asteriscos é observação do item
 // Sem nome nenhum, quem compra é o sócio gestor (JP). O que começa com verbo ("ligar pro gás") é tarefa.
 const PC_VERBO = /^(ligar|levar|pagar|limpar|lavar|consertar|arrumar|organizar|agendar|marcar|falar|mandar|enviar|buscar|retirar|entregar|conferir|checar|verificar|resolver|fazer|preparar|montar|atualizar|imprimir|postar|gravar|chamar|cobrar|depositar|sacar|desligar|varrer|separar|descongelar|porcionar|cortar|higienizar|regar|instalar|testar|revisar|responder|avisar|lembrar|pedir|encomendar|reservar|renovar|cancelar|contar|anotar|definir|estudar|treinar|ensinar|tirar|colocar|trocar (o|a|os|as)|passar|ver)\b/;
-const PC_LOJA_RE = /mercado|supermercado|sacolao|feira|ceasa|atacad|hortifruti|distribuidora|padaria|acougue|loja|embalage|emporio|armazem|drogaria|farmacia|verdemar|villefort|dahana|nova safra|carrefour|assai|\bepa\b|\bbh\b|\bhgp\b|fama|embol/;
+const PC_LOJA_RE = /mercado|supermercado|sacolao|feira|ceasa|atacad|hortifruti|distribuidora|padaria|acougue|loja|embalage|emporio|armazem|drogaria|farmacia|verdemar|villefort|dahana|nova safra|carrefour|assai|\bepa\b|\bbh\b|\bhgp\b|fama|embol|tambasa|\bnacional\b/;
+// Item 2.1 (JP 01/12/2026): a compra semanal do Ceasa (HGP, Fama, Nacional, Villefort, Tambasa, Nova Safra, Embol)
+// fica na mesma lista, com selo, depois das compras do dia de quem vai
+const LC_CEASA = /\b(ceasa|hgp|fama|nacional|villefort|tambasa|nova safra|embol)\b/;
+const lcEhCeasa = nome => LC_CEASA.test(norm(nome || ''));
 function pcEhLocal(nome) {
   const n = norm(String(nome || '').split('|')[0]); if (!n || n.length > 40) return false;
   if (((PRECOS && PRECOS.locais) || []).some(l => (l.apelidos || []).concat([norm(l.nome)]).some(a => a === n))) return true;
@@ -5281,10 +5655,15 @@ function lcModalLink(id) {
 A.lcLink = async dd => { const d = pcDoc(dd.c); if (!d) return; if (!d.chave) { const nova = uid() + uid(); await pcSalvar(dd.c, x => { x.chave = x.chave || nova; }, 'criou o link da lista'); } lcModalLink(dd.c); };
 
 // --- a página do link (?v=lista&d=<dia>&k=<chave>[&p=<pessoa>][&s=tarefas]): abre no celular sem código ---
+// Prompt 3A, item 2 (JP 30/11 e 01/12/2026; esboço aprovado em 03/12): sem modo de edição, tudo se faz no toque (o modo
+// Organizar antigo abria todas as seções vazias e confundia: saiu). Os itens vêm por quem vai (João primeiro, depois
+// Yuri), mercado e seção; seção vazia não aparece; o Ceasa entra com selo depois das compras do dia de cada um. Toque no
+// item: quantidade, valor por unidade, total, mover e remover. Organizar é uma caixa (Somar, Nova categoria, Mover
+// vários itens, Ordem dos lugares). Check geral das tarefas, com Missões dos freelas.
 S.listaDoc = undefined;
 function iniciarLista() {
   const id = PARAMS.get('d') || ''; S.ui.pcDia = id; assinarPrecos(); assinarListaCfg();
-  const p = PARAMS.get('p'); S.ui.lcVer = p ? 'p:' + p : PARAMS.get('s') === 'tarefas' ? 'tarefas' : 'tudo';
+  const p = PARAMS.get('p'); S.ui.lcVer = p ? 'p:' + p : 'tudo'; S.ui.lcTela = PARAMS.get('s') === 'tarefas' ? 'tarefas' : 'compras';
   S.eu = { nome: p || 'link da lista', lista: true };
   DB.listenDoc('compras', id || 'sem-dia', d => { S.listaDoc = d; S.compras = d ? [d] : []; renderDados(); });
 }
@@ -5295,66 +5674,164 @@ const lcAchar = (d, dd) => { const l = d && d.locais.find(x => x.id === dd.l); c
 // no celular, o nome curto do mercado basta ("Supermercados BH" = "BH")
 const lcCurto = n => String(n || '').replace(/^(Supermercados?|Comercial|Empório)\s+/i, '');
 const lcMaiuscula = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+const lcHoje = () => ymd(new Date(agora()));
+// unidade do preço: a do catálogo do fiscal, a da dica (fritas: pacote), a do seu preço ou a escrita na lista
+const lcUn = p => p.dica ? p.dica.un : (p.cat && p.cat.un) || p.uM || (p.L && p.L.un) || 'un';
+const lcQtdFmt = q => nBR(Math.round((+q || 0) * 1000) / 1000);
 function lcFonte(p) {
   if (p.total == null) return 'sem preço';
-  const q = p.cat && p.q != null && (p.L.semQtd || p.cat.un === 'kg') ? `${p.L.semQtd ? 'para ' : ''}${nBR(Math.round(p.q * 100) / 100)} ${p.cat.un}` : '';
-  const de = p.fonte === 'nota' ? 'nota ' + pcDM(p.data) : p.fonte === 'outro' ? lcCurto(p.onde) + ' ' + pcDM(p.data) : p.fonte === 'est' ? 'estimativa' : p.fonte === 'parecido' ? 'nota parecida' : p.fonte === 'voce' ? 'seu valor' : 'valor da lista';
-  return [q, de].filter(Boolean).join(' · ');
+  if (p.fonte === 'voce' || p.fonte === 'meu') return 'seu preço' + (p.data ? ' · ' + pcDM(p.data) : '');
+  if (p.fonte === 'nota' || p.fonte === 'outro') return lcCurto(p.onde) + ' ' + pcDM(p.data);
+  if (p.dica) return p.dica.txt;
+  if (p.fonte === 'est') return 'estimativa do fiscal';
+  if (p.fonte === 'parecido') return 'nota parecida · ' + lcCurto(p.onde) + ' ' + pcDM(p.data);
+  return 'valor escrito na lista';
 }
-const lcQtdChip = L => !L.semQtd && (L.qtd !== 1 || L.un) ? ` <span class="ls-q">${nBR(L.qtd)}${L.un ? ' ' + L.un : 'x'}</span>` : '';
-function lcLinhaItem(l, i, edit) {
-  const p = pcPreco(i, l.nome); const L = p.L;
-  const nome = `<div class="lc-nome"><b>${esc(lcMaiuscula(L.nome || i.txt))}</b>${lcQtdChip(L)}</div>${L.obs ? `<div class="lc-obs">${esc(L.obs)}</div>` : ''}`;
-  const preco = p.total != null ? `<span class="lc-preco">~${RS(p.total)}</span> · ` : '';
-  if (edit) return `<div class="lc-item editar" data-i="${i.id}"><span class="ms lc-pega" title="Arrastar">drag_indicator</span><div class="lc-txt" data-a="lcItem" data-l="${l.id}" data-i="${i.id}">${nome}<div class="sub">${preco}${esc(lcFonte(p))}</div></div><button class="bt-ic" data-a="lcTira" data-l="${l.id}" data-i="${i.id}" title="Tirar">${ic('close')}</button></div>`;
-  return `<div class="lc-item ${i.feito ? 'feito' : ''} ${i.falta ? 'falta' : ''}" data-i="${i.id}"><button class="lc-ck" data-a="lcFeito" data-l="${l.id}" data-i="${i.id}" aria-label="Marcar como pego" aria-pressed="${!!i.feito}">${ic(i.feito ? 'check_circle' : 'radio_button_unchecked')}</button>
-    <div class="lc-txt" data-a="lcFeito" data-l="${l.id}" data-i="${i.id}">${nome}<div class="sub">${preco}${esc(lcFonte(p))}${p.barato ? ` · <span class="lc-barato">${esc(lcCurto(p.barato.local))} ${RS(p.barato.preco)}${p.cat ? '/' + esc(p.cat.un) : ''}</span>` : ''}${i.feito ? ` · pegou: ${esc(i.feito.por)} ${hora(i.feito.em)}` : i.falta ? ` · não tinha (${esc(i.falta.por)})` : ''}</div></div>
-    <button class="lc-falta" data-a="lcFalta" data-l="${l.id}" data-i="${i.id}">${i.falta ? 'não tinha' : 'não tem?'}</button></div>`;
+function lcFonteLonga(p) {
+  if (p.fonte === 'nota' || p.fonte === 'outro') return `nota do ${esc(lcCurto(p.onde))} de ${pcDM(p.data)}`;
+  if (p.dica) return esc(p.dica.txt);
+  if (p.fonte === 'est') return 'estimativa do fiscal (ainda sem nota)';
+  if (p.fonte === 'parecido') return `nota parecida (${esc(p.parecido || '')}) do ${esc(lcCurto(p.onde))} de ${pcDM(p.data)}`;
+  if (p.fonte === 'fixo') return 'valor escrito na lista';
+  return '';
 }
-function lcBlocoHtml(l, edit) {
-  const t = pcTotais({ locais: [l] }); const grupos = pcPorSecao(l.itens);
-  const secoes = edit ? PC_SECOES.map(s => ({ s, itens: (grupos.find(g => g.s.id === s.id) || { itens: [] }).itens })) : grupos;
+// quantidade que aparece no chip do item: a corrigida no toque ou a escrita na lista
+function lcQtdTxt(i, p) {
+  if (i.qtd != null && i.qtd !== '') { const u = lcUn(p); return lcQtdFmt(i.qtd) + (u === 'un' ? 'x' : ' ' + u); }
+  const L = p.L; return !L.semQtd && (L.qtd !== 1 || L.un) ? nBR(L.qtd) + (L.un ? ' ' + L.un : 'x') : '';
+}
+// pessoas: João (o sócio gestor) e Yuri sempre, depois quem mais aparecer na lista
+function lcGenteLista(d) { const g = []; [lcEu(), 'Yuri'].concat(lcPessoas(d)).forEach(q => { if (q && !g.some(x => norm(x) === norm(q))) g.push(q); }); return g; }
+const lcCor = q => !q ? '' : norm(q) === norm(lcEu()) ? 'p-joao' : norm(q) === 'yuri' ? 'p-yuri' : 'p-outro';
+const lcSocio = q => [lcEu(), 'Yuri'].some(g => norm(g) === norm(q || ''));
+// freela: marcado no toque, ou nome que não é sócio nem da equipe ("Lavar a coifa | Pedro" na lista colada)
+const lcEquipe = q => (cfg().pessoas || []).some(p => norm(String(p.nome || '').trim().split(/\s+/)[0]) === norm(q || ''));
+const lcEhFreela = t => !!t.quem && (!!t.freela || (!lcSocio(t.quem) && !lcEquipe(t.quem)));
+function lcOrdemPessoas(blocos) { const ps = []; [lcEu(), 'Yuri'].concat(blocos.map(l => l.quem || '')).forEach(q => { if (blocos.some(l => norm(l.quem || '') === norm(q)) && !ps.some(x => norm(x) === norm(q))) ps.push(q); }); return ps; }
+// dentro de cada pessoa: os lugares do dia na ordem dela, depois o Ceasa
+const lcOrdenar = bs => bs.map((l, k) => ({ l, k })).sort((a, b) => (lcEhCeasa(a.l.nome) - lcEhCeasa(b.l.nome)) || ((a.l.ordem != null ? a.l.ordem : 1000 + a.k) - (b.l.ordem != null ? b.l.ordem : 1000 + b.k))).map(x => x.l);
+const lcBlocosVisiveis = d => ((d && d.locais) || []).filter(l => (l.itens || []).length || l.extra);
+// freelas e outras pessoas com tarefa (Missões)
+function lcMissoesDe(tarefas) { const m = []; (tarefas || []).forEach(t => { if (!t.quem || lcSocio(t.quem)) return; let x = m.find(y => norm(y.nome) === norm(t.quem)); if (!x) m.push(x = { nome: t.quem, n: 0, feitas: 0 }); x.n++; if (t.feita) x.feitas++; }); return m; }
+
+function lcLinhaItem(l, i) {
+  const p = pcPreco(i, l.nome); const L = p.L; const sel = S.ui.lcSel; const q = lcQtdTxt(i, p); const u = lcUn(p);
+  const roxo = p.fonte === 'voce' || p.fonte === 'meu'; const dc = !p.dica && lcDica(L);
+  const sub = [`<span class="${roxo ? 'lc-roxo' : ''}">${esc(lcFonte(p))}</span>`];
+  if (dc) sub.push(esc(dc.txt));
+  if (p.barato) sub.push(`<span class="lc-barato">${esc(lcCurto(p.barato.local))} ${RS(p.barato.preco)}${p.cat ? '/' + esc(p.cat.un) : ''}</span>`);
+  if (i.feito) sub.push(`pegou: ${esc(i.feito.por)} ${hora(i.feito.em)}`); else if (i.falta) sub.push(`<span class="lc-nt">não tinha</span>`);
+  const acao = sel ? 'lcSelItem' : 'lcItem'; const marcado = !!(sel && sel[i.id]);
+  const ck = sel ? `<button class="lc-ck ${marcado ? 'on' : ''}" data-a="lcSelItem" data-l="${l.id}" data-i="${i.id}" aria-label="Escolher para mover" aria-pressed="${marcado}">${ic(marcado ? 'check_box' : 'check_box_outline_blank')}</button>`
+    : `<button class="lc-ck" data-a="lcFeito" data-l="${l.id}" data-i="${i.id}" aria-label="Marcar como pego" aria-pressed="${!!i.feito}">${ic(i.feito ? 'check_circle' : 'radio_button_unchecked')}</button>`;
+  const val = p.total != null ? `<b>~${RS(p.total)}</b>${p.un != null && ((p.q != null && Math.abs(p.q - 1) > 0.001) || u !== 'un') ? `<small>${brN(p.un)}/${esc(u)}</small>` : ''}` : '<small>sem preço</small>';
+  return `<div class="lc-item ${i.feito ? 'feito' : ''} ${i.falta ? 'falta' : ''} ${marcado ? 'sel' : ''}" data-i="${i.id}">${ck}
+    <div class="lc-txt" data-a="${acao}" data-l="${l.id}" data-i="${i.id}"><div class="lc-nome"><b>${esc(lcMaiuscula(L.nome || i.txt))}</b>${q ? ` <span class="ls-q">${esc(q)}</span>` : ''}</div>${L.obs ? `<div class="lc-obs">${esc(L.obs)}</div>` : ''}<div class="sub">${sub.join(' · ')}</div></div>
+    <div class="lc-val" data-a="${acao}" data-l="${l.id}" data-i="${i.id}">${val}</div></div>`;
+}
+function lcBlocoHtml(l) {
+  const t = pcTotais({ locais: [l] }); const grupos = pcPorSecao(l.itens); const fecha = S.ui.lcFecha || {};
   const rk = 'lcReal_' + l.id; const real = numBR(F[rk] != null ? F[rk] : l.real);
-  return `<section class="lc-bloco"><div class="lc-loja"><div class="lc-loja-n"><b>${ic('storefront')} ${esc(lcNomeLoja(l.nome))}</b><small>${t.pegos} de ${t.itens} pegos${l.nome !== LC_SEM ? ` · <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(l.nome + ' Belo Horizonte')}" target="_blank" rel="noopener">mapa</a>` : ''}</small></div><b class="lc-loja-v">${t.sem < t.itens || !t.itens ? '~' + RS(t.total) : '—'}</b></div>
-    ${secoes.map(({ s, itens }) => { const ts = pcTotais({ locais: [{ nome: l.nome, itens }] }); const pronta = itens.length && itens.every(i => i.feito);
-      return `<div class="lc-sec ${itens.length ? '' : 'vazia'} ${pronta && !edit ? 'pronta' : ''}"><div class="lc-sec-t">${ic(pronta && !edit ? 'task_alt' : s.ic)}<span class="n">${s.nome}</span>${itens.length ? `<span class="v">${ts.sem < itens.length ? '~' + RS(ts.total) : '—'}<small>${itens.length} ite${itens.length === 1 ? 'm' : 'ns'}${ts.sem ? ' · ' + ts.sem + ' sem preço' : ''}</small></span>` : ''}${edit ? `<button class="bt-ic" data-a="lcNovo" data-l="${l.id}" data-s="${s.id}" title="Adicionar nesta seção">${ic('add')}</button>` : ''}</div>
-        <div class="lc-lista" data-l="${l.id}" data-s="${s.id}">${itens.map(i => lcLinhaItem(l, i, edit)).join('')}</div></div>`; }).join('')}
-    ${edit ? '' : `<div class="lc-real"><label for="${rk}">Gasto real neste mercado (da notinha)</label><div class="linha"><input id="${rk}" class="inp" inputmode="decimal" placeholder="R$" data-f="${rk}" data-ch="lcReal" data-l="${l.id}" value="${esc(F[rk] != null ? F[rk] : (l.real || ''))}">${real > 0 ? (Math.abs(real - t.total) < 0.01 ? '<span class="tag ok">bateu</span>' : `<span class="tag ${Math.abs(real - t.total) / real <= 0.1 ? 'ok' : 'aviso'}">${real > t.total ? '+' : '−'}${RS(Math.abs(real - t.total))} do estimado</span>`) : ''}</div></div>`}</section>`;
+  let h = `<section class="lc-bloco ${lcEhCeasa(l.nome) ? 'ceasa' : ''}"><div class="lc-loja"><button class="lc-loja-n" data-a="lcQuemVai" data-l="${l.id}"><b>${ic('storefront')} ${esc(lcNomeLoja(l.nome))}</b><small>${t.pegos} de ${t.itens} pegos</small></button>
+    <div class="lc-loja-d"><button class="lc-quem-chip ${lcCor(l.quem)}" data-a="lcQuemVai" data-l="${l.id}" aria-label="Quem vai">${ic('person')} ${esc(l.quem || 'quem vai?')}${ic('expand_more')}</button><b class="lc-loja-v">${t.itens && t.sem < t.itens ? '~' + RS(t.total) : '—'}</b></div></div>`;
+  if (S.ui.lcSoma) {
+    const sel = S.ui.lcSomaSel || {};
+    h += grupos.map(({ s, itens }) => { const ts = pcTotais({ locais: [{ nome: l.nome, itens }] }); const k = l.id + '|' + s.id; const on = !!sel[k];
+      return `<button class="lc-soma-l ${on ? 'on' : ''}" data-a="lcSomaSec" data-k="${esc(k)}" aria-pressed="${on}">${ic(on ? 'check_box' : 'check_box_outline_blank')}<span class="n">${esc(s.nome)}</span><span class="v">${ts.sem < itens.length ? '~' + RS(ts.total) : '—'}</span></button>`; }).join('') || '<div class="sub lc-vazio">Nenhum item.</div>';
+    return h + '</section>';
+  }
+  h += grupos.map(({ s, itens }) => {
+    const ts = pcTotais({ locais: [{ nome: l.nome, itens }] }); const pronta = itens.every(i => i.feito); const k = l.id + '|' + s.id;
+    const fechada = fecha[k] != null ? fecha[k] : (pronta && !S.ui.lcSel);
+    return `<div class="lc-sec ${pronta ? 'pronta' : ''} ${fechada ? 'fechada' : ''}"><button class="lc-sec-t" data-a="lcSecAbre" data-k="${esc(k)}" data-v="${fechada ? 0 : 1}" aria-expanded="${!fechada}">${ic(pronta ? 'task_alt' : s.ic)}<span class="n">${esc(s.nome)}${fechada ? ` · ${itens.length} ite${itens.length === 1 ? 'm' : 'ns'}` : ''}</span><span class="v">${ts.sem < itens.length ? '~' + RS(ts.total) : '—'}</span>${ic(fechada ? 'expand_more' : 'expand_less')}</button>
+      ${fechada ? '' : `<div class="lc-lista">${itens.map(i => lcLinhaItem(l, i)).join('')}</div>${S.ui.lcSel ? '' : `<button class="lc-add" data-a="lcNovo" data-l="${l.id}" data-s="${s.id}">${ic('add')} item em ${esc(s.nome)}</button>`}`}</div>`;
+  }).join('');
+  if (!S.ui.lcSel) {
+    const tem = new Set(grupos.map(g => g.s.id)); const outras = lcTodasSecoes().filter(s => !tem.has(s.id)).map(s => s.nome);
+    h += `<button class="lc-outra" data-a="lcOutraSec" data-l="${l.id}">${ic('add_circle')} <em>${grupos.length ? 'outra seção' : 'pôr o primeiro item'}</em>${outras.length ? ` <span>(${esc(outras.slice(0, 3).join(', '))}${outras.length > 3 ? '…' : ''})</span>` : ''}</button>`;
+  }
+  // gasto real da notinha: aparece quando a compra começou (é o que o fiscal confere)
+  if (t.pegos || l.real) h += `<div class="lc-real"><label for="${rk}">Gasto real neste mercado (da notinha)</label><div class="linha"><input id="${rk}" class="inp" inputmode="decimal" placeholder="R$" data-f="${rk}" data-ch="lcReal" data-l="${l.id}" value="${esc(F[rk] != null ? F[rk] : (l.real || ''))}">${real > 0 ? (Math.abs(real - t.total) < 0.01 ? '<span class="tag ok">bateu</span>' : `<span class="tag ${Math.abs(real - t.total) / real <= 0.1 ? 'ok' : 'aviso'}">${real > t.total ? '+' : '−'}${RS(Math.abs(real - t.total))} do estimado</span>`) : ''}</div></div>`;
+  return h + '</section>';
+}
+function lcLinhaTarefa(t) {
+  const chip = !t.quem ? `<span class="lc-resp vazio">quem faz?</span>` : lcEhFreela(t) ? `<span class="lc-resp p-freela">Freela · ${esc(t.quem)}</span>` : `<span class="lc-resp ${lcCor(t.quem)}">${esc(t.quem)}</span>`;
+  return `<div class="lc-item lc-tar ${t.feita ? 'feito' : ''}"><button class="lc-ck" data-a="lcTarefa" data-i="${t.id}" aria-label="Marcar como feita" aria-pressed="${!!t.feita}">${ic(t.feita ? 'check_circle' : 'radio_button_unchecked')}</button>
+    <div class="lc-txt" data-a="lcTarefaAbrir" data-i="${t.id}"><div class="lc-nome"><b>${esc(t.txt)}</b></div>${t.feita ? `<div class="sub">feita às ${hora(t.feita.em)}${t.feita.por && norm(t.feita.por) !== norm(t.quem || '') && t.feita.por !== 'link da lista' ? ' · ' + esc(t.feita.por) : ''}</div>` : ''}</div>
+    <button class="lc-resp-bt" data-a="lcTarefaAbrir" data-i="${t.id}" aria-label="Quem faz">${chip}</button></div>`;
 }
 function telaListaPronta() {
   const id = lcId(), k = PARAMS.get('k'); const d = S.listaDoc;
   const topo = (t, sub) => `<div class="cli-topo ls-topo"><div class="n">${t}</div><div class="frase">${sub || esc(NOME_CURTO)}</div></div>`;
   if (d === undefined || PRECOS === undefined) return topo(`${ic('shopping_cart')} Lista do Seu Trem`) + '<div class="carregando">Abrindo a lista…</div>';
   if (!d || !d.chave || d.chave !== k) return topo(`${ic('link_off')} Lista do Seu Trem`) + `<div class="pag-estreita"><div class="card vazio">Este link não abre mais: a lista foi trocada ou o link está incompleto. Peça o link novo a quem fez a lista.</div></div>`;
-  const edit = !!S.ui.lcEdit; const gente = lcPessoas(d); let ver = S.ui.lcVer || 'tudo';
-  const pessoa = ver.startsWith('p:') ? ver.slice(2) : ''; if (pessoa && !gente.some(g => norm(g) === norm(pessoa))) ver = 'tudo';
-  const vp = ver.startsWith('p:') ? norm(ver.slice(2)) : '';
-  const blocos = ver === 'tarefas' ? [] : (d.locais || []).filter(l => (!vp || norm(l.quem) === vp) && ((l.itens || []).length || edit));
-  const tarefas = (d.tarefas || []).filter(t => !vp || !t.quem || norm(t.quem) === vp);
-  const tt = pcTotais({ locais: blocos }); const tFeitas = tarefas.filter(t => t.feita).length;
+  const gente = lcGenteLista(d); const ver = S.ui.lcVer || 'tudo';
+  const pessoa = ver.startsWith('p:') ? ver.slice(2) : ''; const vp = pessoa && gente.some(g => norm(g) === norm(pessoa)) ? norm(pessoa) : '';
+  const nomeVp = vp ? gente.find(g => norm(g) === vp) : '';
+  const tela = S.ui.lcTela === 'tarefas' ? 'tarefas' : 'compras'; const todas = d.tarefas || [];
+  const missoes = lcMissoesDe(todas); const missao = S.ui.lcMissao && missoes.some(m => norm(m.nome) === norm(S.ui.lcMissao)) ? S.ui.lcMissao : '';
+  const blocos = lcBlocosVisiveis(d).filter(l => !vp || norm(l.quem || '') === vp);
+  const tarefas = todas.filter(t => missao ? norm(t.quem || '') === norm(missao) : (!vp || norm(t.quem || '') === vp));
+  const tt = pcTotais({ locais: blocos }); const tFeitas = tarefas.filter(t => t.feita).length; const tTodas = todas.filter(t => t.feita).length;
   const falta = blocos.flatMap(l => l.itens || []).filter(i => i.falta).length;
-  const pct = ver === 'tarefas' ? (tarefas.length ? tFeitas / tarefas.length : 0) : (tt.itens ? tt.pegos / tt.itens : 0);
-  let h = topo(`${ic('shopping_cart')} ${esc(pcRotuloDia(id))}`, `Compras e tarefas · ${esc(NOME_CURTO)}`) + `<div class="pag-estreita lc-pag ${edit ? 'editando' : ''}">`;
-  h += `<div class="card lc-resumo"><div class="entre">${ver === 'tarefas' ? `<div><div class="lc-total">${tFeitas} de ${tarefas.length}</div><div class="sub">tarefas feitas</div></div>` : `<div><div class="lc-total">~${RS(tt.total)}</div><div class="sub">estimado em ${tt.itens} ite${tt.itens === 1 ? 'm' : 'ns'}${tt.sem ? ' · ' + tt.sem + ' sem preço' : ''}</div></div><div class="lc-conta"><b>${tt.pegos}/${tt.itens}</b><div class="sub">pegos${falta ? ' · ' + falta + ' não tinha' : ''}</div></div>`}</div><div class="ls-barra"><i style="width:${Math.round(pct * 100)}%"></i></div></div>`;
-  h += `<div class="chips lc-filtro" data-rola="lcver"><button class="chip ${ver === 'tudo' ? 'on' : ''}" data-a="lcVer" data-c="tudo">${ic('list_alt')} Tudo</button>${gente.map(g => `<button class="chip ${vp === norm(g) ? 'on' : ''}" data-a="lcVer" data-c="p:${esc(g)}">${ic('person')} ${esc(g)}</button>`).join('')}<button class="chip ${ver === 'tarefas' ? 'on' : ''}" data-a="lcVer" data-c="tarefas">${ic('task_alt')} Tarefas ${(d.tarefas || []).filter(t => t.feita).length}/${(d.tarefas || []).length}</button></div>`;
+  let h = topo(`${ic('shopping_cart')} ${esc(pcRotuloDia(id))}`, `Compras e tarefas · ${esc(NOME_CURTO)}`) + `<div class="pag-estreita lc-pag ${S.ui.lcSoma || S.ui.lcSel ? 'com-fixo' : ''}">`;
+  // resumo
+  if (tela === 'tarefas') {
+    const de = missao ? `missões de ${esc(missao)}` : nomeVp ? `tarefas de ${esc(nomeVp)}` : 'todas as tarefas';
+    h += `<div class="card lc-resumo"><div class="entre"><div><div class="lc-tit">${ic('checklist')} Check geral de tarefas</div><div class="sub">${de} · ${tFeitas} de ${tarefas.length} feitas</div></div></div><div class="ls-barra"><i style="width:${tarefas.length ? Math.round(tFeitas / tarefas.length * 100) : 0}%"></i></div></div>`;
+  } else {
+    h += `<div class="card lc-resumo"><div class="entre"><div><div class="lc-total">~${RS(tt.total)}</div><div class="sub">estimado em ${tt.itens} ite${tt.itens === 1 ? 'm' : 'ns'}${tt.sem ? ' · ' + tt.sem + ' sem preço' : ''}</div></div><div class="lc-conta"><b>${tt.pegos}/${tt.itens}</b><div class="sub">pegos${falta ? ' · ' + falta + ' não tinha' : ''}</div></div></div><div class="ls-barra"><i style="width:${tt.itens ? Math.round(tt.pegos / tt.itens * 100) : 0}%"></i></div></div>`;
+  }
+  // painel: Tudo, João, Yuri lado a lado e Missões (item 2.7 e 2.9)
+  h += `<div class="lc-painel"><div class="lc-filtro" data-rola="lcver"><button class="chip ${!vp && !missao ? 'on' : ''}" data-a="lcVer" data-c="tudo">${ic('list_alt')} Tudo</button>${gente.map(g => `<button class="chip ${vp === norm(g) && !missao ? 'on' : ''}" data-a="lcVer" data-c="p:${esc(g)}">${ic('person')} ${esc(g)}</button>`).join('')}<button class="chip lc-missoes ${missao ? 'on' : ''}" data-a="lcMissoes" aria-expanded="${!!S.ui.lcMissoesAberto}">${ic('flag')} ${missao ? esc(missao) : 'Missões'}</button></div>`;
+  if (S.ui.lcMissoesAberto) h += `<div class="lc-pop"><div class="lc-pop-t">Missões · freelas com tarefa</div>${missoes.map(m => `<button class="lc-pop-l ${norm(m.nome) === norm(missao) ? 'on' : ''}" data-a="lcMissao" data-c="${esc(m.nome)}"><span>${esc(m.nome)}</span><small>${m.feitas}/${m.n}</small></button>`).join('') || '<div class="sub lc-pop-v">Nenhum freela com tarefa nesta lista. Toque numa tarefa para dar a um freela.</div>'}<button class="lc-pop-l" data-a="lcMissao" data-c=""><span>nenhum</span><small>tira o filtro</small></button></div>`;
+  h += `</div>`;
   // etapa 1.4: quem é da equipe (aparelho já logado na base, na cozinha ou no garçom) volta ao sistema com um toque
   const volta = ['base', 'cozinha', 'garcom'].find(v => LS.get('st-eu-' + LOJA + '-' + v, null));
   const urlVolta = volta ? BQ + 'v=' + volta + (volta === 'garcom' ? '&t=' + encodeURIComponent((LS.get('st-eu-' + LOJA + '-garcom', {}) || {}).token || '') : '') : '';
-  h += `<div class="lc-barra">${urlVolta ? `<a class="bt" href="${esc(urlVolta)}">${ic('arrow_back')} ${volta === 'base' ? 'Voltar à base' : volta === 'cozinha' ? 'Voltar à cozinha' : 'Voltar ao sistema'}</a>` : ''}<button class="bt ${edit ? 'pri' : ''}" data-a="lcEditar">${ic(edit ? 'done' : 'edit')} ${edit ? 'Pronto' : 'Organizar'}</button>${ver === 'tarefas' ? '' : `<button class="bt" data-a="lcNovo">${ic('add')} Item</button>`}</div>`;
-  if (edit) h += `<p class="sub lc-dica">Segure ${ic('drag_indicator')} e arraste o item para outra seção ou mercado. Toque no item para mudar nome, quantidade, valor, mercado ou quem compra.</p>`;
-  const quems = []; blocos.forEach(l => { if (!quems.some(q => norm(q) === norm(l.quem))) quems.push(l.quem); });
-  h += quems.map(q => { const bs = blocos.filter(l => norm(l.quem) === norm(q)); const t = pcTotais({ locais: bs });
-    return `<div class="lc-quem"><span>${ic('person')} ${esc(q || 'Sem comprador')}</span><b>~${RS(t.total)}</b></div>${bs.map(l => lcBlocoHtml(l, edit)).join('')}`; }).join('');
-  if (ver !== 'tarefas' && !blocos.length) h += `<div class="card vazio">Nenhum item aqui.</div>`;
-  h += `<div class="lc-quem"><span>${ic('task_alt')} Tarefas</span><b>${tFeitas}/${tarefas.length}</b></div><div class="card lc-tarefas">${tarefas.map((t, n) => edit
-    ? `<div class="lc-item editar"><span class="lc-num">${n + 1}</span><div class="lc-txt"><div class="lc-nome"><b>${esc(t.txt)}</b></div>${t.quem ? `<div class="sub">${esc(t.quem)}</div>` : ''}</div><button class="bt-ic" data-a="lcTiraTarefa" data-i="${t.id}" title="Tirar">${ic('close')}</button></div>`
-    : `<div class="lc-item ${t.feita ? 'feito' : ''}" data-a="lcTarefa" data-i="${t.id}"><button class="lc-ck" data-a="lcTarefa" data-i="${t.id}" aria-label="Marcar como feita" aria-pressed="${!!t.feita}">${ic(t.feita ? 'check_circle' : 'radio_button_unchecked')}</button><div class="lc-txt"><div class="lc-nome"><b>${esc(t.txt)}</b></div>${t.quem || t.feita ? `<div class="sub">${esc(t.quem || '')}${t.feita ? `${t.quem ? ' · ' : ''}feita por ${esc(t.feita.por)} ${hora(t.feita.em)}` : ''}</div>` : ''}</div><span></span></div>`).join('') || '<div class="sub">Nenhuma tarefa.</div>'}
-    <div class="linha lc-nova"><input id="lcTarefaNova" class="inp" data-f="lcTarefaNova" data-enter="lcAddTarefa" placeholder="Nova tarefa" value="${esc(F.lcTarefaNova || '')}" autocomplete="off"><button class="bt" data-a="lcAddTarefa" title="Adicionar tarefa">${ic('add')}</button></div></div>`;
-  if (ver !== 'tarefas') h += `<p class="sub lc-rodape">${ic('receipt_long')} Guarde cada notinha e mande a foto no grupo do fiscal: é ela que confirma o gasto e acerta o preço das próximas listas.${PRECOS && PRECOS.geradoEm ? ` Preços do fiscal de ${dataBR(PRECOS.geradoEm)}.` : ' O fiscal ainda não mandou preços.'}</p>`;
+  h += `<div class="lc-barra"><button class="bt ${tela === 'tarefas' ? 'pri' : ''}" data-a="lcTela" data-c="${tela === 'tarefas' ? 'compras' : 'tarefas'}">${ic(tela === 'tarefas' ? 'shopping_cart' : 'checklist')} ${tela === 'tarefas' ? 'Compras' : `Check geral ${tTodas}/${todas.length}`}</button>${urlVolta ? `<a class="bt" href="${esc(urlVolta)}">${ic('arrow_back')} ${volta === 'base' ? 'Voltar à base' : volta === 'cozinha' ? 'Voltar à cozinha' : 'Voltar ao sistema'}</a>` : ''}<button class="bt ${S.ui.lcSoma || S.ui.lcSel ? 'ton' : ''}" data-a="lcOrganizar">${ic('tune')} Organizar</button></div>`;
+  const novaTarefa = `<div class="linha lc-nova"><input id="lcTarefaNova" class="inp" data-f="lcTarefaNova" data-enter="lcAddTarefa" placeholder="Nova tarefa${missao ? ' de ' + esc(missao) : nomeVp ? ' de ' + esc(nomeVp) : ''}" value="${esc(F.lcTarefaNova || '')}" autocomplete="off"><button class="bt" data-a="lcAddTarefa" title="Adicionar tarefa">${ic('add')}</button></div>`;
+  if (tela === 'tarefas') {
+    h += `<div class="card lc-tarefas">${tarefas.map(lcLinhaTarefa).join('') || `<div class="sub lc-vazio">${missao ? 'Nenhuma tarefa de ' + esc(missao) + '.' : 'Nenhuma tarefa.'}</div>`}${novaTarefa}</div>`;
+    h += `<p class="sub lc-dica">Toque na tarefa para escolher quem faz: Yuri, João ou um freela (com o nome). Missões mostra só as tarefas de cada freela; “nenhum” tira o filtro.</p>`;
+    return h + '</div>';
+  }
+  if (S.ui.lcSoma) h += `<div class="card lc-modo"><div class="entre"><b>${ic('functions')} Somar categorias</b><button class="bt" data-a="lcSomaSair">Sair</button></div><div class="sub">Marque as categorias para ver o estimado delas juntas (para uma compra pontual).</div></div>`;
+  if (S.ui.lcSel) h += `<div class="card lc-modo"><div class="entre"><b>${ic('drive_file_move')} Mover vários itens</b><button class="bt" data-a="lcSelSair">Sair</button></div><div class="sub">Toque nos itens e depois em Mover para, embaixo.</div></div>`;
+  const pessoas = lcOrdemPessoas(blocos);
+  h += pessoas.map(q => {
+    const bs = lcOrdenar(blocos.filter(l => norm(l.quem || '') === norm(q))); const t = pcTotais({ locais: bs });
+    const dia = bs.filter(l => !lcEhCeasa(l.nome)), ce = bs.filter(l => lcEhCeasa(l.nome));
+    return `<div class="lc-quem ${lcCor(q)}"><span>${ic('person')} ${esc(q || 'Sem comprador')} <small>· ${bs.length} luga${bs.length === 1 ? 'r' : 'res'}</small></span><b>~${RS(t.total)}</b></div>${dia.map(l => lcBlocoHtml(l)).join('')}${ce.length ? `<div class="lc-ceasa">${ic('local_shipping')} Ceasa · semanal</div>${ce.map(l => lcBlocoHtml(l)).join('')}` : ''}`;
+  }).join('');
+  if (!blocos.length) h += `<div class="card vazio">Nenhum item aqui.</div>`;
+  if (!S.ui.lcSoma && !S.ui.lcSel) h += `<button class="lc-extra" data-a="lcLocalExtra">${ic('add_business')} + local extra</button>`;
+  // as obrigações de cada um: com João ou Yuri no filtro, as tarefas dele vêm junto
+  if (!S.ui.lcSoma && !S.ui.lcSel) {
+    if (vp) h += `<div class="lc-quem"><span>${ic('checklist')} Tarefas de ${esc(nomeVp)}</span><b>${tFeitas}/${tarefas.length}</b></div><div class="card lc-tarefas">${tarefas.map(lcLinhaTarefa).join('') || '<div class="sub lc-vazio">Nenhuma tarefa.</div>'}${novaTarefa}</div>`;
+    else h += `<button class="card lc-ir-tarefas" data-a="lcTela" data-c="tarefas">${ic('checklist')}<span><b>Check geral de tarefas</b><small>${tTodas} de ${todas.length} feitas${missoes.length ? ' · ' + missoes.length + ' freela' + (missoes.length === 1 ? '' : 's') + ' com missão' : ''}</small></span>${ic('chevron_right')}</button>`;
+    h += `<p class="sub lc-rodape">${ic('receipt_long')} Guarde cada notinha e mande a foto no grupo do fiscal: é ela que confirma o gasto e acerta o preço das próximas listas.${PRECOS && PRECOS.geradoEm ? ` Preços do fiscal de ${dataBR(PRECOS.geradoEm)}.` : ' O fiscal ainda não mandou preços.'}</p>`;
+  }
+  // barras fixas embaixo: a soma das categorias marcadas e o mover vários
+  if (S.ui.lcSoma) {
+    const sel = S.ui.lcSomaSel || {}; let n = 0, tot = 0;
+    blocos.forEach(l => pcPorSecao(l.itens).forEach(({ s, itens }) => { if (sel[l.id + '|' + s.id]) { n++; tot += pcTotais({ locais: [{ nome: l.nome, itens }] }).total; } }));
+    h += `<div class="lc-fixo"><span>${ic('functions')} ${n ? `${n} categori${n === 1 ? 'a' : 'as'}${n > 1 ? ' juntas' : ''}` : 'Marque as categorias'}</span><b>~${RS(tot)}</b></div>`;
+  }
+  if (S.ui.lcSel) { const n = Object.keys(S.ui.lcSel).length; h += `<div class="lc-fixo sel"><span>${n} ite${n === 1 ? 'm' : 'ns'}</span><button class="bt" data-a="lcSelSair">Cancelar</button><button class="bt pri" data-a="lcSelMover" ${n ? '' : 'disabled'}>${ic('drive_file_move')} Mover para…</button></div>`; }
   return h + '</div>';
 }
-A.lcVer = dd => { S.ui.lcVer = dd.c; render(); };
-A.lcEditar = () => { S.ui.lcEdit = !S.ui.lcEdit; render(); };
+// --- cliques da lista ---
+const lcFechaPop = () => { S.ui.lcMissoesAberto = false; };
+A.lcVer = dd => { S.ui.lcVer = dd.c; S.ui.lcMissao = ''; lcFechaPop(); render(); };
+A.lcTela = dd => { S.ui.lcTela = dd.c; if (dd.c === 'compras') S.ui.lcMissao = ''; lcFechaPop(); window.scrollTo(0, 0); render(); };
+A.lcMissoes = () => { S.ui.lcMissoesAberto = !S.ui.lcMissoesAberto; render(); };
+A.lcMissao = dd => { S.ui.lcMissao = dd.c; lcFechaPop(); if (dd.c) { S.ui.lcTela = 'tarefas'; S.ui.lcVer = 'tudo'; } render(); };
+A.lcSecAbre = dd => { S.ui.lcFecha = Object.assign({}, S.ui.lcFecha, { [dd.k]: dd.v === '1' }); render(); };
+A.lcSomaSec = dd => { const s = Object.assign({}, S.ui.lcSomaSel); if (s[dd.k]) delete s[dd.k]; else s[dd.k] = 1; S.ui.lcSomaSel = s; render(); };
+A.lcSomaSair = () => { S.ui.lcSoma = false; S.ui.lcSomaSel = {}; render(); };
+A.lcSelItem = dd => { const s = Object.assign({}, S.ui.lcSel); if (s[dd.i]) delete s[dd.i]; else s[dd.i] = dd.l; S.ui.lcSel = s; render(); };
+A.lcSelSair = () => { S.ui.lcSel = null; render(); };
 A.lcFeito = dd => pcSalvar(lcId(), d => { const { l, i } = lcAchar(d, dd); if (!i) return false; i.feito = i.feito ? null : { por: lcMarcador(l), em: agora() }; if (i.feito) i.falta = null; });
 A.lcFalta = dd => pcSalvar(lcId(), d => { const { l, i } = lcAchar(d, dd); if (!i) return false; i.falta = i.falta ? null : { por: lcMarcador(l), em: agora() }; if (i.falta) i.feito = null; });
 CH.lcReal = (el, dd) => { const v = String(el.value).trim(); return pcSalvar(lcId(), d => { const l = d.locais.find(x => x.id === dd.l); if (!l) return false; l.real = v; }, 'gasto real ' + v); };
@@ -5364,79 +5841,268 @@ A.lcTira = dd => {
   toast('Tirado: ' + nome, () => pcSalvar(id, d => { const l = d.locais.find(y => y.id === dd.l); if (!l || l.itens.some(y => y.id === copia.id)) return false; l.itens.splice(Math.min(k, l.itens.length), 0, copia); }, 'devolveu ' + nome));
   return p;
 };
-// Mudar um item de lugar (arrastando): seção e, se for o caso, mercado e quem compra
-function lcMover(itemId, de, para, sec, antesDe) {
-  const { i } = lcAchar(pcDoc(lcId()), { l: de, i: itemId }); if (!i) return;
-  const txt = i.txt; const mudouSec = pcSecao(i) !== sec;
-  const p = pcSalvar(lcId(), d => {
-    const a = lcAchar(d, { l: de, i: itemId }); const b = d.locais.find(x => x.id === para); if (!a.i || !b) return false;
-    const [it] = a.l.itens.splice(a.k, 1); it.secao = sec; const j = antesDe ? b.itens.findIndex(x => x.id === antesDe) : -1; b.itens.splice(j < 0 ? b.itens.length : j, 0, it);
-  }, mudouSec ? `moveu ${pcLer(txt).nome} para ${PC_SEC[sec].nome}` : null);
-  if (mudouSec) lcAprender(txt, sec);
-  return p;
+// O seu preço (item 2.3): vale nas próximas listas até o fiscal importar uma nota mais nova. p null = volta ao do fiscal
+function lcGuardarMeu(txt, p, u, local) {
+  const k = pcChave(txt); if (!k) return;
+  const v = p == null ? null : { p: r2(p), u: u || '', l: local || '', em: lcHoje(), t: agora(), por: lcMarcador(null) };
+  if (v) LC_MEUS[k] = v; else { if (!LC_MEUS[k]) return; delete LC_MEUS[k]; }
+  return DB.mutate('listacfg', 'secoes', c => { c = c || {}; c.meus = c.meus || {}; if (v) c.meus[k] = v; else delete c.meus[k]; c.em = agora(); return c; });
 }
-let lcOrdenaveis = [];
-function lcArrastar() {
-  lcOrdenaveis.forEach(s => { try { s.destroy(); } catch (e) {} }); lcOrdenaveis = [];
-  if (!S.ui.lcEdit || !window.Sortable) return;
-  document.querySelectorAll('.lc-lista').forEach(el => lcOrdenaveis.push(Sortable.create(el, {
-    group: 'lc', handle: '.lc-pega', animation: 150, forceFallback: true, fallbackOnBody: true, scrollSensitivity: 90, scrollSpeed: 14, emptyInsertThreshold: 14,
-    onStart: () => { S.arrastando = agora(); document.body.classList.add('lc-arrastando'); },
-    onEnd: ev => {
-      S.arrastando = false; document.body.classList.remove('lc-arrastando'); ULT_HTML = null; // o arrastar mexeu na tela: redesenha
-      const item = ev.item.dataset.i, prox = ev.item.nextElementSibling;
-      if (ev.from !== ev.to || ev.oldIndex !== ev.newIndex) { const p = lcMover(item, ev.from.dataset.l, ev.to.dataset.l, ev.to.dataset.s, prox && prox.dataset.i); if (p) p.catch(x => toast(msgErro(x))); }
-      render();
+function lcGuardarFreela(nome) {
+  if (!nome || LC_FREELAS.some(x => norm(x) === norm(nome))) return; LC_FREELAS = LC_FREELAS.concat([nome]);
+  return DB.mutate('listacfg', 'secoes', c => { c = c || {}; c.freelas = c.freelas || []; if (!c.freelas.some(x => norm(x) === norm(nome))) c.freelas.push(nome); return c; });
+}
+async function lcNovaCat(nome) {
+  const ja = lcTodasSecoes().find(s => norm(s.nome) === norm(nome)); if (ja) return ja.id;
+  const id = 'c' + uid(); LC_CATS = LC_CATS.concat([{ id, nome }]);
+  await DB.mutate('listacfg', 'secoes', c => { c = c || {}; c.cats = (c.cats || []).filter(x => x.id !== id).concat([{ id, nome, em: agora() }]); return c; });
+  return id;
+}
+const lcFechar = `<button class="bt-ic" data-a="fecharModal" aria-label="Fechar">${ic('close')}</button>`;
+function lcModalCategoria(depois) {
+  F.lcCatNome = '';
+  abrirModal({ foco: 'lcCatNome',
+    render: () => `<div class="entre"><h2>${ic('create_new_folder')} Nova categoria</h2>${lcFechar}</div>
+      <p class="sub" style="margin-top:0">Ex.: Pontuais, Festa de sábado. Ela vale em todas as listas; para pôr um item nela, toque no item e escolha em Mover para.</p>
+      <div class="campo"><label for="lcCatNome">Nome da categoria</label><input id="lcCatNome" class="inp" data-f="lcCatNome" data-enter="ok" value="${esc(F.lcCatNome || '')}" autocomplete="off"></div>
+      <div class="linha lc-pe"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Cancelar</button><button class="bt pri" data-a="ok">${ic('save')} Criar</button></div>`,
+    async ok() { const nome = pcLimpa(F.lcCatNome); if (!nome) { toast('Escreva o nome da categoria'); return; } const id = await lcNovaCat(nome); if (depois) depois(id); else { fecharModal(); toast('Categoria criada: ' + nome); } }
+  });
+}
+// Item novo dentro de uma seção (item 2.4): Adicionar deixa a janela aberta para o próximo
+function lcModalNovo(dd) {
+  const id = lcId(); const sec = dd.s || ''; F.lnTxt = '';
+  abrirModal({ foco: 'lnTxt',
+    render() {
+      const d = pcDoc(id); const l = (d && d.locais.find(x => x.id === dd.l)) || { nome: '', quem: '' }; const si = sec && lcSecInfo(sec);
+      const prev = pcLimpa(F.lnTxt) ? pcPreco({ txt: lcItemTexto(F.lnTxt) }, l.nome) : null;
+      return `<div class="entre"><h2>${ic('add')} Item${si ? ' em ' + esc(si.nome) : ''}</h2>${lcFechar}</div><p class="sub" style="margin-top:0">${esc(lcNomeLoja(l.nome || LC_SEM))}${l.quem ? ' · ' + esc(l.quem) : ''}</p>
+        <div class="campo"><label for="lnTxt">Item e quantidade</label><input id="lnTxt" class="inp" data-f="lnTxt" data-enter="add" placeholder="Ex.: 2x couve | observação" value="${esc(F.lnTxt || '')}" autocomplete="off"></div>
+        ${prev ? `<p class="sub">${prev.total != null ? `~${RS(prev.total)} · ${esc(lcFonte(prev))}` : 'O fiscal ainda não tem preço: depois toque no item para pôr o valor.'}</p>` : ''}
+        <div class="linha lc-pe"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Pronto</button><button class="bt pri" data-a="add">${ic('add')} Adicionar</button></div>`;
+    },
+    campo() { pintarModal(); },
+    async add() {
+      const txt = lcItemTexto(F.lnTxt || ''); if (!txt) { toast('Escreva o item'); return; } const novo = uid(); F.lnTxt = '';
+      const aprender = sec && pcSecaoDe(txt) !== sec;
+      await pcSalvar(id, d => { const l = d.locais.find(x => x.id === dd.l); if (!l || l.itens.some(x => x.id === novo)) return false; l.itens.push(Object.assign({ id: novo, txt }, sec ? { secao: sec } : {})); }, 'acrescentou ' + txt);
+      if (aprender) lcAprender(txt, sec);
+      toast('Acrescentado: ' + lcMaiuscula(pcLer(txt).nome || txt)); if (MODAL) { MODAL.foco = 'lnTxt'; pintarModal(); }
     }
-  })));
+  });
 }
-// Adicionar ou corrigir um item
-function lcModalItem(dd) {
-  const id = lcId(); const d0 = pcDoc(id); if (!d0) return;
-  const { l: l0, i: i0 } = dd.i ? lcAchar(d0, dd) : { l: d0.locais.find(x => x.id === dd.l), i: null }; if (dd.i && !i0) return;
-  const vp = String(S.ui.lcVer || '').startsWith('p:') ? S.ui.lcVer.slice(2) : '';
-  const base = l0 || d0.locais.find(x => !vp || norm(x.quem) === norm(vp)) || { nome: LC_SEM, quem: vp || lcPessoas(d0)[0] || lcEu() };
-  F.lcItTxt = i0 ? i0.txt : ''; F.lcItVal = i0 && i0.manual != null && i0.manual !== '' ? String(i0.manual).replace('.', ',') : '';
-  const secAntes = i0 ? pcSecao(i0) : (dd.s || ''); F.lcItSec = secAntes; F.lcItLoja = base.nome === LC_SEM ? '' : base.nome; F.lcItQuem = base.quem || '';
-  const p = i0 ? pcPreco(Object.assign({}, i0, { manual: null }), base.nome) : null;
-  const gente = [...new Set([lcEu(), 'Yuri'].concat(lcPessoas(d0)))];
-  abrirModal({ foco: i0 ? null : 'lcItTxt',
-    render: () => `<div class="entre"><h2>${ic(i0 ? 'edit' : 'add')} ${i0 ? 'Corrigir o item' : 'Adicionar item'}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
-      ${campo('Item e quantidade', 'lcItTxt', 'Ex.: 2x couve | observação')}
-      ${p ? `<p class="sub" style="margin-top:-4px">${p.total != null ? `Automático: <b>~${RS(p.total)}</b>${p.cat ? ' · preço de ' + esc(p.cat.nome) + (p.un ? ', ' + RS(p.un) + ' por ' + esc(p.cat.un) : '') : ''} · ${esc(lcFonte(p))}` : 'O fiscal ainda não tem preço para este item: o pedido vai no relatório.'}</p>` : ''}
-      <div class="campo"><label for="lcItSec">Seção do mercado</label><select id="lcItSec" class="inp" data-f="lcItSec">${i0 || dd.s ? '' : '<option value="">Automática</option>'}${PC_SECOES.map(s => `<option value="${s.id}" ${F.lcItSec === s.id ? 'selected' : ''}>${s.nome}</option>`).join('')}</select></div>
-      ${campo('Valor desta linha (R$); vazio = automático', 'lcItVal', 'Automático', 'decimal')}
-      <datalist id="dl-lc-lojas">${((PRECOS && PRECOS.locais) || []).map(x => `<option value="${esc(x.nome)}">`).join('')}</datalist>
-      <div class="campo"><label for="lcItLoja">Mercado</label><input id="lcItLoja" class="inp" list="dl-lc-lojas" data-f="lcItLoja" placeholder="A escolher" value="${esc(F.lcItLoja || '')}" autocomplete="off"></div>
-      <div class="campo"><label>Quem compra</label><div class="chips">${gente.map(g => `<button class="chip ${norm(g) === norm(F.lcItQuem) ? 'on' : ''}" data-a="quemVai" data-c="${esc(g)}">${esc(g)}</button>`).join('')}</div></div>
-      <div class="linha"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Cancelar</button><button class="bt pri" data-a="ok">${ic('save')} Salvar</button></div>`,
-    quemVai(x) { F.lcItQuem = x.c; pintarModal(); },
-    async ok() {
-      const txt = lcItemTexto(F.lcItTxt || ''); if (!txt) { toast('Escreva o item'); return; }
-      const v = String(F.lcItVal || '').trim(); const sec = F.lcItSec || ''; const loja = pcLimpa(F.lcItLoja) || LC_SEM; const quemC = pcLimpa(F.lcItQuem); const novoId = uid(), blocoId = uid();
+A.lcNovo = dd => lcModalNovo(dd);
+A.lcOutraSec = dd => {
+  const d0 = pcDoc(lcId()); const l = d0 && d0.locais.find(x => x.id === dd.l); if (!l) return; const tem = new Set(pcPorSecao(l.itens).map(g => g.s.id));
+  abrirModal({
+    render: () => `<div class="entre"><h2>${ic('add_circle')} Outra seção</h2>${lcFechar}</div><p class="sub" style="margin-top:0">${esc(lcNomeLoja(l.nome))}: em que seção vai o item novo?</p>
+      <div class="lc-secs">${lcTodasSecoes().filter(s => !tem.has(s.id)).map(s => `<button class="lc-sec-op" data-a="vai" data-c="${s.id}">${ic(s.ic)} ${esc(s.nome)}</button>`).join('')}<button class="lc-sec-op nova" data-a="nova">${ic('add')} Nova categoria</button></div>`,
+    vai(x) { lcModalNovo({ l: dd.l, s: x.c }); },
+    nova() { lcModalCategoria(nid => lcModalNovo({ l: dd.l, s: nid })); }
+  });
+};
+// Toque no nome do mercado (item 2.2): quem vai, João ou Yuri. A lista põe os lugares de um em sequência e depois os do outro
+A.lcQuemVai = dd => {
+  const id = lcId(); const d0 = pcDoc(id); const l0 = d0 && d0.locais.find(x => x.id === dd.l); if (!l0) return; const gente = lcGenteLista(d0);
+  const nome = lcNomeLoja(l0.nome);
+  abrirModal({
+    render: () => `<div class="entre"><h2>${ic('storefront')} ${esc(nome)}</h2>${lcFechar}</div><p class="sub" style="margin-top:0">Quem vai ${l0.nome === LC_SEM ? 'comprar' : 'ao ' + esc(lcCurto(nome))} hoje?</p>
+      <div class="lc-pessoas">${gente.map(g => `<button class="lc-pessoa ${lcCor(g)} ${norm(g) === norm(l0.quem || '') ? 'on' : ''}" data-a="vai" data-c="${esc(g)}">${ic('person')}<b>${esc(g)}</b></button>`).join('')}</div>
+      <p class="sub">A lista se reorganiza sozinha: os lugares de ${esc(gente[0])} em sequência, depois os de ${esc(gente[1])}.</p>
+      ${l0.nome !== LC_SEM ? `<p class="sub" style="margin-bottom:0"><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(l0.nome + ' Belo Horizonte')}" target="_blank" rel="noopener">${ic('map')} Ver ${esc(lcCurto(nome))} no mapa</a></p>` : ''}`,
+    async vai(x) {
+      const q = x.c; fecharModal(); if (norm(q) === norm(l0.quem || '')) return;
       await pcSalvar(id, d => {
-        let it, origem = null, pos = -1;
-        if (i0) { const x = lcAchar(d, dd); if (!x.i) return false; it = x.i; origem = x.l; pos = x.k; } else it = { id: novoId };
-        it.txt = txt; if (v) it.manual = numBR(v); else delete it.manual; if (sec) it.secao = sec;
-        const mesmo = origem && norm(origem.nome) === norm(pcLocalCanon(loja) || LC_SEM) && norm(origem.quem || '') === norm(quemC);
-        if (mesmo) return;
-        if (origem) origem.itens.splice(pos, 1);
-        pcBloco(d, loja, quemC, blocoId).itens.push(it);
-      }, (i0 ? 'corrigiu ' : 'acrescentou ') + txt);
-      if (sec && (!i0 || sec !== secAntes)) await lcAprender(txt, sec);
+        const l = d.locais.find(y => y.id === dd.l); if (!l) return false;
+        const outro = d.locais.find(y => y !== l && norm(y.nome) === norm(l.nome) && norm(y.quem || '') === norm(q));
+        if (outro) { outro.itens = (outro.itens || []).concat(l.itens || []); if (l.real && !outro.real) outro.real = l.real; d.locais.splice(d.locais.indexOf(l), 1); } else { l.quem = q; delete l.ordem; }
+      }, `${q} vai ao ${l0.nome}`);
+    }
+  });
+};
+// + local extra (item 2.4): loja nova ou compra extraordinária, fora das categorias
+A.lcLocalExtra = () => {
+  const id = lcId(); const d0 = pcDoc(id); if (!d0) return; const gente = lcGenteLista(d0);
+  const vp = String(S.ui.lcVer || '').startsWith('p:') ? S.ui.lcVer.slice(2) : '';
+  F.lxNome = ''; F.lxQuem = vp || gente[0];
+  abrirModal({ foco: 'lxNome',
+    render: () => `<div class="entre"><h2>${ic('add_business')} Local extra</h2>${lcFechar}</div><p class="sub" style="margin-top:0">Loja nova ou compra extraordinária. Depois é só pôr os itens.</p>
+      <datalist id="dl-lc-lojas">${((PRECOS && PRECOS.locais) || []).map(x => `<option value="${esc(x.nome)}">`).join('')}</datalist>
+      <div class="campo"><label for="lxNome">Nome do lugar</label><input id="lxNome" class="inp" list="dl-lc-lojas" data-f="lxNome" data-enter="ok" value="${esc(F.lxNome || '')}" autocomplete="off"></div>
+      <div class="campo"><label>Quem vai</label><div class="chips">${gente.map(g => `<button class="chip ${norm(g) === norm(F.lxQuem) ? 'on' : ''}" data-a="quem" data-c="${esc(g)}">${ic('person')} ${esc(g)}</button>`).join('')}</div></div>
+      <div class="linha lc-pe"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Cancelar</button><button class="bt pri" data-a="ok">${ic('add')} Criar e pôr itens</button></div>`,
+    quem(x) { F.lxQuem = x.c; pintarModal(); },
+    async ok() {
+      const nome = pcLimpa(F.lxNome); if (!nome) { toast('Escreva o nome do lugar'); return; } const q = F.lxQuem || ''; const novo = uid(); let bid = novo;
+      await pcSalvar(id, d => { const l = pcBloco(d, nome, q, novo); l.extra = true; bid = l.id; }, 'local extra ' + nome);
+      lcModalNovo({ l: bid, s: '' });
+    }
+  });
+};
+// Toque no item (item 2.3): quantidade e valor por unidade (o sistema sugere, JP corrige), total automático, mover,
+// não tem e remover. O valor corrigido vale nas próximas listas até o fiscal trazer uma nota mais nova.
+function lcModalItem(dd, manter) {
+  const id = lcId(); const d0 = pcDoc(id); if (!d0) return; const a0 = lcAchar(d0, dd); if (!a0.i) return;
+  const l0 = a0.l, i0 = a0.i; const p0 = pcPreco(i0, l0.nome);
+  if (!manter) { F.liNome = i0.txt; F.liQ = lcQtdFmt(p0.q != null ? p0.q : p0.L.qtd); F.liVu = p0.un != null ? brN(p0.un) : ''; F.liSec = pcSecao(i0); F.liPara = l0.id; F.liLoja = ''; F.liTodas = false; F.liVerNome = false; }
+  abrirModal({
+    render() {
+      const d = pcDoc(id) || d0; const x = lcAchar(d, dd); const l = x.l || l0, i = x.i || i0;
+      const txt = lcItemTexto(F.liNome || '') || i.txt; const base = Object.assign({}, i, { txt, qtd: null, vu: null, manual: null });
+      const fisc = pcPreco(base, l.nome, { semMeu: true }); const auto = pcPreco(base, l.nome); const u = lcUn(auto);
+      const q = numBR(F.liQ); const vuTxt = String(F.liVu || '').trim(); const vu = vuTxt === '' ? null : numBR(vuTxt);
+      const total = vu != null && q > 0 ? r2(vu * q) : null; const diferente = vu != null && (fisc.un == null || Math.abs(vu - fisc.un) >= 0.005);
+      const si = lcSecInfo(pcSecao(i)); const L = pcLer(txt); const dc = lcDica(L);
+      const presentes = new Set(pcPorSecao(l.itens).map(g => g.s.id).concat(LC_CATS.map(c => c.id), [F.liSec]));
+      const secs = lcTodasSecoes().filter(s => F.liTodas || presentes.has(s.id));
+      const lugares = lcOrdenar(lcBlocosVisiveis(d)); const repete = n => lugares.filter(y => norm(y.nome) === norm(n)).length > 1;
+      return `<div class="entre"><h2 class="lc-it-nome">${esc(lcMaiuscula(L.nome || txt))}</h2>${lcFechar}</div>
+        <p class="sub" style="margin-top:0">${esc(si ? si.nome : '')} · ${esc(lcCurto(lcNomeLoja(l.nome)))}${l.quem ? ' · ' + esc(l.quem) : ''}${L.obs ? ` · <span class="lc-obs">${esc(L.obs)}</span>` : ''} <button class="bt-link" data-a="verNome">${F.liVerNome ? 'fechar' : 'corrigir o nome'}</button></p>
+        ${F.liVerNome ? `<div class="campo"><label for="liNome">Nome e observação</label><input id="liNome" class="inp" data-f="liNome" placeholder="Ex.: couve | bem verde" value="${esc(F.liNome || '')}" autocomplete="off"></div>` : ''}
+        <div class="lc-rot">Quantidade</div>
+        <div class="lc-qtd"><button class="lc-pm" data-a="menos" aria-label="Menos">${ic('remove')}</button><input id="liQ" class="inp" inputmode="decimal" data-f="liQ" value="${esc(F.liQ || '')}" aria-label="Quantidade"><button class="lc-pm" data-a="mais" aria-label="Mais">${ic('add')}</button><span class="lc-un">${esc(u === 'un' ? 'unidades' : u)}</span></div>
+        <div class="lc-rot">Valor por unidade</div>
+        <label class="lc-vu" for="liVu"><span>R$</span><input id="liVu" class="inp" inputmode="decimal" data-f="liVu" placeholder="${fisc.un != null ? brN(fisc.un) : '0,00'}" value="${esc(F.liVu || '')}"><small>toque para corrigir</small></label>
+        <p class="sub lc-sug">${fisc.un != null ? `Sugestão do fiscal: <b class="lc-verde">R$ ${brN(fisc.un)}</b>${u !== 'un' ? '/' + esc(u) : ''} · ${lcFonteLonga(fisc)}` : 'O fiscal ainda não tem preço para este item: escreva o valor, e o pedido vai no relatório dele.'}${auto.fonte === 'meu' ? ` · seu preço de ${pcDM(auto.data)}: R$ ${brN(auto.un)}` : ''}${dc && !fisc.dica ? `<br>${ic('lightbulb')} ${esc(dc.txt)}` : ''}</p>
+        <div class="lc-tot"><span>Total</span><b>${total != null ? RS(total) : '—'}</b></div>
+        ${diferente ? `<div class="lc-roxo-aviso">${ic('push_pin')} O seu preço vale nas próximas listas até uma nota do fiscal trazer outro. Vazio volta para a sugestão do fiscal.</div>` : ''}
+        <div class="lc-rot">Mover para</div>
+        <div class="chips lc-chips">${secs.map(s => `<button class="chip ${F.liSec === s.id ? 'on' : ''}" data-a="sec" data-c="${s.id}">${esc(s.nome)}</button>`).join('')}${F.liTodas ? '' : `<button class="chip" data-a="todas">outra…</button>`}<button class="chip" data-a="novaCat">${ic('add')} categoria</button></div>
+        <div class="chips lc-chips">${lugares.map(y => `<button class="chip ${F.liPara === y.id ? 'on' : ''}" data-a="para" data-c="${y.id}">${esc(lcCurto(lcNomeLoja(y.nome)))}${repete(y.nome) ? ' · ' + esc(y.quem || '') : ''}</button>`).join('')}<button class="chip ${F.liPara === 'novo' ? 'on' : ''}" data-a="para" data-c="novo">outro lugar…</button></div>
+        ${F.liPara === 'novo' ? `<datalist id="dl-lc-lojas">${((PRECOS && PRECOS.locais) || []).map(y => `<option value="${esc(y.nome)}">`).join('')}</datalist><div class="campo"><label for="liLoja">Nome do lugar</label><input id="liLoja" class="inp" list="dl-lc-lojas" data-f="liLoja" value="${esc(F.liLoja || '')}" autocomplete="off"></div>` : ''}
+        <div class="lc-acoes"><button class="bt lc-rem" data-a="remover">${ic('delete')} Remover</button><button class="bt" data-a="naoTem">${ic(i.falta ? 'undo' : 'block')} ${i.falta ? 'Tem sim' : 'Não tem'}</button><button class="bt pri" data-a="ok">${ic('check')} Salvar</button></div>`;
+    },
+    campo(k) { if (k === 'liQ' || k === 'liVu' || k === 'liNome') pintarModal(); },
+    verNome() { F.liVerNome = !F.liVerNome; pintarModal(); },
+    menos() { const st = /^(kg|l)$/.test(lcUn(pcPreco(Object.assign({}, i0, { qtd: null }), l0.nome))) ? 0.5 : 1; F.liQ = lcQtdFmt(Math.max(0, numBR(F.liQ) - st)); pintarModal(); },
+    mais() { const st = /^(kg|l)$/.test(lcUn(pcPreco(Object.assign({}, i0, { qtd: null }), l0.nome))) ? 0.5 : 1; F.liQ = lcQtdFmt(numBR(F.liQ) + st); pintarModal(); },
+    sec(x) { F.liSec = x.c; pintarModal(); },
+    todas() { F.liTodas = true; pintarModal(); },
+    para(x) { F.liPara = x.c; pintarModal(); },
+    novaCat() { lcModalCategoria(nid => { F.liSec = nid; F.liTodas = true; lcModalItem(dd, true); }); },
+    remover() { fecharModal(); return A.lcTira(dd); },
+    naoTem() { fecharModal(); return A.lcFalta(dd); },
+    async ok() {
+      const txt = lcItemTexto(F.liNome || '') || i0.txt; const q = numBR(F.liQ); const vuTxt = String(F.liVu || '').trim(); const vu = vuTxt === '' ? null : numBR(vuTxt);
+      if (!(q > 0)) { toast('A quantidade precisa ser maior que zero'); return; }
+      const base = Object.assign({}, i0, { txt, qtd: null, vu: null, manual: null }); const auto = pcPreco(base, l0.nome);
+      const autoQ = auto.q != null ? auto.q : auto.L.qtd; const mudouQ = Math.abs(q - autoQ) > 0.0001;
+      const mudouVu = vu != null && (auto.un == null || Math.abs(vu - auto.un) >= 0.005); const u = lcUn(auto);
+      const sec = F.liSec; const secAntes = pcSecao(i0); const para = F.liPara; const lojaNova = pcLimpa(F.liLoja);
+      if (para === 'novo' && !lojaNova) { toast('Escreva o nome do lugar'); return; }
+      const hoje = lcHoje(); const blocoNovo = uid(); const qq = Math.round(q * 1000) / 1000;
+      await pcSalvar(id, d => {
+        const x = lcAchar(d, dd); if (!x.i) return false; const it = x.i;
+        it.txt = txt; delete it.manual;
+        if (mudouQ) it.qtd = qq; else delete it.qtd;
+        if (mudouVu) { it.vu = vu; it.vuEm = hoje; } else { delete it.vu; delete it.vuEm; }
+        if (sec && sec !== secAntes) it.secao = sec;
+        if (para && para !== x.l.id) { const alvo = para === 'novo' ? pcBloco(d, lojaNova, x.l.quem, blocoNovo) : d.locais.find(y => y.id === para); if (alvo && alvo !== x.l) { x.l.itens.splice(x.k, 1); alvo.itens.push(it); } }
+      }, 'corrigiu ' + txt);
+      if (mudouVu) lcGuardarMeu(txt, vu, u, l0.nome); else if (vu == null) lcGuardarMeu(txt, null);
+      if (sec && sec !== secAntes) lcAprender(txt, sec);
       fecharModal();
     }
   });
 }
-A.lcItem = lcModalItem;
-A.lcNovo = lcModalItem;
+A.lcItem = dd => lcModalItem(dd);
+// Organizar (item 2.5 e 2.11): uma caixa, nunca um modo de edição da lista
+A.lcOrganizar = () => abrirModal({
+  render: () => `<div class="entre"><h2>${ic('tune')} Organizar</h2>${lcFechar}</div>
+    <div class="lc-org"><button class="lc-org-bt ${S.ui.lcSoma ? 'on' : ''}" data-a="somar">${ic('functions')}<b>${S.ui.lcSoma ? 'Parar de somar' : 'Somar'}</b><small>categorias juntas</small></button><button class="lc-org-bt" data-a="cat">${ic('create_new_folder')}<b>Nova categoria</b><small>vale em todas as listas</small></button><button class="lc-org-bt ${S.ui.lcSel ? 'on' : ''}" data-a="mover">${ic('drive_file_move')}<b>Mover vários itens</b><small>de seção ou de lugar</small></button><button class="lc-org-bt" data-a="ordem">${ic('swap_vert')}<b>Ordem dos lugares</b><small>a sequência de cada um</small></button></div>`,
+  somar() { fecharModal(); S.ui.lcSoma = !S.ui.lcSoma; S.ui.lcSomaSel = {}; S.ui.lcSel = null; S.ui.lcTela = 'compras'; render(); },
+  cat() { lcModalCategoria(); },
+  mover() { fecharModal(); S.ui.lcSel = S.ui.lcSel ? null : {}; S.ui.lcSoma = false; S.ui.lcTela = 'compras'; render(); },
+  ordem() { lcModalOrdem(); }
+});
+A.lcSelMover = () => {
+  const sel = S.ui.lcSel || {}; const ids = Object.keys(sel); if (!ids.length) return; const id = lcId(); const d0 = pcDoc(id); if (!d0) return;
+  F.lmSec = ''; F.lmPara = '';
+  abrirModal({
+    render() {
+      const d = pcDoc(id) || d0; const lugares = lcOrdenar(lcBlocosVisiveis(d)); const repete = n => lugares.filter(y => norm(y.nome) === norm(n)).length > 1;
+      return `<div class="entre"><h2>${ic('drive_file_move')} Mover ${ids.length} ite${ids.length === 1 ? 'm' : 'ns'}</h2>${lcFechar}</div>
+        <div class="lc-rot">Para a seção</div><div class="chips lc-chips"><button class="chip ${!F.lmSec ? 'on' : ''}" data-a="sec" data-c="">manter</button>${lcTodasSecoes().map(s => `<button class="chip ${F.lmSec === s.id ? 'on' : ''}" data-a="sec" data-c="${s.id}">${esc(s.nome)}</button>`).join('')}</div>
+        <div class="lc-rot">Para o lugar</div><div class="chips lc-chips"><button class="chip ${!F.lmPara ? 'on' : ''}" data-a="para" data-c="">manter</button>${lugares.map(y => `<button class="chip ${F.lmPara === y.id ? 'on' : ''}" data-a="para" data-c="${y.id}">${esc(lcCurto(lcNomeLoja(y.nome)))}${repete(y.nome) ? ' · ' + esc(y.quem || '') : ''}</button>`).join('')}</div>
+        <div class="linha lc-pe"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Cancelar</button><button class="bt pri" data-a="ok">${ic('check')} Mover</button></div>`;
+    },
+    sec(x) { F.lmSec = x.c; pintarModal(); },
+    para(x) { F.lmPara = x.c; pintarModal(); },
+    async ok() {
+      const sec = F.lmSec, para = F.lmPara; if (!sec && !para) { toast('Escolha a seção ou o lugar'); return; }
+      const aprender = sec ? ids.map(iid => lcAchar(d0, { l: sel[iid], i: iid }).i).filter(i => i && pcSecao(i) !== sec).map(i => i.txt) : [];
+      await pcSalvar(id, d => {
+        const alvo = para ? d.locais.find(y => y.id === para) : null; if (para && !alvo) return false;
+        ids.forEach(iid => { const x = lcAchar(d, { l: sel[iid], i: iid }); if (!x.i) return; if (sec) x.i.secao = sec; if (alvo && alvo !== x.l) { x.l.itens.splice(x.l.itens.indexOf(x.i), 1); alvo.itens.push(x.i); } });
+      }, `moveu ${ids.length} itens`);
+      if (aprender.length) lcAprender(aprender, sec);
+      S.ui.lcSel = null; fecharModal(); render();
+    }
+  });
+};
+function lcModalOrdem() {
+  const id = lcId();
+  abrirModal({
+    render() {
+      const d = pcDoc(id); if (!d) return ''; const bs = lcBlocosVisiveis(d);
+      return `<div class="entre"><h2>${ic('swap_vert')} Ordem dos lugares</h2>${lcFechar}</div><p class="sub" style="margin-top:0">A sequência em que cada um anda. O Ceasa fica sempre depois das compras do dia.</p>` + lcOrdemPessoas(bs).map(q => {
+        const lista = lcOrdenar(bs.filter(l => norm(l.quem || '') === norm(q))); const mesmo = (a, b) => a && b && lcEhCeasa(a.nome) === lcEhCeasa(b.nome);
+        return `<div class="lc-rot">${esc(q || 'Sem comprador')}</div>${lista.map((l, k) => `<div class="lc-ord"><span>${k + 1}. ${esc(lcNomeLoja(l.nome))}${lcEhCeasa(l.nome) ? ' <small class="lc-selo">Ceasa</small>' : ''}</span><button class="bt-ic" data-a="sobe" data-l="${l.id}" aria-label="Subir" ${mesmo(lista[k - 1], l) ? '' : 'disabled'}>${ic('arrow_upward')}</button><button class="bt-ic" data-a="desce" data-l="${l.id}" aria-label="Descer" ${mesmo(lista[k + 1], l) ? '' : 'disabled'}>${ic('arrow_downward')}</button></div>`).join('')}`;
+      }).join('') + `<div class="linha lc-pe"><span style="flex:1"></span><button class="bt pri" data-a="fecharModal">Pronto</button></div>`;
+    },
+    sobe(x) { return this.mexe(x.l, -1); },
+    desce(x) { return this.mexe(x.l, 1); },
+    mexe(lid, dir) {
+      const d = pcDoc(id); const l = d && d.locais.find(y => y.id === lid); if (!l) return;
+      const lista = lcOrdenar(lcBlocosVisiveis(d).filter(y => norm(y.quem || '') === norm(l.quem || ''))); const k = lista.indexOf(l), j = k + dir;
+      if (j < 0 || j >= lista.length) return; lista[k] = lista[j]; lista[j] = l; const ordem = lista.map(y => y.id);
+      return pcSalvar(id, dd => { ordem.forEach((bid, n) => { const b = dd.locais.find(y => y.id === bid); if (b) b.ordem = n; }); });
+    }
+  });
+}
+// --- tarefas (item 2.8): ao tocar, quem faz (Yuri, João ou Freela, com o nome) ---
 A.lcTarefa = dd => pcSalvar(lcId(), d => { const t = d.tarefas.find(x => x.id === dd.i); if (!t) return false; t.feita = t.feita ? null : { por: lcMarcador(t.quem ? { quem: t.quem } : null), em: agora() }; });
-A.lcAddTarefa = () => { const s = pcLimpa(F.lcTarefaNova); if (!s) return; F.lcTarefaNova = ''; const [t, ...q] = s.split('|'); const qm = q.join(' ').trim(); const novo = uid();
-  return pcSalvar(lcId(), d => { if (d.tarefas.some(x => x.id === novo)) return false; d.tarefas.push(Object.assign({ id: novo, txt: t.trim() }, qm ? { quem: qm } : {})); }, 'nova tarefa ' + s); };
-A.lcTiraTarefa = dd => { const d0 = pcDoc(lcId()); const k = d0 ? d0.tarefas.findIndex(x => x.id === dd.i) : -1; if (k < 0) return; const copia = clone(d0.tarefas[k]); const id = lcId();
-  const p = pcSalvar(id, d => { const j = d.tarefas.findIndex(x => x.id === dd.i); if (j < 0) return false; d.tarefas.splice(j, 1); }, 'tirou a tarefa ' + copia.txt);
+A.lcAddTarefa = () => {
+  const s = pcLimpa(F.lcTarefaNova); if (!s) return; F.lcTarefaNova = ''; const [t, ...q] = s.split('|'); let qm = q.join(' ').trim(); let fr = false;
+  if (!qm && S.ui.lcMissao) { qm = S.ui.lcMissao; fr = true; } else if (!qm && String(S.ui.lcVer || '').startsWith('p:')) qm = S.ui.lcVer.slice(2);
+  const novo = uid();
+  return pcSalvar(lcId(), d => { if (d.tarefas.some(x => x.id === novo)) return false; d.tarefas.push(Object.assign({ id: novo, txt: t.trim() }, qm ? { quem: qm } : {}, fr ? { freela: true } : {})); }, 'nova tarefa ' + s);
+};
+function lcTiraTarefa(tid) {
+  const d0 = pcDoc(lcId()); const k = d0 ? d0.tarefas.findIndex(x => x.id === tid) : -1; if (k < 0) return; const copia = clone(d0.tarefas[k]); const id = lcId();
+  const p = pcSalvar(id, d => { const j = d.tarefas.findIndex(x => x.id === tid); if (j < 0) return false; d.tarefas.splice(j, 1); }, 'tirou a tarefa ' + copia.txt);
   toast('Tarefa tirada: ' + copia.txt, () => pcSalvar(id, d => { if (d.tarefas.some(x => x.id === copia.id)) return false; d.tarefas.splice(Math.min(k, d.tarefas.length), 0, copia); }, 'devolveu a tarefa ' + copia.txt));
-  return p; };
+  return p;
+}
+A.lcTiraTarefa = dd => lcTiraTarefa(dd.i);
+A.lcTarefaAbrir = dd => {
+  const id = lcId(); const d0 = pcDoc(id); const t0 = d0 && (d0.tarefas || []).find(x => x.id === dd.i); if (!t0) return; const eu = lcEu();
+  F.ltTxt = t0.txt; F.ltFreela = '';
+  if (!t0.quem) F.ltQuem = ''; else if (norm(t0.quem) === norm(eu)) F.ltQuem = eu; else if (norm(t0.quem) === 'yuri') F.ltQuem = 'Yuri'; else { F.ltQuem = 'freela'; F.ltFreela = t0.quem; }
+  abrirModal({
+    render() {
+      const d = pcDoc(id) || d0; const usados = []; LC_FREELAS.concat((d.tarefas || []).filter(t => t.quem && !lcSocio(t.quem)).map(t => t.quem)).forEach(n => { if (!usados.some(x => norm(x) === norm(n))) usados.push(n); });
+      const op = (k, rot, ico) => `<button class="lc-pessoa ${k === 'freela' ? 'p-freela' : lcCor(k)} ${F.ltQuem === k ? 'on' : ''}" data-a="quem" data-c="${esc(k)}">${ic(ico)}<b>${esc(rot)}</b></button>`;
+      return `<div class="entre"><h2>${ic('task_alt')} Tarefa</h2>${lcFechar}</div>
+        <input id="ltTxt" class="inp lc-tit-inp" data-f="ltTxt" value="${esc(F.ltTxt || '')}" aria-label="Tarefa" autocomplete="off">
+        <div class="lc-rot">Quem faz esta tarefa?</div>
+        <div class="lc-pessoas tres">${op('Yuri', 'Yuri', 'person')}${op(eu, eu, 'person')}${op('freela', 'Freela', 'badge')}</div>
+        ${F.ltQuem === 'freela' ? `<div class="lc-rot">Nome do freela</div><input id="ltFreela" class="inp" data-f="ltFreela" data-enter="ok" placeholder="Nome" value="${esc(F.ltFreela || '')}" autocomplete="off">${usados.length ? `<div class="chips lc-chips"><span class="sub">já usados:</span>${usados.map(n => `<button class="chip ${norm(n) === norm(F.ltFreela || '') ? 'on' : ''}" data-a="usado" data-c="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}` : ''}
+        ${F.ltQuem ? `<p class="sub"><button class="bt-link" data-a="quem" data-c="">tirar o responsável</button></p>` : ''}
+        <div class="lc-acoes"><button class="bt lc-rem" data-a="remover">${ic('delete')} Remover</button><span style="flex:1"></span><button class="bt pri" data-a="ok">${ic('check')} Salvar</button></div>`;
+    },
+    quem(x) { F.ltQuem = x.c; if (x.c === 'freela') this.foco = 'ltFreela'; pintarModal(); },
+    usado(x) { F.ltFreela = x.c; pintarModal(); },
+    remover() { fecharModal(); return lcTiraTarefa(dd.i); },
+    async ok() {
+      const txt = pcLimpa(F.ltTxt); if (!txt) { toast('Escreva a tarefa'); return; }
+      const fr = F.ltQuem === 'freela'; const nome = fr ? pcLimpa(F.ltFreela) : F.ltQuem; if (fr && !nome) { toast('Escreva o nome do freela'); return; }
+      await pcSalvar(id, d => { const t = d.tarefas.find(x => x.id === dd.i); if (!t) return false; t.txt = txt; if (nome) t.quem = nome; else delete t.quem; if (fr) t.freela = true; else delete t.freela; }, `tarefa ${txt}: ${nome || 'sem responsável'}`);
+      if (fr) lcGuardarFreela(nome);
+      fecharModal();
+    }
+  });
+};
 
 // ================= IA: Firebase AI Logic, API Gemini Developer, plano gratuito (JP, 25/11/2026) =================
 // Lê fotos (quadro de compras, print do iFood, prancheta de consumo interno, recado de substituição) e escreve o resumo
@@ -5684,7 +6350,7 @@ TELAS.base = () => {
   if (S.ui.aba === 'compras') S.ui.aba = 'jornada'; // v26: Compras e tarefas saiu do sistema
   if (S.ui.aba === 'bebidas') S.ui.aba = 'areas';
   const aba = S.ui.aba || 'jornada';
-  const nPg = S.delivery.filter(d => ['frete', 'pagamento'].includes(colunaPedido(d))).length;
+  const nPg = pedidosDaTrilha().filter(d => ['frete', 'pagamento'].includes(colunaPedido(d))).length;
   if (S.ui.aba === 'bebidas') S.ui.aba = 'areas'; // a aba Bebidas virou Áreas (v24)
   const abas = [['jornada', 'route', 'Jornada'], ['mesas', 'table_restaurant', 'Mesas ao vivo'], ['cozinha', 'skillet', 'Cozinha'], ['areas', 'dashboard', 'Áreas', filaDe('bar').length + despachoLista().length], ['whatsapp', 'chat', 'WhatsApp do dia', nPg], ['ifood', 'delivery_dining', 'iFood'], ['noite', 'dark_mode', 'Noite e relatório'], ['cardapio', 'menu_book', 'Cardápio'], ['ficha', 'receipt_long', 'Ficha técnica'], ['equipe', 'group', 'Equipe e loja']];
   let corpo;
@@ -5697,17 +6363,17 @@ TELAS.base = () => {
   else if (aba === 'areas') corpo = telaAreas();
   else if (aba === 'whatsapp') corpo = telaWhatsApp();
   else if (aba === 'ifood') corpo = `<div class="pag-estreita" style="padding:0;max-width:760px">${telaIfood()}</div>`;
-  else if (aba === 'noite') { if (!S.ui.noiteVer) { S.ui.noiteVer = noiteId(); } assinarVendas(S.ui.noiteVer); assinarConf(S.ui.noiteVer); assinarConsumo(S.ui.noiteVer); corpo = telaNoite(); }
+  else if (aba === 'noite') { if (!S.ui.noiteVer || !(ehNoiteReal(S.ui.noiteVer) || S.ui.noiteVer === 'sem-noite')) { S.ui.noiteVer = noiteDoRelatorio(); } assinarVendas(S.ui.noiteVer); assinarConf(S.ui.noiteVer); assinarConsumo(S.ui.noiteVer); corpo = telaNoite(); }
   // (v26) a aba Compras e tarefas saiu do sistema (JP, 28/11/2026)
   else if (aba === 'cardapio') corpo = telaCardapio();
   else if (aba === 'ficha') corpo = telaFicha();
   else corpo = telaEquipe();
-  return topoBase(abas, aba) + `<div class="pag">${faixaContas()}${corpo}</div>`;
+  return topoBase(abas, aba) + `<div class="pag">${faixaNoite()}${faixaContas()}${corpo}</div>`;
 };
 function topoBase(abas, aba) {
   return `<div class="topo"><div class="marca"><span class="logo">ST</span><b>${esc(NOME_CURTO)}</b><span class="longo">· base</span></div>
     <nav class="abas" data-rola="abas">${abas.map(([k, i, l, b]) => `<button class="${k === aba ? 'on' : ''}" data-a="aba" data-c="${k}">${ic(i)} ${l}${b ? ` <span class="badge">${b}</span>` : ''}</button>`).join('')}</nav>
-    <span class="esp"></span>${pilulaRede()}${MODO_TESTE ? '' : `<button class="bt bt-teste" data-a="modoTeste" title="Modo de teste (código de sócio)">${ic('science')}<span>Modo de teste</span></button>`}<span class="quem">${ic('account_circle')} ${esc(S.eu.nome)} <button class="bt-ic" data-a="sair" title="Trocar de pessoa">${ic('logout')}</button></span></div>`;
+    <span class="esp"></span>${chipNoite()}${pilulaRede()}${MODO_TESTE ? '' : `<button class="bt bt-teste" data-a="modoTeste" title="Modo de teste (código de sócio)">${ic('science')}<span>Modo de teste</span></button>`}<span class="quem">${ic('account_circle')} ${esc(S.eu.nome)} <button class="bt-ic" data-a="sair" title="Trocar de pessoa">${ic('logout')}</button></span></div>`;
 }
 
 TELAS.garcom = () => {
@@ -5734,8 +6400,8 @@ TELAS.cozinha = () => {
   // v27: o barista entra por qualquer link da cozinha e vê só o painel de bebidas (bebidas e sobremesas)
   if (!S.eu) return telaLogin(painel ? 'Painel: ' + painel[2] : 'Painel da cozinha', PAPEIS_COZINHA.concat(ACESSO_TOTAL, ['barista'], painel && painel[0] === 'bebidas' ? ['garcom'] : []));
   if (S.eu.papel === 'barista') painel = AREAS.find(([a]) => a === 'bebidas');
-  if (painel) return `<div class="tv"><div class="tv-topo"><b style="font-size:20px">${ic(painel[1])} ${esc(painel[2])}</b>${painel[0] === 'bebidas' ? chipProducao('bar') : ''}<span class="esp" style="flex:1"></span>${botaoSom()}${pilulaRede()}<span style="font-size:22px;font-weight:700" data-relogio>${hora(agora())}</span><button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button></div>${painelArea(painel[0])}</div>`;
-  return `<div class="tv">${telaFilaCozinha(false)}</div>`;
+  if (painel) return `<div class="tv"><div class="tv-topo"><b style="font-size:20px">${ic(painel[1])} ${esc(painel[2])}</b>${painel[0] === 'bebidas' ? chipProducao('bar') : ''}<span class="esp" style="flex:1"></span>${botaoSom()}${pilulaRede()}${relogioTV()}<button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button></div>${painelArea(painel[0])}</div>`;
+  return `<div class="tv" data-ajusta>${telaFilaCozinha(false)}</div>`;
 };
 
 // --- página da mesa (cliente) ---

@@ -103,6 +103,8 @@ window.CARDAPIO = (function () {
     { cod: 74, nome: 'Iscas de shimeji', preco: 8, cat: 'Adicionais', setor: 'cozinha', tipo: 'adicional', combina: true, gl: 'isca' },
     // JP, 27/11/2026: tomate seco como adicional, R$ 8
     { cod: 75, nome: 'Tomate seco', preco: 8, cat: 'Adicionais', setor: 'cozinha', tipo: 'adicional', combina: true },
+    // JP, 30/11/2026: cebola caramelizada como adicional (base e link do WhatsApp, R50); R$ 8 confirmado por JP em 03/12/2026
+    { cod: 60, nome: 'Cebola caramelizada', preco: 8, cat: 'Adicionais', setor: 'cozinha', tipo: 'adicional', combina: true },
 
     // Acompanhamentos e sobremesas
     { cod: 81, nome: 'Fritas (acompanha)', ab: 'FRI 100g', preco: 13, desc: 'Porção de fritas para acompanhar.', cat: 'Acompanhamentos e sobremesas', setor: 'cozinha', tipo: 'simples' },
