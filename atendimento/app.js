@@ -5011,7 +5011,7 @@ function telaFreelas() {
   const hoje = diaComercial(agora()); const fer = feriados(y); const luaDia = {}; luasDoMes(ym).forEach(x => { luaDia[x.dia] = x; });
   const v = freelaValores(); const pode = podeSensivel(); const mesHoje = hoje.slice(0, 7);
   let mesReal = 0, mesPrev = 0, noites = 0;
-  let h = `<div class="card fr-card"><div class="entre" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">${ic('badge')} Freelas</h2>${ym !== mesHoje ? `<button class="bt" data-a="frMes" data-c="0">Este mês</button>` : ''}</div>
+  let h = `<div class="card fr-card"><div class="entre" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">${ic('badge')} Freelas</h2><span class="linha" style="gap:6px;margin:0">${ym !== mesHoje ? `<button class="bt" data-a="frMes" data-c="0">Este mês</button>` : ''}<button class="bt pri" data-a="frColar">${ic('content_paste')} Colar escala</button></span></div>
     <p class="sub">Toque no dia para escalar os freelas da noite, o horário combinado e o real. A soma do que pagar sai sozinha.</p>
     <div class="fc"><div class="fc-cab"><button class="bt fc-nav" data-a="frMes" data-c="-1" title="Mês anterior">${ic('chevron_left')}</button><div class="fc-tit"><span>${MESES[m - 1]}</span><span>${y}</span></div><button class="bt fc-nav" data-a="frMes" data-c="1" title="Próximo mês">${ic('chevron_right')}</button></div>
     <div class="fc-grade">${['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'].map((n, i) => `<div class="fc-sem ${i === 0 ? 'ver' : ''}">${n}</div>`).join('')}`;
@@ -5049,7 +5049,7 @@ function telaFreelas() {
 function linhaFr(l, sem) {
   const k = contaFreela(l); const fn = (FREELA_FUNCOES.find(x => x[0] === l.funcao) || [, 'Freela'])[1]; const at = `data-id="${l.id}" data-s="${sem}"`;
   return `<div class="fr-linha ${k.aberto ? 'aberto' : ''}">
-    <div class="fr-l1"><input class="inp fr-nome" list="frNomes" placeholder="Nome do freela" value="${esc(l.nome)}" data-ch="frCampo" ${at} data-k="nome" autocomplete="off">
+    <div class="fr-l1"><input class="inp fr-nome" list="frNomes" placeholder="Vaga aberta · nome do freela" value="${esc(l.nome)}" data-ch="frCampo" ${at} data-k="nome" autocomplete="off">
     <select class="inp fr-fn" data-ch="frCampo" ${at} data-k="funcao">${FREELA_FUNCOES.map(([kk, ll]) => `<option value="${kk}" ${l.funcao === kk ? 'selected' : ''}>${ll}</option>`).join('')}</select>
     <button class="bt fr-x" data-a="frTirar" ${at} title="Tirar este freela">${ic('close')}</button></div>
     <div class="fr-l2"><span class="fr-rot">Combinado</span><input class="inp" type="time" value="${esc(l.pEnt)}" data-ch="frCampo" ${at} data-k="pEnt"><span class="fr-rot">às</span><input class="inp" type="time" value="${esc(l.pSai)}" data-ch="frCampo" ${at} data-k="pSai"></div>
@@ -5103,6 +5103,85 @@ A.frValores = () => {
       const n = {}; for (const k of ['chapa', 'fritadeira', 'atendente', 'outro', 'desloc']) { const x = +String(F['frv_' + k] || '').replace(',', '.'); if (!(x >= 0)) { toast('Valor inválido'); return; } n[k] = Math.round(x * 100) / 100; }
       await DB.mutate('config', 'main', c => { c.freelaValores = n; c.logLoja = [{ t: agora(), quem: quem(), o: 'valores dos freelas: ' + Object.entries(n).map(([k, x]) => k + ' ' + x).join(', ') }].concat(c.logLoja || []).slice(0, 100); return c; });
       fecharModal(); toast('Valores salvos');
+    }
+  });
+};
+
+// ---- colar a escala do fim de semana (JP, 04/12/2026) ----
+// JP cola o texto do grupo ("04/12 Sexta" e embaixo "Lele chapa 17:00 a 00:00", "Vaga aberta fritadeira: 17:00 a 01:00")
+// e o sistema escala as noites com o horário combinado. Vaga aberta = linha sem nome, para preencher quando alguém topar.
+// Colar de novo não duplica: a linha do mesmo nome (ou da mesma função ainda sem nome) só recebe o horário novo;
+// chegada e saída já marcadas nunca se mexem.
+const FR_FN_PALAVRAS = [['chapa', /^chap/], ['fritadeira', /^frit/], ['atendente', /^(atend|garc|mesa|salao)/], ['outro', /^(bar|barista|caixa|cozinha|auxiliar|aux|apoio|copa|lavagem|entrega)/]];
+const FR_VAZIAS = /^(vaga|vagas|aberta|aberto|para|pra|de|da|do|na|no|e|-|–)$/;
+const hhmmFr = (h, m) => String(Math.min(+h, 23)).padStart(2, '0') + ':' + m;
+function frLerEscala(txt) {
+  const hoje = diaComercial(agora()); const y0 = +hoje.slice(0, 4); const out = []; const sobras = []; let dia = null;
+  String(txt || '').split(/\r?\n/).forEach(raw => {
+    const s = raw.trim(); if (!s) return;
+    const hr = /(\d{1,2})\s*[:h]\s*(\d{2})\s*(?:a|as|às|ate|até|-|–|—)\s*(\d{1,2})\s*[:h]\s*(\d{2})/i.exec(s);
+    const dt = /(?:^|\D)(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*(\d{2,4}))?(?!\d)/.exec(hr ? s.slice(0, hr.index) : s);
+    if (dt && !hr) {
+      const d = +dt[1], m = +dt[2]; if (!(d >= 1 && d <= 31 && m >= 1 && m <= 12)) { sobras.push(s); return; }
+      let y = dt[3] ? (+dt[3] < 100 ? 2000 + +dt[3] : +dt[3]) : null;
+      if (!y) y = [y0 - 1, y0, y0 + 1].map(a => [a, Math.abs(new Date(a, m - 1, d) - diaDe(hoje))]).sort((a, b) => a[1] - b[1])[0][0];
+      dia = ymd(new Date(y, m - 1, d)); return;
+    }
+    if (!hr || !dia) { sobras.push(s); return; }
+    let funcao = null; const nome = [];
+    const vaga = /\bvaga/.test(norm(s));
+    s.slice(0, hr.index).replace(/[:;,.()]/g, ' ').split(/\s+/).filter(Boolean).forEach(w => {
+      const n = norm(w); const f = FR_FN_PALAVRAS.find(([, rx]) => rx.test(n));
+      if (f) { if (!funcao || funcao === 'outro') funcao = f[0]; return; }
+      if (FR_VAZIAS.test(n) || /^\d/.test(n)) return; if (!funcao || !vaga) nome.push(w);
+    });
+    out.push({ dia, funcao: funcao || 'outro', nome: vaga ? '' : nome.join(' '), pEnt: hhmmFr(hr[1], hr[2]), pSai: hhmmFr(hr[3], hr[4]) });
+  });
+  return { itens: out, sobras };
+}
+// junta a escala lida às linhas de uma semana; devolve quantas linhas nasceram e quantas mudaram
+function frJuntarEscala(c, itens) {
+  const usados = new Set(); let novos = 0, mudou = 0; const v = freelaValores();
+  itens.forEach(it => {
+    const doDia = c.linhas.filter(l => l.dia === it.dia && !usados.has(l.id));
+    let l = (it.nome && doDia.find(x => norm(x.nome) === norm(it.nome))) || doDia.find(x => x.funcao === it.funcao && (!x.nome || !it.nome));
+    if (l) { mudou++; if (!l.ent && l.funcao !== it.funcao) { l.funcao = it.funcao; l.vh = v[it.funcao] || v.outro; } if (it.nome && !l.nome) l.nome = it.nome; }
+    else { l = novaLinhaFr(c, it.funcao, it.dia, it.nome); c.linhas.push(l); novos++; }
+    l.pEnt = it.pEnt; l.pSai = it.pSai; usados.add(l.id);
+  });
+  c.linhas.sort((a, b) => a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0);
+  return { novos, mudou };
+}
+A.frColar = () => {
+  F.frTxt = '';
+  abrirModal({ foco: 'frTxt', largo: true,
+    render() {
+      const { itens, sobras } = frLerEscala(F.frTxt); const fnNome = k => (FREELA_FUNCOES.find(x => x[0] === k) || [, 'Freela'])[1];
+      let h = `<div class="entre"><h2>${ic('content_paste')} Colar a escala</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+        <textarea id="frTxt" class="inp lc-area" data-f="frTxt" rows="9" placeholder="04/12 Sexta&#10;Lele chapa 17:00 a 00:00&#10;Débora fritadeira 17:00 a 01:00&#10;Vaga aberta para atendente de mesa: 18:00 a 00:00&#10;&#10;05/12 Sábado&#10;...">${esc(F.frTxt || '')}</textarea>
+        <p class="sub" style="margin:6px 0 0">Uma linha com a data abre a noite; embaixo, uma pessoa por linha: nome, função e horário. "Vaga aberta" entra sem nome. Colar de novo só atualiza o horário combinado.</p>`;
+      if (itens.length) {
+        const dias = [...new Set(itens.map(i => i.dia))];
+        h += `<div class="secao-t">Como vai ficar · ${dias.length} noite${dias.length === 1 ? '' : 's'} · ${itens.length} escala${itens.length === 1 ? '' : 's'}</div><div class="lc-prev">` + dias.map(d => {
+          const ja = linhasDoDia(d).length;
+          return `<div class="lc-prev-b"><div class="entre"><b>${ic('event')} ${DIAS_DOM[diaDe(d).getDay()]}, ${ddmm(d)}</b>${ja ? `<span class="sub">já tem ${ja} na noite</span>` : ''}</div>${itens.filter(i => i.dia === d).map(i => { const p = prevFreela({ funcao: i.funcao, pEnt: i.pEnt, pSai: i.pSai }); return `<div class="lc-prev-l"><span>${i.nome ? `<b>${esc(i.nome)}</b>` : '<i>Vaga aberta</i>'} · ${esc(fnNome(i.funcao))}</span><span class="sub">${esc(i.pEnt)} às ${esc(i.pSai)} · ≈ ${R(p)}</span></div>`; }).join('')}</div>`;
+        }).join('') + `</div>`;
+      }
+      if (sobras.length && F.frTxt) h += `<p class="sub" style="margin-top:8px">${ic('help')} Não entendi ${sobras.length === 1 ? 'esta linha' : 'estas linhas'} (fica${sobras.length === 1 ? '' : 'm'} de fora): ${sobras.map(x => `<i>${esc(x)}</i>`).join(' · ')}</p>`;
+      return h + `<div class="linha lc-pe"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Cancelar</button><button class="bt pri" data-a="gravar" ${itens.length ? '' : 'disabled'}>${ic('event_available')} Preencher o calendário</button></div>`;
+    },
+    campo() { pintarModal(); },
+    async gravar() {
+      const { itens } = frLerEscala(F.frTxt); if (!itens.length) { toast('Cole a escala primeiro'); return; }
+      const porSem = {}; itens.forEach(i => { (porSem[semDoDia(i.dia)] = porSem[semDoDia(i.dia)] || []).push(i); });
+      let novos = 0, mudou = 0;
+      // a gravação pode rodar a função mais de uma vez (nova tentativa): conta só a última
+      for (const sem of Object.keys(porSem)) { let r = { novos: 0, mudou: 0 }; await mudaFreelas(sem, c => { r = frJuntarEscala(c, porSem[sem]); }); novos += r.novos; mudou += r.mudou; }
+      const nomes = [...new Set(itens.map(i => i.nome).filter(Boolean))].filter(n => !(cfg().freelaNomes || []).some(x => norm(x) === norm(n)));
+      if (nomes.length) DB.mutate('config', 'main', c => { c.freelaNomes = (c.freelaNomes || []).concat(nomes).slice(-40); return c; }).catch(() => {});
+      const m0 = itens[0].dia.slice(0, 7); if (m0 !== mesFreela()) S.ui.frMes = m0 === diaComercial(agora()).slice(0, 7) ? null : m0;
+      F.frTxt = ''; fecharModal(); render();
+      toast(`Escala no calendário: ${novos} nova${novos === 1 ? '' : 's'}${mudou ? `, ${mudou} atualizada${mudou === 1 ? '' : 's'}` : ''}`);
     }
   });
 };
