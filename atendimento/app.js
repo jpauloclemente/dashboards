@@ -1652,6 +1652,11 @@ function qtdBusca(q) { const m = String(q || '').match(/^\s*(\d{1,2})\s*[x×*]\s
 function totalPago(m) { return r2((m.pagamentos || []).reduce((s, p) => s + p.valor, 0)); }
 // Números da conta com o que já foi pago (Prompt 1, etapa 1.1, JP 29/11/2026): a divisão, o texto, o PDF e a fila mostram
 // o que FALTA (com 10% e sem), nunca o total cheio, quando parte já entrou (ex.: 217,80 − 45,00 = 172,80; por 3 = 57,60)
+// Divisão por pessoas (JP, 04/12/2026: "dividir pelas pessoas da mesa, na hora de cobrar vem o valor diferente"). O N vale na
+// Conta e no Receber (fica gravado na mesa, m.nDiv). Cada pagamento registrado conta como uma pessoa que já pagou e o que
+// falta se divide pelas que restam: 200,09 por 2 = 100,05 e a última paga o resto exato (100,04). Antes o Receber dividia
+// pelo nº de nomes da mesa ("Amigas" = 1) e o valor era digitado à mão (Mesa 4 de 04/12: 105,05 + 95,04).
+function divConta(m, n, comDez) { const tot = subtotal(m.itens), dez = comDez === false ? 0 : r2(tot * 0.1), pago = totalPago(m), k = (m.pagamentos || []).length; n = Math.max(1, n || 1); const restam = Math.max(1, n - k), falta = Math.max(0, r2(tot + dez - pago)), faltaSem = Math.max(0, r2(tot - pago)); return { n, k: Math.min(k, n), restam, falta, cada: r2(falta / restam), cadaSem: r2(faltaSem / restam) }; }
 function contaNum(m) { const tot = subtotal(m.itens), dez = r2(tot * 0.1), com = r2(tot + dez), pago = totalPago(m); return { tot, dez, com, pago, falta: Math.max(0, r2(com - pago)), faltaSem: Math.max(0, r2(tot - pago)) }; }
 // ---- bebidas agrupadas (Prompt 3B, item 2 · JP 30/11 e 03/12/2026) ----
 // "Não quero as bebidas lançadas como itens soltos, quero agrupadas: 2x, 3x, 4x, para qualquer bebida." Na mesa e na
@@ -2231,9 +2236,10 @@ function contaTexto(m, n) {
   // etapa 1.1: com pagamento já feito, a divisão é do que falta
   if (c.pago) s += `Já recebido: ${R(c.pago)}\n*FALTA: ${R(c.falta)}* (sem 10%: ${R(c.faltaSem)})\n`;
   const base = c.pago ? c.falta : c.com, baseSem = c.pago ? c.faltaSem : tot, rot = c.pago ? ' do que falta' : '';
-  if (base > 0 && n > 1) s += `Dividido por ${n}${rot}: ${R(r2(base / n))} cada (sem 10%: ${R(r2(baseSem / n))})\n`;
+  const dv = divConta(m, n);
+  if (base > 0 && n > 1) s += dv.k ? `Dividido por ${n} (${dv.k} já pag${dv.k === 1 ? 'ou' : 'aram'}): ${R(dv.cada)} para cada uma das ${dv.restam} que faltam (sem 10%: ${R(dv.cadaSem)})\n` : `Dividido por ${n}: ${R(dv.cada)} cada (sem 10%: ${R(dv.cadaSem)})\n`;
   // v22 (JP, 26/11/2026): a conta é só para a mesa conferir (itens, 10%, divisão); o pagamento é na maquininha
-  sugestoesDivisao(base, n).forEach(k => { if (k !== n) s += `Por ${k}${rot}: ${R(r2(base / k))} cada (sem 10%: ${R(r2(baseSem / k))})\n`; });
+  if (!c.pago) sugestoesDivisao(base, n).forEach(k => { if (k !== n) s += `Por ${k}${rot}: ${R(r2(base / k))} cada (sem 10%: ${R(r2(baseSem / k))})\n`; });
   s += `_${AVISO_10}_\n\n${AVISO_MAQ}`;
   return s;
 }
@@ -2249,7 +2255,7 @@ A.conta = d => {
       const m = S.mesas[id]; if (!m) return '<div class="vazio">Mesa fechada.</div><button class="bt bloco" data-a="fecharModal">OK</button>';
       const tot = subtotal(m.itens), dez = r2(tot * 0.1), n = S.ui.nDiv, cls = m.clientes || [], pc = VIEW === 'base';
       const cn = contaNum(m), pago = cn.pago;
-      const vals = { com: cn.falta, sem: cn.faltaSem, cada: r2(cn.falta / n) };
+      const dv = divConta(m, n); const vals = { com: cn.falta, sem: cn.faltaSem, cada: dv.cada };
       const vPix = Math.max(0, vals[S.ui.pixV] != null ? vals[S.ui.pixV] : vals.com);
       const pix = vPix > 0 ? pixCopiaCola(vPix, 'ST' + String(id).replace(/\W/g, '') + 'C' + Math.round(vPix * 100)) : null;
       const chave = (cfg().pix || {}).chave || WA_CASA;
@@ -2259,19 +2265,19 @@ A.conta = d => {
         <div class="total-linha"><span>10% (opcional)</span><span>${R(dez)}</span></div>
         <div class="total-linha forte"><span>Total com 10%</span><span>${R(tot + dez)}</span></div>
         ${pago ? `<div class="total-linha"><span>Já recebido</span><span>− ${R(pago)}</span></div><div class="falta-conta"><span>FALTA</span><b>${R(cn.falta)}</b><small>sem 10%: ${R(cn.faltaSem)}</small></div>` : ''}
-        <div class="entre" style="margin:8px 0"><span>Dividir ${pago ? 'o que falta ' : ''}por</span><span class="linha"><button class="bt-ic borda" data-a="nDiv" data-c="-1">${ic('remove')}</button><b style="font-size:20px;min-width:24px;text-align:center">${n}</b><button class="bt-ic borda" data-a="nDiv" data-c="1">${ic('add')}</button></span></div>
-        ${n > 1 && cn.falta > 0 ? `<div class="card" style="background:var(--azul-cl);border:0;padding:10px 12px"><b>${R(r2(cn.falta / n))}</b> cada com 10% · ${R(r2(cn.faltaSem / n))} sem${pago ? ' (do que falta)' : ''}</div>` : ''}
+        <div class="entre" style="margin:8px 0"><span>Dividir a conta por</span><span class="linha"><button class="bt-ic borda" data-a="nDiv" data-c="-1">${ic('remove')}</button><b style="font-size:20px;min-width:24px;text-align:center">${n}</b><button class="bt-ic borda" data-a="nDiv" data-c="1">${ic('add')}</button></span></div>
+        ${n > 1 && cn.falta > 0 ? `<div class="card" style="background:var(--azul-cl);border:0;padding:10px 12px"><b>${R(dv.cada)}</b> cada com 10% · ${R(dv.cadaSem)} sem${dv.k ? `<div class="sub">${dv.k} de ${n} já pag${dv.k === 1 ? 'ou' : 'aram'}: faltam ${dv.restam}</div>` : ''}</div>` : ''}
         <div class="secao-t">1 · A conta no WhatsApp do cliente</div>
         <div class="linha"><input id="telConta" class="inp" style="flex:1;min-width:0;font-size:18px" data-f="telConta" inputmode="tel" autocomplete="off" placeholder="WhatsApp do cliente (DDD + número)" value="${esc(F.telConta || '')}" data-enter="enviarConta" data-i="-1"><button class="bt verde" data-a="enviarConta" data-i="-1">${ic('send')} ${pc ? 'Enviar' : 'Pedir'}</button></div>
         ${cls.length ? `<div class="entraram">${cls.map((c, i) => { const fila = contaNaFila(c); return `<div class="entrou ${fila ? 'fila' : ''}"><span class="ms">${fila ? 'schedule_send' : 'check_circle'}</span><span class="nm"><b>${esc(c.nome)}</b> ${fila ? 'na fila do computador' : c.contaEm ? 'recebeu a conta' : 'entrou'}<small>${esc(c.tel)}${fila ? ' · pedida ' + hora(c.pediuEm) : c.contaEm ? ' · enviada ' + hora(c.contaEm) + (c.contaPor ? ' por ' + esc(c.contaPor) : '') : ''}</small></span>${pc ? `<button class="bt verde" data-a="enviarConta" data-i="${i}">${ic('send')} ${c.contaEm && !fila ? 'Reenviar' : 'Enviar'}</button>` : fila ? '' : `<button class="bt" data-a="enviarConta" data-i="${i}">${ic('replay')} Pedir de novo</button>`}</div>`; }).join('')}</div>` : ''}
         <p class="sub" style="margin:6px 0 0">${ic('verified')} ${pc ? 'Abre a conversa do cliente no WhatsApp Business da casa, com a conta escrita: é só apertar Enter.' : 'Digite o número que o cliente falar: a conta sai do computador da casa, pelo WhatsApp Business (o pedido aparece no topo da base e o gerente envia com um clique). O garçom não precisa do WhatsApp da loja.'} A conta é para a mesa conferir: o pagamento é na maquininha, com o atendente.</p>
         <div class="secao-t">2 · PIX da casa (na mesa, se o cliente preferir)</div>
-        <div class="chips">${[['com', pago ? 'Falta com 10%' : 'Total com 10%'], ['sem', pago ? 'Falta sem 10%' : 'Sem 10%'],['cada', 'Cada um (1/' + n + ')']].map(([k, l]) => `<button class="chip ${S.ui.pixV === k ? 'on' : ''}" data-a="pixV" data-c="${k}">${l} · ${R(Math.max(0, vals[k]))}</button>`).join('')}</div>
+        <div class="chips">${[['com', pago ? 'Falta com 10%' : 'Total com 10%'], ['sem', pago ? 'Falta sem 10%' : 'Sem 10%'],['cada', 'Cada um (' + (dv.k ? 'faltam ' + dv.restam : '1/' + n) + ')']].map(([k, l]) => `<button class="chip ${S.ui.pixV === k ? 'on' : ''}" data-a="pixV" data-c="${k}">${l} · ${R(Math.max(0, vals[k]))}</button>`).join('')}</div>
         ${pix ? `<div class="qr" data-qr="${esc(pix)}"></div><p class="sub" style="text-align:center;margin:0">Se o cliente preferir pagar no PIX ali na mesa: PIX de <b>${R(vPix)}</b> · chave ${esc(chave)}. O cliente lê com o app do banco e mostra a tela de pago.</p>` : `<p class="sub">${vPix > 0 ? 'Cadastre a chave PIX em Equipe e loja.' : 'Nada a receber.'}</p>`}
         ${pc ? `<button class="bt bloco" style="margin-top:12px" data-a="pdfConta">${ic('picture_as_pdf')} Baixar PDF da conta</button>` : ''}
         <div style="margin-top:14px"><button class="bt pri bloco grande" data-a="irReceber">${ic('payments')} Registrar o pagamento</button></div>`;
     },
-    nDiv(dd) { S.ui.nDiv = Math.max(1, S.ui.nDiv + (+dd.c)); pintarModal(); },
+    nDiv(dd) { const v = Math.max(1, S.ui.nDiv + (+dd.c)); S.ui.nDiv = v; pintarModal(); return DB.mutate('mesas', id, mm => { if (!mm) return undefined; mm.nDiv = v; return mm; }); },
     pixV(dd) { S.ui.pixV = dd.c; pintarModal(); },
     enviarConta(dd) {
       // v21 (JP, 26/11/2026): a conta sai sempre do computador. Na base, envia na hora; no celular do garçom, vira um
@@ -2359,10 +2365,11 @@ async function pdfConta(id, nomeCli, nDiv) {
   // etapa 1.1: com pagamento já feito, FALTA em destaque e a divisão é do que falta
   const cn = contaNum(m), base = pago ? cn.falta : r2(tot + dez), baseSem = pago ? cn.faltaSem : tot, rotF = pago ? ' do que falta' : '';
   if (pago) { linha('Já recebido', '− ' + R(pago)); linha(falta > 0.004 ? 'FALTA' : 'Tudo pago', R(Math.max(0, falta)), { b: true, t: 14, cor: [23, 78, 166], esp: 1.2 }); if (falta > 0.004) linha('Sem os 10%: ' + R(cn.faltaSem), '', { t: 8.5, cor: [95, 99, 104], esp: 2.5 }); }
-  if (n > 1 && base > 0) linha('Dividido por ' + n + rotF + ': ' + R(r2(base / n)) + ' cada (sem 10%: ' + R(r2(baseSem / n)) + ')', '', { t: 9.5 });
+  const dv = divConta(m, n);
+  if (n > 1 && base > 0) linha('Dividido por ' + n + (dv.k ? ' (' + dv.k + ' já pag' + (dv.k === 1 ? 'ou' : 'aram') + ')' : '') + ': ' + R(dv.cada) + ' cada (sem 10%: ' + R(dv.cadaSem) + ')', '', { t: 9.5 });
   linha(AVISO_10, '', { t: 8.5, cor: [95, 99, 104], esp: 2 });
   // v22 (JP, 26/11/2026): o PDF é só para a mesa ver a conta (itens, 10%, sugestões de divisão); sem PIX nem cartão
-  const sug = sugestoesDivisao(base, n);
+  const sug = pago ? [] : sugestoesDivisao(base, n);
   if (sug.length) { traco(); linha('Sugestões de divisão' + rotF, '', { b: true, t: 11.5, esp: 2 }); sug.forEach(k => linha('Por ' + k + ' pessoas', R(r2(base / k)) + ' cada', { t: 10, esp: 1 })); linha('Sem os 10%: ' + sug.map(k => k + ' × ' + R(r2(baseSem / k))).join(' · '), '', { t: 8.5, cor: [95, 99, 104], esp: 2 }); }
   traco();
   pagina(16); doc.setFillColor(232, 240, 254); doc.roundedRect(X, y - 4, D - X, 13, 2, 2, 'F'); doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5); doc.setTextColor(23, 78, 166); doc.text('Em breve o atendente vai trazer a maquininha', X + 4, y + 3.8); y += 14;
@@ -2425,8 +2432,8 @@ A.receber = d => {
       const m = S.mesas[id]; if (!m) return `<div class="vazio">Mesa fechada.</div><button class="bt bloco" data-a="fecharModal">OK</button>`;
       const tot = subtotal(m.itens), dez = m.dez !== false ? r2(tot * 0.1) : 0, dev = r2(tot + dez);
       const pago = r2((m.pagamentos || []).reduce((s, p) => s + p.valor, 0)); const falta = r2(dev - pago);
-      const n = Math.max(1, (m.nomes || []).length);
-      const v = F.valorR !== '' ? parseFloat(String(F.valorR).replace(',', '.')) : falta;
+      const n = nDivMesa(m), dv = divConta(m, n, m.dez !== false), vDiv = n > 1 ? Math.min(dv.cada, falta) : falta;
+      const v = F.valorR !== '' ? parseFloat(String(F.valorR).replace(',', '.')) : vDiv;
       let h = `<div class="entre"><h2>Receber · ${esc(m.label || rotuloMesa(id))}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
         <div class="total-linha"><span>Subtotal</span><span>${R(tot)}</span></div>
         <label class="total-linha" style="cursor:pointer"><span><input type="checkbox" data-ch="dez" data-id="${id}" ${m.dez !== false ? 'checked' : ''}> 10% (opcional)</span><span>${R(dez)}</span></label>
@@ -2435,8 +2442,9 @@ A.receber = d => {
         <div class="total-linha forte" style="color:${Math.abs(falta) > 0.004 ? 'var(--vermelho)' : 'var(--verde)'}"><span>${falta > 0.004 ? 'Faltam' : falta < -0.004 ? 'Passou do total' : 'Tudo pago'}</span><span>${R(Math.abs(falta))}</span></div>`;
       if (falta > 0.004) {
         h += `<div class="secao-t">Como pagou?</div><div class="chips">${['PIX', 'Crédito', 'Débito', 'Dinheiro'].map(f => `<button class="chip ${S.ui.forma === f ? 'on' : ''}" data-a="forma" data-c="${f}">${f}</button>`).join('')}</div>
-          <div class="linha" style="margin-top:10px"><input id="valorR" class="inp" style="flex:1;font-size:20px" data-f="valorR" data-vivo inputmode="decimal" placeholder="${R(falta)}" value="${esc(F.valorR)}">
-          ${n > 1 ? `<button class="chip" data-a="parte" data-c="${r2(dev / n)}">1/${n}: ${R(dev / n)}</button>` : ''}<button class="chip" data-a="parte" data-c="${falta}">tudo</button></div>`;
+          <div class="linha" style="margin-top:10px"><input id="valorR" class="inp" style="flex:1;font-size:20px" data-f="valorR" data-vivo inputmode="decimal" placeholder="${R(vDiv)}" value="${esc(F.valorR)}">
+          ${n > 1 ? `<button class="chip" data-a="parte" data-c="${vDiv}">${dv.k + 1}ª de ${n}: ${R(vDiv)}</button>` : ''}<button class="chip" data-a="parte" data-c="${falta}">tudo</button></div>
+          <div class="entre" style="margin-top:8px;gap:8px;flex-wrap:nowrap"><span class="sub" style="flex:1;min-width:0">${n > 1 ? `Dividido por ${n} pessoas${dv.k ? ` · ${dv.k} já pag${dv.k === 1 ? 'ou' : 'aram'}, faltam ${dv.restam}` : ''}` : 'Dividir por pessoas'}</span><span class="linha" style="flex:none;flex-wrap:nowrap"><button class="bt-ic borda" data-a="nDivR" data-c="-1" aria-label="Menos pessoas">${ic('remove')}</button><b style="font-size:18px;min-width:22px;text-align:center">${n}</b><button class="bt-ic borda" data-a="nDivR" data-c="1" aria-label="Mais pessoas">${ic('add')}</button></span></div>`;
         if (S.ui.forma === 'PIX') {
           if (!S.ui.txid) S.ui.txid = 'ST' + String(id).replace(/\W/g, '') + 'H' + new Date().toTimeString().slice(0, 5).replace(':', '') + uid().slice(0, 3).toUpperCase();
           const pix = pixCopiaCola(v, S.ui.txid);
@@ -2457,11 +2465,13 @@ A.receber = d => {
     },
     forma(dd) { S.ui.forma = dd.c; S.ui.txid = null; pintarModal(); },
     parte(dd) { F.valorR = String(dd.c).replace('.', ','); pintarModal(); },
+    nDivR(dd) { const m = S.mesas[id]; if (!m) return; const v = Math.max(1, nDivMesa(m) + (+dd.c)); F.valorR = ''; const pr = DB.mutate('mesas', id, mm => { if (!mm) return undefined; mm.nDiv = v; return mm; }); pintarModal(); return pr.then(() => pintarModal()); },
     tirarFotoComp() { S.ui.compFoto = null; pintarModal(); },
     async regPg() {
       const m = S.mesas[id]; if (!m) return; const tot = subtotal(m.itens), dez = m.dez !== false ? r2(tot * 0.1) : 0;
       const falta = r2(tot + dez - (m.pagamentos || []).reduce((s, p) => s + p.valor, 0));
-      const v = r2(F.valorR !== '' ? parseFloat(String(F.valorR).replace(',', '.')) : falta);
+      const nD = nDivMesa(m), vDiv = nD > 1 ? Math.min(divConta(m, nD, m.dez !== false).cada, falta) : falta;
+      const v = r2(F.valorR !== '' ? parseFloat(String(F.valorR).replace(',', '.')) : vDiv);
       if (!(v > 0)) return;
       // v25 (fiscal, 27/11/2026): no cartão e no PIX não existe troco; no dinheiro, o troco fica registrado e o valor é o da conta
       if (v - falta > 0.004 && S.ui.forma !== 'Dinheiro') { toast('Passa do que falta (' + R(falta) + '). No ' + S.ui.forma + ' não há troco: confira o valor cobrado.'); return; }
@@ -3722,7 +3732,9 @@ A.ifAdd = d => {
 A.ifConfirmar = async () => {
   const it = S.ui.ifood; const itens = it.itens.map(x => x.item);
   let ts = agora();
-  if (/^\d{1,2}:\d{2}$/.test(F.ifHora || '')) { const [hh, mm] = F.ifHora.split(':').map(Number); const d = new Date(); d.setHours(hh, mm, 0, 0); if (d.getTime() <= agora() + 60000) ts = d.getTime(); }
+  // JP, 04/12/2026: o #3174 da Raissa entrou com "pedido 13:30" às 19:16 e o card nasceu com 346 min. A hora do pedido só
+  // vale para o relógio do card se for das últimas 2 h; fora disso o tempo conta de agora (a hora lida fica no card para conferir).
+  if (/^\d{1,2}:\d{2}$/.test(F.ifHora || '')) { const [hh, mm] = F.ifHora.split(':').map(Number); const d = new Date(); d.setHours(hh, mm, 0, 0); const t = d.getTime(); if (t <= agora() + 60000 && agora() - t <= 2 * 3600000) ts = t; else toast('Hora do pedido ' + F.ifHora + ' fora das últimas 2 h: o tempo do card conta de agora'); }
   if (!it.entrega) { toast('Marque a entrega: pedir moto, moto automática ou retirada'); return; }
   const nome = String(F.ifNome || '').trim().slice(0, 40);
   const prev = /^\d{1,2}:\d{2}$/.test(String(F.ifPrev || '').trim()) ? String(F.ifPrev).trim().padStart(5, '0') : '';
@@ -6076,9 +6088,11 @@ function lcLinhaItem(l, i) {
   const ck = sel ? `<button class="lc-ck ${marcado ? 'on' : ''}" data-a="lcSelItem" data-l="${l.id}" data-i="${i.id}" aria-label="Escolher para mover" aria-pressed="${marcado}">${ic(marcado ? 'check_box' : 'check_box_outline_blank')}</button>`
     : `<button class="lc-ck" data-a="lcFeito" data-l="${l.id}" data-i="${i.id}" aria-label="Marcar como pego" aria-pressed="${!!i.feito}">${ic(i.feito ? 'check_circle' : 'radio_button_unchecked')}</button>`;
   const val = p.total != null ? `<b>~${RS(p.total)}</b>${p.un != null && ((p.q != null && Math.abs(p.q - 1) > 0.001) || u !== 'un') ? `<small>${brN(p.un)}/${esc(u)}</small>` : ''}` : '<small>sem preço</small>';
-  return `<div class="lc-item ${i.feito ? 'feito' : ''} ${i.falta ? 'falta' : ''} ${marcado ? 'sel' : ''}" data-i="${i.id}">${ck}
+  // JP, 04/12/2026: o "Não tem" volta para a linha do item, para quem compra primeiro avisar o outro do que não achou
+  const nt = !sel && !i.feito ? `<button class="lc-falta" data-a="lcFalta" data-l="${l.id}" data-i="${i.id}" aria-pressed="${!!i.falta}">${i.falta ? 'não tinha' : 'Não tem'}</button>` : '';
+  return `<div class="lc-item ${nt ? 'com-nt' : ''} ${i.feito ? 'feito' : ''} ${i.falta ? 'falta' : ''} ${marcado ? 'sel' : ''}" data-i="${i.id}">${ck}
     <div class="lc-txt" data-a="${acao}" data-l="${l.id}" data-i="${i.id}"><div class="lc-nome"><b>${esc(lcMaiuscula(L.nome || i.txt))}</b>${q ? ` <span class="ls-q">${esc(q)}</span>` : ''}</div>${L.obs ? `<div class="lc-obs">${esc(L.obs)}</div>` : ''}<div class="sub">${sub.join(' · ')}</div></div>
-    <div class="lc-val" data-a="${acao}" data-l="${l.id}" data-i="${i.id}">${val}</div></div>`;
+    <div class="lc-val" data-a="${acao}" data-l="${l.id}" data-i="${i.id}">${val}</div>${nt}</div>`;
 }
 function lcBlocoHtml(l) {
   const t = pcTotais({ locais: [l] }); const grupos = pcPorSecao(l.itens); const fecha = S.ui.lcFecha || {};
