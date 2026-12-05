@@ -1449,3 +1449,18 @@ svg.lua{display:inline-block;vertical-align:-2px;flex:none}
 /* JP 04/12/2026: botão Não tem de volta na linha do item da lista de compras */
 .lc-item.com-nt{grid-template-columns:44px minmax(0,1fr) auto 58px}
 .lc-item.com-nt .lc-falta{padding:8px 4px;min-height:40px}
+/* v38 (JP 05/12/2026): freelas · sem freela por função e extras de treino com expectativas e análise */
+.fr-semf{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 10px}
+.fr-semf .chip{gap:4px}
+.fr-semf .chip.on{background:var(--cinza-cl,#f1f3f4);border-color:#5f6368;color:#3c4043}
+.fc-semf{display:inline-flex;align-items:center;gap:1px;font-size:10px;color:#5f6368;line-height:1}
+.fc-semf .ms{font-size:12px}
+.fr-ext-t{display:flex;align-items:center;gap:6px}
+.fr-linha.fr-extra{border-left:3px solid var(--roxo);background:var(--roxo-cl)}
+.fr-extra-t{display:flex;align-items:center;gap:4px;font-size:12px;font-weight:500;color:var(--roxo);margin-bottom:6px}
+.fr-extra-t .ms{font-size:16px}
+.fr-nota-bt{margin-top:8px;width:100%;justify-content:flex-start}
+.fr-nota-bt.tem{border-color:var(--roxo);color:var(--roxo)}
+.fr-nota{width:100%;margin-top:6px;font-size:15px;line-height:1.4;resize:vertical;min-height:110px;box-sizing:border-box}
+.fr-nota-s{margin-top:2px;font-size:11px}
+.pq-itens{margin:10px 0 6px;border-bottom:1px solid var(--borda);padding-bottom:6px}

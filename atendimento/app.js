@@ -1653,10 +1653,20 @@ function totalPago(m) { return r2((m.pagamentos || []).reduce((s, p) => s + p.va
 // Números da conta com o que já foi pago (Prompt 1, etapa 1.1, JP 29/11/2026): a divisão, o texto, o PDF e a fila mostram
 // o que FALTA (com 10% e sem), nunca o total cheio, quando parte já entrou (ex.: 217,80 − 45,00 = 172,80; por 3 = 57,60)
 // Divisão por pessoas (JP, 04/12/2026: "dividir pelas pessoas da mesa, na hora de cobrar vem o valor diferente"). O N vale na
-// Conta e no Receber (fica gravado na mesa, m.nDiv). Cada pagamento registrado conta como uma pessoa que já pagou e o que
+// Conta e no Receber (fica gravado na mesa, m.nDiv). Quem já pagou conta pelo valor (abaixo, v38) e o que
 // falta se divide pelas que restam: 200,09 por 2 = 100,05 e a última paga o resto exato (100,04). Antes o Receber dividia
 // pelo nº de nomes da mesa ("Amigas" = 1) e o valor era digitado à mão (Mesa 4 de 04/12: 105,05 + 95,04).
-function divConta(m, n, comDez) { const tot = subtotal(m.itens), dez = comDez === false ? 0 : r2(tot * 0.1), pago = totalPago(m), k = (m.pagamentos || []).length; n = Math.max(1, n || 1); const restam = Math.max(1, n - k), falta = Math.max(0, r2(tot + dez - pago)), faltaSem = Math.max(0, r2(tot - pago)); return { n, k: Math.min(k, n), restam, falta, cada: r2(falta / restam), cadaSem: r2(faltaSem / restam) }; }
+// v38 (JP, 05/12/2026): "se um cliente paga em PIX parte e a outra em dinheiro, eu informo como foi feito". Quem já pagou
+// se conta pelo VALOR, não pelo número de pagamentos: cada parte é o total ÷ N; uma parte paga em duas formas (PIX + dinheiro)
+// conta como uma pessoa, e enquanto a parte está pela metade a próxima sugestão é o resto dela. A última paga o resto exato.
+function divConta(m, n, comDez) {
+  const tot = subtotal(m.itens), dez = comDez === false ? 0 : r2(tot * 0.1), com = r2(tot + dez), pago = totalPago(m); n = Math.max(1, n || 1);
+  const per = r2(com / n), perSem = r2(tot / n), falta = Math.max(0, r2(com - pago)), faltaSem = Math.max(0, r2(tot - pago));
+  const k = per > 0 ? Math.min(n, Math.floor((pago + 0.02) / per)) : 0, restam = Math.max(1, n - k), parcial = k < n && pago - per * k > 0.02;
+  const ultima = k >= n - 1, cada = ultima ? falta : Math.min(falta, r2(per * (k + 1) - pago)), cadaSem = ultima ? faltaSem : com > 0 ? r2(cada * tot / com) : 0;
+  return { n, k, restam, falta, per, perSem, cada, cadaSem: Math.max(0, cadaSem), parcial };
+}
+const txtPagou = dv => dv.k + ' já pag' + (dv.k === 1 ? 'ou' : 'aram');
 function contaNum(m) { const tot = subtotal(m.itens), dez = r2(tot * 0.1), com = r2(tot + dez), pago = totalPago(m); return { tot, dez, com, pago, falta: Math.max(0, r2(com - pago)), faltaSem: Math.max(0, r2(tot - pago)) }; }
 // ---- bebidas agrupadas (Prompt 3B, item 2 · JP 30/11 e 03/12/2026) ----
 // "Não quero as bebidas lançadas como itens soltos, quero agrupadas: 2x, 3x, 4x, para qualquer bebida." Na mesa e na
@@ -2237,7 +2247,7 @@ function contaTexto(m, n) {
   if (c.pago) s += `Já recebido: ${R(c.pago)}\n*FALTA: ${R(c.falta)}* (sem 10%: ${R(c.faltaSem)})\n`;
   const base = c.pago ? c.falta : c.com, baseSem = c.pago ? c.faltaSem : tot, rot = c.pago ? ' do que falta' : '';
   const dv = divConta(m, n);
-  if (base > 0 && n > 1) s += dv.k ? `Dividido por ${n} (${dv.k} já pag${dv.k === 1 ? 'ou' : 'aram'}): ${R(dv.cada)} para cada uma das ${dv.restam} que faltam (sem 10%: ${R(dv.cadaSem)})\n` : `Dividido por ${n}: ${R(dv.cada)} cada (sem 10%: ${R(dv.cadaSem)})\n`;
+  if (n > 1 && (base > 0 || c.pago)) s += `Dividido por ${n}: ${R(dv.per)} cada (sem 10%: ${R(dv.perSem)})${c.pago && dv.falta > 0 ? ` · ${txtPagou(dv)}, próxima parte ${R(dv.cada)}` : ''}\n`;
   // v22 (JP, 26/11/2026): a conta é só para a mesa conferir (itens, 10%, divisão); o pagamento é na maquininha
   if (!c.pago) sugestoesDivisao(base, n).forEach(k => { if (k !== n) s += `Por ${k}${rot}: ${R(r2(base / k))} cada (sem 10%: ${R(r2(baseSem / k))})\n`; });
   s += `_${AVISO_10}_\n\n${AVISO_MAQ}`;
@@ -2266,13 +2276,13 @@ A.conta = d => {
         <div class="total-linha forte"><span>Total com 10%</span><span>${R(tot + dez)}</span></div>
         ${pago ? `<div class="total-linha"><span>Já recebido</span><span>− ${R(pago)}</span></div><div class="falta-conta"><span>FALTA</span><b>${R(cn.falta)}</b><small>sem 10%: ${R(cn.faltaSem)}</small></div>` : ''}
         <div class="entre" style="margin:8px 0"><span>Dividir a conta por</span><span class="linha"><button class="bt-ic borda" data-a="nDiv" data-c="-1">${ic('remove')}</button><b style="font-size:20px;min-width:24px;text-align:center">${n}</b><button class="bt-ic borda" data-a="nDiv" data-c="1">${ic('add')}</button></span></div>
-        ${n > 1 && cn.falta > 0 ? `<div class="card" style="background:var(--azul-cl);border:0;padding:10px 12px"><b>${R(dv.cada)}</b> cada com 10% · ${R(dv.cadaSem)} sem${dv.k ? `<div class="sub">${dv.k} de ${n} já pag${dv.k === 1 ? 'ou' : 'aram'}: faltam ${dv.restam}</div>` : ''}</div>` : ''}
+        ${n > 1 && cn.falta > 0 ? `<div class="card" style="background:var(--azul-cl);border:0;padding:10px 12px"><b>${R(dv.per)}</b> cada com 10% · ${R(dv.perSem)} sem${pago ? `<div class="sub">${dv.k ? txtPagou(dv) + ' de ' + n + (dv.parcial ? ', ' : '') : ''}${dv.parcial ? 'uma parte pela metade' : ''} · próxima parte: <b>${R(dv.cada)}</b></div>` : ''}</div>` : ''}
         <div class="secao-t">1 · A conta no WhatsApp do cliente</div>
         <div class="linha"><input id="telConta" class="inp" style="flex:1;min-width:0;font-size:18px" data-f="telConta" inputmode="tel" autocomplete="off" placeholder="WhatsApp do cliente (DDD + número)" value="${esc(F.telConta || '')}" data-enter="enviarConta" data-i="-1"><button class="bt verde" data-a="enviarConta" data-i="-1">${ic('send')} ${pc ? 'Enviar' : 'Pedir'}</button></div>
         ${cls.length ? `<div class="entraram">${cls.map((c, i) => { const fila = contaNaFila(c); return `<div class="entrou ${fila ? 'fila' : ''}"><span class="ms">${fila ? 'schedule_send' : 'check_circle'}</span><span class="nm"><b>${esc(c.nome)}</b> ${fila ? 'na fila do computador' : c.contaEm ? 'recebeu a conta' : 'entrou'}<small>${esc(c.tel)}${fila ? ' · pedida ' + hora(c.pediuEm) : c.contaEm ? ' · enviada ' + hora(c.contaEm) + (c.contaPor ? ' por ' + esc(c.contaPor) : '') : ''}</small></span>${pc ? `<button class="bt verde" data-a="enviarConta" data-i="${i}">${ic('send')} ${c.contaEm && !fila ? 'Reenviar' : 'Enviar'}</button>` : fila ? '' : `<button class="bt" data-a="enviarConta" data-i="${i}">${ic('replay')} Pedir de novo</button>`}</div>`; }).join('')}</div>` : ''}
         <p class="sub" style="margin:6px 0 0">${ic('verified')} ${pc ? 'Abre a conversa do cliente no WhatsApp Business da casa, com a conta escrita: é só apertar Enter.' : 'Digite o número que o cliente falar: a conta sai do computador da casa, pelo WhatsApp Business (o pedido aparece no topo da base e o gerente envia com um clique). O garçom não precisa do WhatsApp da loja.'} A conta é para a mesa conferir: o pagamento é na maquininha, com o atendente.</p>
         <div class="secao-t">2 · PIX da casa (na mesa, se o cliente preferir)</div>
-        <div class="chips">${[['com', pago ? 'Falta com 10%' : 'Total com 10%'], ['sem', pago ? 'Falta sem 10%' : 'Sem 10%'],['cada', 'Cada um (' + (dv.k ? 'faltam ' + dv.restam : '1/' + n) + ')']].map(([k, l]) => `<button class="chip ${S.ui.pixV === k ? 'on' : ''}" data-a="pixV" data-c="${k}">${l} · ${R(Math.max(0, vals[k]))}</button>`).join('')}</div>
+        <div class="chips">${[['com', pago ? 'Falta com 10%' : 'Total com 10%'], ['sem', pago ? 'Falta sem 10%' : 'Sem 10%'],['cada', (pago ? 'Próxima parte (' + Math.min(n, dv.k + 1) + '/' + n + ')' : 'Cada um (1/' + n + ')')]].map(([k, l]) => `<button class="chip ${S.ui.pixV === k ? 'on' : ''}" data-a="pixV" data-c="${k}">${l} · ${R(Math.max(0, vals[k]))}</button>`).join('')}</div>
         ${pix ? `<div class="qr" data-qr="${esc(pix)}"></div><p class="sub" style="text-align:center;margin:0">Se o cliente preferir pagar no PIX ali na mesa: PIX de <b>${R(vPix)}</b> · chave ${esc(chave)}. O cliente lê com o app do banco e mostra a tela de pago.</p>` : `<p class="sub">${vPix > 0 ? 'Cadastre a chave PIX em Equipe e loja.' : 'Nada a receber.'}</p>`}
         ${pc ? `<button class="bt bloco" style="margin-top:12px" data-a="pdfConta">${ic('picture_as_pdf')} Baixar PDF da conta</button>` : ''}
         <div style="margin-top:14px"><button class="bt pri bloco grande" data-a="irReceber">${ic('payments')} Registrar o pagamento</button></div>`;
@@ -2341,7 +2351,7 @@ function qrPng(txt) {
   const div = document.createElement('div'); new QRCode(div, { text: txt, width: 300, height: 300, correctLevel: QRCode.CorrectLevel.M });
   const c = div.querySelector('canvas'); return c ? c.toDataURL('image/png') : null;
 }
-async function pdfConta(id, nomeCli, nDiv) {
+async function pdfConta(id, nomeCli, nDiv, o) {
   const m = S.mesas[id]; if (!m) return;
   try { await carregarJsPDF(); } catch (e) { toast(e.message); return; }
   const { jsPDF } = window.jspdf; const doc = new jsPDF({ unit: 'mm', format: 'a5' });
@@ -2366,7 +2376,7 @@ async function pdfConta(id, nomeCli, nDiv) {
   const cn = contaNum(m), base = pago ? cn.falta : r2(tot + dez), baseSem = pago ? cn.faltaSem : tot, rotF = pago ? ' do que falta' : '';
   if (pago) { linha('Já recebido', '− ' + R(pago)); linha(falta > 0.004 ? 'FALTA' : 'Tudo pago', R(Math.max(0, falta)), { b: true, t: 14, cor: [23, 78, 166], esp: 1.2 }); if (falta > 0.004) linha('Sem os 10%: ' + R(cn.faltaSem), '', { t: 8.5, cor: [95, 99, 104], esp: 2.5 }); }
   const dv = divConta(m, n);
-  if (n > 1 && base > 0) linha('Dividido por ' + n + (dv.k ? ' (' + dv.k + ' já pag' + (dv.k === 1 ? 'ou' : 'aram') + ')' : '') + ': ' + R(dv.cada) + ' cada (sem 10%: ' + R(dv.cadaSem) + ')', '', { t: 9.5 });
+  if (n > 1 && base > 0) linha('Dividido por ' + n + ': ' + R(dv.per) + ' cada (sem 10%: ' + R(dv.perSem) + ')' + (pago && dv.falta > 0 ? ' · ' + txtPagou(dv) + ', próxima parte ' + R(dv.cada) : ''), '', { t: 9.5 });
   linha(AVISO_10, '', { t: 8.5, cor: [95, 99, 104], esp: 2 });
   // v22 (JP, 26/11/2026): o PDF é só para a mesa ver a conta (itens, 10%, sugestões de divisão); sem PIX nem cartão
   const sug = pago ? [] : sugestoesDivisao(base, n);
@@ -2374,6 +2384,8 @@ async function pdfConta(id, nomeCli, nDiv) {
   traco();
   pagina(16); doc.setFillColor(232, 240, 254); doc.roundedRect(X, y - 4, D - X, 13, 2, 2, 'F'); doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5); doc.setTextColor(23, 78, 166); doc.text('Em breve o atendente vai trazer a maquininha', X + 4, y + 3.8); y += 14;
   const d = new Date(); const arq = `Conta ${rot}${nomeCli ? ' - ' + nomeCli : ''} - ${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}h${String(d.getMinutes()).padStart(2, '0')}.pdf`;
+  // v38: na plaquinha (cliente) o PDF abre na tela, para ver; na equipe, baixa para mandar
+  if (o && o.abrir) { location.href = doc.output('bloburl'); return; }
   doc.save(arq.replace(/[\\/:*?"<>|]/g, ''));
   toast('PDF baixado: mande no WhatsApp do cliente (é só para consulta; o pagamento é na maquininha)');
 }
@@ -2443,8 +2455,8 @@ A.receber = d => {
       if (falta > 0.004) {
         h += `<div class="secao-t">Como pagou?</div><div class="chips">${['PIX', 'Crédito', 'Débito', 'Dinheiro'].map(f => `<button class="chip ${S.ui.forma === f ? 'on' : ''}" data-a="forma" data-c="${f}">${f}</button>`).join('')}</div>
           <div class="linha" style="margin-top:10px"><input id="valorR" class="inp" style="flex:1;font-size:20px" data-f="valorR" data-vivo inputmode="decimal" placeholder="${R(vDiv)}" value="${esc(F.valorR)}">
-          ${n > 1 ? `<button class="chip" data-a="parte" data-c="${vDiv}">${dv.k + 1}ª de ${n}: ${R(vDiv)}</button>` : ''}<button class="chip" data-a="parte" data-c="${falta}">tudo</button></div>
-          <div class="entre" style="margin-top:8px;gap:8px;flex-wrap:nowrap"><span class="sub" style="flex:1;min-width:0">${n > 1 ? `Dividido por ${n} pessoas${dv.k ? ` · ${dv.k} já pag${dv.k === 1 ? 'ou' : 'aram'}, faltam ${dv.restam}` : ''}` : 'Dividir por pessoas'}</span><span class="linha" style="flex:none;flex-wrap:nowrap"><button class="bt-ic borda" data-a="nDivR" data-c="-1" aria-label="Menos pessoas">${ic('remove')}</button><b style="font-size:18px;min-width:22px;text-align:center">${n}</b><button class="bt-ic borda" data-a="nDivR" data-c="1" aria-label="Mais pessoas">${ic('add')}</button></span></div>`;
+          ${n > 1 ? `<button class="chip" data-a="parte" data-c="${vDiv}">${dv.parcial ? 'resto da ' : ''}${Math.min(n, dv.k + 1)}ª de ${n}: ${R(vDiv)}</button>` : ''}<button class="chip" data-a="parte" data-c="${falta}">tudo</button></div>
+          <div class="entre" style="margin-top:8px;gap:8px;flex-wrap:nowrap"><span class="sub" style="flex:1;min-width:0">${n > 1 ? `Dividido por ${n} pessoas (${R(dv.per)} cada)${dv.k || dv.parcial ? ` · ${[dv.k ? txtPagou(dv) : '', dv.parcial ? 'uma parte pela metade' : ''].filter(Boolean).join(', ')}` : ''}` : 'Dividir por pessoas'}</span><span class="linha" style="flex:none;flex-wrap:nowrap"><button class="bt-ic borda" data-a="nDivR" data-c="-1" aria-label="Menos pessoas">${ic('remove')}</button><b style="font-size:18px;min-width:22px;text-align:center">${n}</b><button class="bt-ic borda" data-a="nDivR" data-c="1" aria-label="Mais pessoas">${ic('add')}</button></span></div>`;
         if (S.ui.forma === 'PIX') {
           if (!S.ui.txid) S.ui.txid = 'ST' + String(id).replace(/\W/g, '') + 'H' + new Date().toTimeString().slice(0, 5).replace(':', '') + uid().slice(0, 3).toUpperCase();
           const pix = pixCopiaCola(v, S.ui.txid);
@@ -4915,7 +4927,12 @@ function modalExtra(p) {
 // { semana, linhas:[{id, nome, funcao, dia, pEnt, pSai, ent, sai, desloc, refeicao, vh, vd}], pagos:{nome: {em, por, valor}} }.
 // O valor da hora e o do deslocamento ficam gravados na linha quando ela nasce: mudar os valores não mexe em semana passada.
 const FREELA_FUNCOES = [['chapa', 'Chapa'], ['fritadeira', 'Fritadeira'], ['atendente', 'Atendente de mesa'], ['outro', 'Outra função']];
-const FREELA_PADRAO = { chapa: 20, fritadeira: 16, atendente: 15, outro: 15, desloc: 25 };
+const FREELA_PADRAO = { chapa: 20, fritadeira: 16, atendente: 15, outro: 15, treino: 10, desloc: 25 };
+// v38 (JP, 05/12/2026): "sem freela" por função em cada noite (semFreela[dia][funcao] = { por, em }: ninguém contratado
+// para aquela função naquele dia) e extras de treino: gente chamada para treinar, a R$ 10/h + deslocamento + refeição,
+// com nome, horário, função e uma caixa de texto (expectativas no começo, análise final no fim da noite). A linha extra
+// tem extra: true e nota; o valor da hora é o do treino, qualquer que seja a função que a pessoa treina.
+const FREELA_BASE = ['chapa', 'fritadeira', 'atendente'];
 const DIAS_SEM = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
 const freelaValores = () => Object.assign({}, FREELA_PADRAO, cfg().freelaValores || {});
 const diaDe = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
@@ -4945,12 +4962,13 @@ const semDoDia = dia => segundaDe(diaDe(dia));
 const linhasDoDia = dia => (((S.frDocs[semDoDia(dia)] || {}).linhas) || []).filter(l => l.dia === dia);
 const mudaFreelas = (sem, fn) => DB.mutate('freelas', sem, c => { c = c || { semana: sem, linhas: [], pagos: {} }; c.linhas = c.linhas || []; c.pagos = c.pagos || {}; return fn(c) === false ? undefined : c; });
 const mudaLinhaFr = (sem, lid, fn) => mudaFreelas(sem, c => { const l = c.linhas.find(x => x.id === lid); if (!l) return false; fn(l, c); });
-function novaLinhaFr(c, funcao, dia, nome) {
-  const v = freelaValores(); const ant = c.linhas.filter(x => x.funcao === funcao && x.pEnt).slice(-1)[0] || {};
-  return { id: uid().slice(0, 8), nome: nome || '', funcao, dia, pEnt: ant.pEnt || '', pSai: ant.pSai || '', ent: '', sai: '', desloc: true, refeicao: true, vh: v[funcao] || v.outro, vd: v.desloc };
+function novaLinhaFr(c, funcao, dia, nome, extra) {
+  const v = freelaValores(); const ant = c.linhas.filter(x => x.funcao === funcao && x.pEnt && !x.extra === !extra).slice(-1)[0] || {};
+  return Object.assign({ id: uid().slice(0, 8), nome: nome || '', funcao, dia, pEnt: ant.pEnt || '', pSai: ant.pSai || '', ent: '', sai: '', desloc: true, refeicao: true, vh: extra ? v.treino : (v[funcao] || v.outro), vd: v.desloc }, extra ? { extra: true, nota: '' } : {});
 }
 // quem ainda não chegou segue os valores atuais; na chegada o valor fica gravado na linha
-const valFr = l => { if (l.ent) return { vh: +l.vh || 0, vd: +l.vd || 0 }; const v = freelaValores(); return { vh: v[l.funcao] || v.outro, vd: v.desloc }; };
+const valFr = l => { if (l.ent) return { vh: +l.vh || 0, vd: +l.vd || 0 }; const v = freelaValores(); return { vh: l.extra ? v.treino : (v[l.funcao] || v.outro), vd: v.desloc }; };
+const semDoDiaFr = dia => (((S.frDocs[semDoDia(dia)] || {}).semFreela) || {})[dia] || {};
 const prevFreela = l => { const p = minutosFreela(l.pEnt, l.pSai); const x = valFr(l); return p ? Math.round(p / 60 * x.vh * 100) / 100 + (l.desloc !== false ? x.vd : 0) : 0; };
 // o que a noite custa: o real de quem já chegou, o previsto (combinado) de quem ainda não chegou
 const somaNoite = ls => ls.reduce((a, l) => { const k = contaFreela(l); if (l.ent) a.real += k.total; else a.prev += prevFreela(l); return a; }, { real: 0, prev: 0 });
@@ -5031,10 +5049,10 @@ function telaFreelas() {
   dias.forEach((s, i) => {
     const ls = linhasDoDia(s); const t = somaNoite(ls); const dw = (vazio + i) % 7; const lua = luaDia[s];
     if (ls.length) { noites++; mesReal += t.real; mesPrev += t.prev; }
-    const nomes = ls.map(l => (l.nome || '').trim().split(' ')[0]).filter(Boolean);
+    const nomes = ls.map(l => (l.nome || '').trim().split(' ')[0]).filter(Boolean); const semF = Object.keys(semDoDiaFr(s)).length;
     h += `<button class="fc-dia ${dw === 0 || fer[s] ? 'ver' : ''} ${s === hoje ? 'hoje' : ''} ${ls.length ? 'tem' : ''} ${s < hoje ? 'passou' : ''}" data-a="frDia" data-c="${s}" title="${esc((fer[s] ? fer[s] + ' · ' : '') + (lua ? LUA_NOMES[lua.q] + ' às ' + hhmmDe(lua.dt) : ''))}">
       <span class="fc-num">${i + 1}</span>${lua ? `<span class="fc-lua">${luaSvg(lua.q, 13)}</span>` : ''}
-      ${ls.length ? `<span class="fc-info"><span class="fc-q">${ic('person')}${ls.length}</span><span class="fc-v">${t.real ? 'R$ ' + Math.round(t.real) : t.prev ? '≈' + Math.round(t.prev) : ''}</span></span>${nomes.length ? `<span class="fc-nomes">${esc(nomes.join(', '))}</span>` : ''}` : ''}</button>`;
+      ${ls.length ? `<span class="fc-info"><span class="fc-q">${ic('person')}${ls.length}</span><span class="fc-v">${t.real ? 'R$ ' + Math.round(t.real) : t.prev ? '≈' + Math.round(t.prev) : ''}</span></span>${nomes.length ? `<span class="fc-nomes">${esc(nomes.join(', '))}</span>` : ''}` : ''}${semF ? `<span class="fc-semf" title="Funções sem freela nesta noite">${ic('do_not_disturb_on')}${semF}</span>` : ''}</button>`;
   });
   const resto = (7 - (vazio + nDias) % 7) % 7; for (let i = 0; i < resto; i++) h += '<div class="fc-vazio"></div>';
   h += `</div><div class="fc-leg">${ic('person')} freelas da noite · R$ já trabalhado · ≈ combinado · em vermelho: domingos e feriados</div></div>`;
@@ -5051,7 +5069,7 @@ function telaFreelas() {
   // rodapé: a dinâmica de pagamento e os ciclos da lua do mês
   const luas = luasDoMes(ym);
   h += `<div class="fc-rodape"><div class="fc-r-t">Dinâmica de pagamento atual</div>
-    <div class="fr-valores"><span>Atendente <b>${R(v.atendente)}/h</b></span><span>Fritadeira <b>${R(v.fritadeira)}/h</b></span><span>Chapa <b>${R(v.chapa)}/h</b></span><span>+ <b>${R(v.desloc)}</b> de deslocamento por dia</span><span>+ 1 refeição</span>${pode ? `<button class="bt" data-a="frValores">${ic('edit')} Valores</button>` : ''}</div>
+    <div class="fr-valores"><span>Atendente <b>${R(v.atendente)}/h</b></span><span>Fritadeira <b>${R(v.fritadeira)}/h</b></span><span>Chapa <b>${R(v.chapa)}/h</b></span><span>+ <b>${R(v.desloc)}</b> de deslocamento por dia</span><span>+ 1 refeição</span><span>Extra de treino <b>${R(v.treino)}/h</b> + deslocamento + refeição</span>${pode ? `<button class="bt" data-a="frValores">${ic('edit')} Valores</button>` : ''}</div>
     <div class="fc-r-t">Ciclos da lua em ${MESES[m - 1].toLowerCase()}</div>
     <div class="fc-luas">${luas.map(x => `<span class="fc-l">${luaSvg(x.q, 18)}<span><b>${LUA_NOMES[x.q]}</b><small>${DIAS_DOM[x.dt.getDay()].slice(0, 3).toLowerCase()} ${ddmm(x.dia)} às ${hhmmDe(x.dt)}</small></span></span>`).join('')}</div>
     <p class="sub fc-r-txt">A lua dá uma volta completa em cerca de 29 dias e meio: nova, crescente, cheia e minguante, perto de 7 dias em cada fase. Na lua nova a noite é a mais escura; na cheia, a mais clara. Os horários são os de Brasília.</p></div>`;
@@ -5060,15 +5078,19 @@ function telaFreelas() {
 // linha de um freela na noite (dentro da janela do dia)
 function linhaFr(l, sem) {
   const k = contaFreela(l); const fn = (FREELA_FUNCOES.find(x => x[0] === l.funcao) || [, 'Freela'])[1]; const at = `data-id="${l.id}" data-s="${sem}"`;
-  return `<div class="fr-linha ${k.aberto ? 'aberto' : ''}">
-    <div class="fr-l1"><input class="inp fr-nome" list="frNomes" placeholder="Vaga aberta · nome do freela" value="${esc(l.nome)}" data-ch="frCampo" ${at} data-k="nome" autocomplete="off">
+  const notaK = 'frn_' + l.id, notaAb = (S.ui.frNota || {})[l.id], notaV = F[notaK] != null ? F[notaK] : (l.nota || '');
+  return `<div class="fr-linha ${k.aberto ? 'aberto' : ''} ${l.extra ? 'fr-extra' : ''}">
+    ${l.extra ? `<div class="fr-extra-t">${ic('school')} Extra · treino a ${R(valFr(l).vh)}/h</div>` : ''}
+    <div class="fr-l1"><input class="inp fr-nome" list="frNomes" placeholder="${l.extra ? 'Nome de quem vem treinar' : 'Vaga aberta · nome do freela'}" value="${esc(l.nome)}" data-ch="frCampo" ${at} data-k="nome" autocomplete="off">
     <select class="inp fr-fn" data-ch="frCampo" ${at} data-k="funcao">${FREELA_FUNCOES.map(([kk, ll]) => `<option value="${kk}" ${l.funcao === kk ? 'selected' : ''}>${ll}</option>`).join('')}</select>
     <button class="bt fr-x" data-a="frTirar" ${at} title="Tirar este freela">${ic('close')}</button></div>
     <div class="fr-l2"><span class="fr-rot">Combinado</span><input class="inp" type="time" value="${esc(l.pEnt)}" data-ch="frCampo" ${at} data-k="pEnt"><span class="fr-rot">às</span><input class="inp" type="time" value="${esc(l.pSai)}" data-ch="frCampo" ${at} data-k="pSai"></div>
     <div class="fr-l2"><span class="fr-rot">Real</span>${l.ent ? `<input class="inp" type="time" value="${esc(l.ent)}" data-ch="frCampo" ${at} data-k="ent">` : `<button class="bt verde" data-a="frMarca" ${at} data-c="ent">${ic('login')} Chegou</button>`}
     ${l.ent ? `<span class="fr-rot">às</span>` + (l.sai ? `<input class="inp" type="time" value="${esc(l.sai)}" data-ch="frCampo" ${at} data-k="sai">` : `<button class="bt" data-a="frMarca" ${at} data-c="sai">${ic('logout')} Saiu</button>`) : ''}</div>
     <div class="fr-l3"><label class="fr-ck"><input type="checkbox" ${l.desloc !== false ? 'checked' : ''} data-ch="frCheck" ${at} data-k="desloc"> Deslocamento</label><label class="fr-ck"><input type="checkbox" ${l.refeicao !== false ? 'checked' : ''} data-ch="frCheck" ${at} data-k="refeicao"> Refeição</label>
-    <span class="fr-conta">${l.ent ? (k.aberto ? `trabalhando desde ${esc(l.ent)}` : `${txtHoras(k.min)} × ${R(l.vh)}${k.desl ? ' + ' + R(k.desl) : ''} = <b>${R(k.total)}</b>`) : (k.prev ? `combinado ${txtHoras(k.prev)} ≈ <b>${R(prevFreela(l))}</b>` : `${esc(fn)} · ${R(valFr(l).vh)}/h`)}</span></div></div>`;
+    <span class="fr-conta">${l.ent ? (k.aberto ? `trabalhando desde ${esc(l.ent)}` : `${txtHoras(k.min)} × ${R(l.vh)}${k.desl ? ' + ' + R(k.desl) : ''} = <b>${R(k.total)}</b>`) : (k.prev ? `combinado ${txtHoras(k.prev)} ≈ <b>${R(prevFreela(l))}</b>` : `${esc(fn)} · ${R(valFr(l).vh)}/h`)}</span></div>${l.extra ? `
+    <button class="bt fr-nota-bt ${l.nota ? 'tem' : ''}" data-a="frNotaAbrir" data-id="${l.id}" aria-expanded="${!!notaAb}">${ic(notaAb ? 'expand_less' : 'edit_note')} Expectativas e análise${l.nota && !notaAb ? ' · escrito' : ''}</button>
+    ${notaAb ? `<textarea id="${notaK}" class="inp fr-nota" rows="5" data-f="${notaK}" data-ch="frNota" ${at} placeholder="No começo da noite: o que espero desta pessoa (o que vai treinar, o que observar).&#10;No fim: a análise da noite (como foi, se volta, em que função).">${esc(notaV)}</textarea><div class="sub fr-nota-s">Guarda sozinho quando sai da caixa.</div>` : ''}` : ''}</div>`;
 }
 function janelaDia(dia) {
   const sem = semDoDia(dia); if (!frOffs[sem]) assinarFreelas(Object.keys(frOffs).concat(sem));
@@ -5077,22 +5099,29 @@ function janelaDia(dia) {
   let h = `<div class="entre fd-cab"><h2 style="margin:0">${DIAS_DOM[diaDe(dia).getDay()]}, ${ddmm(dia)}</h2><button class="bt fr-x" data-a="fecharModal" title="Fechar">${ic('close')}</button></div>
     <div class="fd-info">${fer ? `<span class="fd-fer">${ic('event')} ${esc(fer)}</span>` : ''}<span>${luaSvg(lua.q, 16)} ${LUA_NOMES[lua.q]} desde ${ddmm(lua.desde)} · ${lua.ilum}% iluminada</span></div>
     <datalist id="frNomes">${nomes.map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
-  h += ls.length ? `<div class="fr-dia">${ls.map(l => linhaFr(l, sem)).join('')}</div>` : `<div class="sub fr-vazio">Ninguém escalado nesta noite. Use <b>Noite padrão</b> (chapa, fritadeira e atendente) ou acrescente um a um.</div>`;
+  const esc1 = ls.filter(l => !l.extra), ext = ls.filter(l => l.extra), semF = semDoDiaFr(dia);
+  h += `<div class="fr-semf"><span class="fr-rot">Sem freela hoje</span>${FREELA_BASE.map(fn => { const on = !!semF[fn]; const nm = (FREELA_FUNCOES.find(x => x[0] === fn) || [])[1]; return `<button class="chip ${on ? 'on' : ''}" data-a="frSem" data-c="${dia}" data-k="${fn}" aria-pressed="${on}" title="${on ? 'Marcado por ' + esc(semF[fn].por || '') : 'Ninguém contratado para esta função nesta noite'}">${ic(on ? 'check_box' : 'check_box_outline_blank')} ${esc(nm)}</button>`; }).join('')}</div>`;
+  h += esc1.length ? `<div class="fr-dia">${esc1.map(l => linhaFr(l, sem)).join('')}</div>` : `<div class="sub fr-vazio">Ninguém escalado nesta noite. Use <b>Noite padrão</b> (chapa, fritadeira e atendente) ou acrescente um a um${Object.keys(semF).length ? '; as funções marcadas como sem freela ficam de fora' : ''}.</div>`;
   h += `<div class="linha fr-add"><select class="inp" data-f="frFuncao">${FREELA_FUNCOES.map(([k, l]) => `<option value="${k}" ${(F.frFuncao || 'chapa') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <button class="bt pri" data-a="frAdd" data-c="${dia}">${ic('person_add')} Freela</button><button class="bt" data-a="frPadrao" data-c="${dia}" title="Chapa, fritadeira e atendente">${ic('event_repeat')} Noite padrão</button></div>`;
+  h += `<div class="secao-t fr-ext-t">${ic('school')} Extras de treino${ext.length ? ' · ' + ext.length : ''}</div>` + (ext.length ? `<div class="fr-dia">${ext.map(l => linhaFr(l, sem)).join('')}</div>` : `<div class="sub fr-vazio">Gente chamada para treinar: ${R(freelaValores().treino)}/h, deslocamento e refeição. Escolha a função acima e toque em Extra.</div>`) + `<div class="linha fr-add"><button class="bt" data-a="frExtra" data-c="${dia}">${ic('person_add')} Extra de treino</button></div>`;
   if (ls.length) h += `<div class="fd-total"><span>A pagar nesta noite</span><b>${R(t.real + t.prev)}</b>${t.prev && t.real ? `<small>${R(t.real)} já trabalhado + ${R(t.prev)} combinado</small>` : t.prev ? `<small>pelo horário combinado; acerta quando marcar a chegada e a saída</small>` : ''}</div>`;
   return h;
 }
 A.frMes = d => { const n = +d.c; if (!n) S.ui.frMes = null; else { const [y, m] = mesFreela().split('-').map(Number); const dt = new Date(y, m - 1 + n, 1); S.ui.frMes = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0'); } render(); };
 A.frDia = d => { const dia = d.c; abrirModal({ render: () => janelaDia(dia) }); };
 A.frAdd = d => { const dia = d.c; const fn = F.frFuncao || 'chapa'; return mudaFreelas(semDoDia(dia), c => { c.linhas.push(novaLinhaFr(c, fn, dia)); }); };
-A.frPadrao = d => { const dia = d.c; return mudaFreelas(semDoDia(dia), c => { let n = 0; ['chapa', 'fritadeira', 'atendente'].forEach(fn => { if (c.linhas.some(l => l.dia === dia && l.funcao === fn)) return; const ant = c.linhas.filter(l => l.funcao === fn && l.nome).slice(-1)[0]; c.linhas.push(novaLinhaFr(c, fn, dia, ant ? ant.nome : '')); n++; }); if (!n) { toast('A noite padrão já está escalada'); return false; } c.linhas.sort((a, b) => a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0); }); };
+A.frExtra = d => { const dia = d.c; const fn = F.frFuncao || 'chapa'; const id = uid().slice(0, 8); S.ui.frNota = Object.assign({}, S.ui.frNota, { [id]: true }); return mudaFreelas(semDoDia(dia), c => { c.linhas.push(Object.assign(novaLinhaFr(c, fn, dia, '', true), { id })); }); };
+A.frNotaAbrir = d => { S.ui.frNota = Object.assign({}, S.ui.frNota, { [d.id]: !(S.ui.frNota || {})[d.id] }); pintarModal(); };
+CH.frNota = (el, d) => { const val = el.value; return mudaLinhaFr(d.s, d.id, l => { l.nota = val; l.notaEm = agora(); l.notaPor = quem(); }); };
+A.frSem = d => { const dia = d.c, fn = d.k, t = agora(), eu = quem(); return mudaFreelas(semDoDia(dia), c => { c.semFreela = c.semFreela || {}; const x = c.semFreela[dia] = c.semFreela[dia] || {}; if (x[fn]) delete x[fn]; else x[fn] = { por: eu, em: t }; if (!Object.keys(x).length) delete c.semFreela[dia]; }); };
+A.frPadrao = d => { const dia = d.c; return mudaFreelas(semDoDia(dia), c => { let n = 0; const semF = ((c.semFreela || {})[dia]) || {}; FREELA_BASE.forEach(fn => { if (semF[fn] || c.linhas.some(l => l.dia === dia && l.funcao === fn && !l.extra)) return; const ant = c.linhas.filter(l => l.funcao === fn && l.nome).slice(-1)[0]; c.linhas.push(novaLinhaFr(c, fn, dia, ant ? ant.nome : '')); n++; }); if (!n) { toast('A noite padrão já está escalada'); return false; } c.linhas.sort((a, b) => a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0); }); };
 A.frTirar = d => { const l = ((S.frDocs[d.s] || {}).linhas || []).find(x => x.id === d.id); if (l && l.ent && !confirm('Este freela já tem chegada marcada. Tirar mesmo assim?')) return; return mudaFreelas(d.s, c => { c.linhas = c.linhas.filter(x => x.id !== d.id); }); };
 A.frMarca = d => mudaLinhaFr(d.s, d.id, l => { if (d.c === 'ent') Object.assign(l, valFr(Object.assign({}, l, { ent: '' }))); l[d.c] = hhmmAgora(); l[d.c + 'Por'] = quem(); });
 CH.frCampo = (el, d) => {
   const val = el.value.trim();
   return mudaLinhaFr(d.s, d.id, l => {
-    if (d.k === 'funcao') { l.funcao = val; if (!l.ent) l.vh = freelaValores()[val] || freelaValores().outro; return; }
+    if (d.k === 'funcao') { l.funcao = val; if (!l.ent) l.vh = l.extra ? freelaValores().treino : (freelaValores()[val] || freelaValores().outro); return; }
     l[d.k] = val;
   }).then(() => { if (d.k === 'nome' && val && !(cfg().freelaNomes || []).some(n => norm(n) === norm(val))) DB.mutate('config', 'main', c => { c.freelaNomes = (c.freelaNomes || []).concat(val).slice(-40); return c; }).catch(() => {}); });
 };
@@ -5106,13 +5135,13 @@ A.frPago = d => {
 };
 A.frValores = () => {
   if (!podeSensivel()) { toast('Só o sócio gestor muda os valores'); return; }
-  const v = freelaValores(); ['chapa', 'fritadeira', 'atendente', 'outro', 'desloc'].forEach(k => { F['frv_' + k] = String(v[k]).replace('.', ','); });
+  const v = freelaValores(); ['chapa', 'fritadeira', 'atendente', 'outro', 'treino', 'desloc'].forEach(k => { F['frv_' + k] = String(v[k]).replace('.', ','); });
   abrirModal({
     render: () => `<h2>Valores dos freelas</h2><p class="sub">Valem para as linhas novas. As que já existem guardam o valor do dia em que foram criadas (menos as que ainda não começaram, se a função mudar).</p>
-      ${campo('Chapa (R$ por hora)', 'frv_chapa', '20', 'decimal')}${campo('Fritadeira (R$ por hora)', 'frv_fritadeira', '16', 'decimal')}${campo('Atendente de mesa (R$ por hora)', 'frv_atendente', '15', 'decimal')}${campo('Outra função (R$ por hora)', 'frv_outro', '15', 'decimal')}${campo('Deslocamento (R$ por dia)', 'frv_desloc', '25', 'decimal')}
+      ${campo('Chapa (R$ por hora)', 'frv_chapa', '20', 'decimal')}${campo('Fritadeira (R$ por hora)', 'frv_fritadeira', '16', 'decimal')}${campo('Atendente de mesa (R$ por hora)', 'frv_atendente', '15', 'decimal')}${campo('Outra função (R$ por hora)', 'frv_outro', '15', 'decimal')}${campo('Extra de treino (R$ por hora)', 'frv_treino', '10', 'decimal')}${campo('Deslocamento (R$ por dia)', 'frv_desloc', '25', 'decimal')}
       <div class="linha"><button class="bt" data-a="fecharModal">Cancelar</button><button class="bt pri" data-a="okFrv">${ic('save')} Salvar</button></div>`,
     async okFrv() {
-      const n = {}; for (const k of ['chapa', 'fritadeira', 'atendente', 'outro', 'desloc']) { const x = +String(F['frv_' + k] || '').replace(',', '.'); if (!(x >= 0)) { toast('Valor inválido'); return; } n[k] = Math.round(x * 100) / 100; }
+      const n = {}; for (const k of ['chapa', 'fritadeira', 'atendente', 'outro', 'treino', 'desloc']) { const x = +String(F['frv_' + k] || '').replace(',', '.'); if (!(x >= 0)) { toast('Valor inválido'); return; } n[k] = Math.round(x * 100) / 100; }
       await DB.mutate('config', 'main', c => { c.freelaValores = n; c.logLoja = [{ t: agora(), quem: quem(), o: 'valores dos freelas: ' + Object.entries(n).map(([k, x]) => k + ' ' + x).join(', ') }].concat(c.logLoja || []).slice(0, 100); return c; });
       fecharModal(); toast('Valores salvos');
     }
@@ -6801,34 +6830,58 @@ A.cliEntrar = async () => {
   S.ui.feitoCli = nome; render();
   location.href = wa(cfg().whatsapp || WA_CASA, msgContaCli(S.mesaCli, nome));
 };
-// --- plaquinha da mesa: pedir a conta (v26, JP 29/11/2026) ---
-// "Um QR Code para pôr em plaquinhas nas mesas: quando me pedirem a conta, peço para lerem o QR e recebem a conta no
-// WhatsApp. Ao ler, pergunte a mesa e o nome." O cliente escolhe a mesa e diz o nome; o pedido entra em Contas para
-// enviar (base) e abre a conversa com a casa já escrita. JP baixa o PDF da conta (com a divisão) e manda à mão.
+// --- plaquinha da mesa: a conta na tela (v26 pedia pelo WhatsApp; v38 mostra a conta e o PDF) ---
+// v38 (JP, 05/12/2026): "invés de ir para o WhatsApp, prefiro que a pessoa tenha acesso ao PDF da conta: basta apontar
+// para o QR e ela vê a conta dela; só precisa dizer em que mesa está." O mesmo QR impresso (?v=conta) agora mostra a conta
+// da mesa na tela (itens, 10%, total, o que já foi pago e o que falta, a divisão por pessoas) e abre o PDF da conta.
+// Mesa juntada a outra (vinculo) mostra a conta da principal. A conta é só para conferir: o pagamento é com o atendente.
+let pqOff = null, pqId = ''; const PQ = { m: undefined };
+function pqOuvir(id) {
+  if (pqOff) { try { pqOff(); } catch (e) {} pqOff = null; }
+  pqId = id; PQ.m = undefined; if (!id) return;
+  pqOff = DB.listenDoc('mesas', id, m => {
+    if (m && m.vinculo && m.vinculo !== id) { pqOuvir(m.vinculo); return; }
+    S.mesas[id] = m || undefined; if (!m) delete S.mesas[id]; PQ.m = m || null; renderDados();
+  });
+}
 TELAS.conta = () => {
   const topo = `<div class="cli-topo"><div class="n">${esc(NOME_CURTO)}</div><div class="frase">${esc(FRASE)}</div></div>`;
   if (S.cfg === undefined) return topo + '<div class="carregando">Carregando…</div>';
-  const casa = cfg().whatsapp || WA_CASA; const n = cfg().mesas || 14; const sel = F.pqMesa || '';
-  if (S.ui.pqFeito) return topo + `<div class="pag-estreita"><div class="card" style="text-align:center"><h2>${ic('check_circle')} Pronto, ${esc(S.ui.pqFeito.nome)}!</h2><p>Mande a mensagem que abriu no WhatsApp: a conta da ${esc(S.ui.pqFeito.rot)} chega em seguida, na sua conversa com o Seu Trem.</p>
-    <a class="bt verde grande bloco" href="${esc(wa(casa, msgPlaquinha(S.ui.pqFeito.rot, S.ui.pqFeito.nome)))}">${ic('chat')} Abrir a conversa com o Seu Trem</a></div></div>`;
+  const n = cfg().mesas || 14; const sel = F.pqMesa || '';
   const mesas = []; for (let i = 1; i <= n; i++) mesas.push(String(i));
-  return topo + `<div class="pag-estreita"><div class="card"><h2 style="margin-top:0">${ic('receipt_long')} Sua conta no WhatsApp</h2>
+  const escolha = `<div class="card"><h2 style="margin-top:0">${ic('receipt_long')} Sua conta</h2>
     <p class="sub" style="margin-top:0">Em qual mesa vocês estão?</p>
     <div class="chips mesas-chips">${mesas.map(x => `<button class="chip ${sel === x ? 'on' : ''}" data-a="pqMesa" data-c="${x}">${x}</button>`).join('')}</div>
-    <div style="margin-top:14px">${campo('Seu nome', 'pqNome', '')}</div>
-    <button class="bt verde grande bloco" data-a="pqPedir" ${sel ? '' : 'disabled'}>${ic('chat')} Pedir a conta no WhatsApp</button>
-    <p class="sub" style="margin-bottom:0">A conta chega na sua conversa com o Seu Trem, com a divisão por pessoa. O pagamento é com o atendente, na maquininha ou no PIX.</p></div></div>`;
+    ${sel ? '' : '<p class="sub" style="margin-bottom:0">Toque no número da mesa e a conta aparece aqui, para conferir. O pagamento é com o atendente, na maquininha ou no PIX.</p>'}</div>`;
+  if (!sel) return topo + `<div class="pag-estreita">${escolha}</div>`;
+  const m = PQ.m;
+  if (m === undefined) return topo + `<div class="pag-estreita">${escolha}<div class="carregando">Buscando a conta da Mesa ${esc(sel)}…</div></div>`;
+  if (!m) return topo + `<div class="pag-estreita">${escolha}<div class="card vazio">A Mesa ${esc(sel)} não tem conta aberta agora. Confira o número da mesa ou chame o atendente.</div></div>`;
+  const val = itensValidos(m.itens); const cn = contaNum(m); const nD = S.ui.pqN || nDivMesa(m); const dv = divConta(m, nD);
+  const rot = m.label || rotuloMesa(pqId);
+  let h = `<div class="card pq-conta"><div class="entre"><h2 style="margin:0">${ic('receipt_long')} ${esc(rot)}</h2><button class="bt" data-a="pqTrocar">${ic('swap_horiz')} Outra mesa</button></div>
+    ${(m.nomes || []).length ? `<p class="sub" style="margin:4px 0 0">${esc(m.nomes.join(', '))}</p>` : ''}
+    ${m.comandas ? `<p class="sub">${ic('info')} Esta mesa tem contas separadas por pessoa: aqui aparece só o que está na conta da mesa. Peça ao atendente a sua parte.</p>` : ''}
+    <div class="pq-itens">${val.length ? agrupar(val).map(gr => `<div class="total-linha"><span>${esc(nomeGrupo(gr))}${descGrupo(gr).length ? `<br><span class="sub">${esc(descGrupo(gr).join(' · '))}</span>` : ''}</span><span>${R(gr.total)}</span></div>`).join('') : '<div class="sub">Nada lançado ainda.</div>'}</div>
+    <div class="total-linha"><span>Subtotal</span><span>${R(cn.tot)}</span></div>
+    <div class="total-linha"><span>10% (opcional)</span><span>${R(cn.dez)}</span></div>
+    <div class="total-linha forte"><span>Total com 10%</span><span>${R(cn.com)}</span></div>
+    ${cn.pago ? `<div class="total-linha"><span>Já pago</span><span>− ${R(cn.pago)}</span></div><div class="falta-conta"><span>FALTA</span><b>${R(cn.falta)}</b><small>sem 10%: ${R(cn.faltaSem)}</small></div>` : ''}
+    <div class="entre" style="margin:10px 0 6px;gap:8px;flex-wrap:nowrap"><span>Dividir por</span><span class="linha" style="flex:none;flex-wrap:nowrap"><button class="bt-ic borda" data-a="pqN" data-c="-1" aria-label="Menos pessoas">${ic('remove')}</button><b style="font-size:20px;min-width:24px;text-align:center">${nD}</b><button class="bt-ic borda" data-a="pqN" data-c="1" aria-label="Mais pessoas">${ic('add')}</button></span></div>
+    ${nD > 1 && cn.com > 0 ? `<div class="card" style="background:var(--azul-cl);border:0;padding:10px 12px;margin:0"><b>${R(dv.per)}</b> cada com 10% · ${R(dv.perSem)} sem${cn.pago && dv.falta > 0 ? `<div class="sub">${txtPagou(dv)} de ${nD} · próxima parte: <b>${R(dv.cada)}</b></div>` : ''}</div>` : ''}
+    <p class="sub">${esc(AVISO_10)}</p>
+    <button class="bt pri grande bloco" data-a="pqPdf">${ic('picture_as_pdf')} Ver a conta em PDF</button>
+    <p class="sub" style="margin-bottom:0;text-align:center">A conta é para conferir. O pagamento é com o atendente, na maquininha ou no PIX.</p></div>`;
+  return topo + `<div class="pag-estreita">${h}</div>`;
 };
-const msgPlaquinha = (rot, nome) => 'Oi, quero a conta 🙋 Estou na ' + rot + (nome ? ', sou ' + nome : '') + '.';
-A.pqMesa = d => { F.pqMesa = d.c; render(); };
-A.pqPedir = async () => {
-  const id = F.pqMesa; const nome = String(F.pqNome || '').trim(); if (!id) { toast('Escolha a mesa'); return; }
-  if (!nome) { toast('Diga o seu nome'); const el = document.getElementById('pqNome'); if (el) el.focus(); return; }
-  const rot = 'Mesa ' + id; const t = agora();
-  try { await DB.mutate('mesas', id, m => { if (!m) return undefined; m.clientes = (m.clientes || []).concat({ nome, tel: '', ts: t, pediuEm: t, plaquinha: true }); m.log = (m.log || []).concat({ t, quem: nome, o: 'pediu a conta pela plaquinha da mesa (WhatsApp)' }); return m; }); } catch (e) { console.warn(e); }
-  S.ui.pqFeito = { nome, rot }; render();
-  location.href = wa(cfg().whatsapp || WA_CASA, msgPlaquinha(rot, nome));
+A.pqMesa = d => {
+  F.pqMesa = d.c; S.ui.pqN = 0; pqOuvir(d.c); render();
+  // um registro só no histórico da mesa (não vai para Contas para enviar)
+  const t = agora(); DB.mutate('mesas', d.c, m => { if (!m || m.vinculo) return undefined; if ((m.log || []).some(l => /viu a conta pela plaquinha/.test(l.o) && t - l.t < 300000)) return undefined; m.log = (m.log || []).concat({ t, quem: 'cliente', o: 'viu a conta pela plaquinha da mesa' }); return m; }).catch(() => {});
 };
+A.pqTrocar = () => { F.pqMesa = ''; pqOuvir(''); render(); };
+A.pqN = d => { const m = PQ.m; if (!m) return; S.ui.pqN = Math.max(1, Math.min(40, (S.ui.pqN || nDivMesa(m)) + (+d.c))); render(); };
+A.pqPdf = () => { if (!PQ.m || !pqId) return; return pdfConta(pqId, '', S.ui.pqN || nDivMesa(PQ.m), { abrir: true }); };
 // --- página de pedido (delivery do WhatsApp) ---
 let CARRINHO = LS.get('st-carrinho', []);
 function salvarCarrinho() { LS.set('st-carrinho', CARRINHO); }
