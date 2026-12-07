@@ -167,12 +167,14 @@ window.CARDAPIO = (function () {
     Object.assign({ cod: 109, nome: 'Dupla de 900 ml', ab: 'DUPLA 900', preco: 70, cat: 'Combos do bar', ingredientes: '2 drinks de 900 ml, iguais ou diferentes: Belorihills ou Jorge Amado (whisky + R$ 10 cada). No Belorihills, anote destilado e sabor. Separado R$ 76 a 82.',
       grupos: [{ t: 'Qual o 1º drink?', ops: [{ n: 'Belorihills', ab: 'BELO', mais: 0 }, { n: 'Jorge Amado', ab: 'JORGE', mais: 0 }] }, { t: 'Qual o 2º drink?', ops: [{ n: 'Belorihills', ab: 'BELO', mais: 0 }, { n: 'Jorge Amado', ab: 'JORGE', mais: 0 }] }, { t: 'Algum com whisky?', ops: [{ n: 'Nenhum', ab: '', mais: 0 }, { n: '1 com whisky', ab: 'WHIS', mais: 10 }, { n: '2 com whisky', ab: '2WHIS', mais: 20 }] }] }, BAR),
     Object.assign({ cod: 110, nome: 'Dupla de Belorihills', ab: 'DUPLA BELO', preco: 40, cat: 'Combos do bar', ingredientes: '2 Belorihills de 500 ml, cada um com o destilado e o sabor que quiser. Separado R$ 46, economize R$ 6.',
-      grupos: [{ t: '1º Belorihills: qual destilado?', ops: DESTILADOS() }, { t: '1º Belorihills: qual sabor?', ops: SAB_SEM_MIX() }, { t: '2º Belorihills: qual destilado?', ops: DESTILADOS() }, { t: '2º Belorihills: qual sabor?', ops: SAB_SEM_MIX() }] }, BAR)
+      grupos: [{ t: '1º Belorihills: qual destilado?', ops: DESTILADOS() }, { t: '1º Belorihills: qual sabor?', ops: SAB_SEM_MIX() }, { t: '2º Belorihills: qual destilado?', ops: DESTILADOS() }, { t: '2º Belorihills: qual sabor?', ops: SAB_SEM_MIX() }] }, BAR),
+    // Payol (JP, 05 e 07/12/2026): cigarro de palha, R$ 3 a unidade; só no salão (fora do link do WhatsApp), sai no card do bar. Custo: JP informa.
+    Object.assign({ cod: 111, nome: 'Payol', ab: 'PAYOL', preco: 3, cat: 'Tabacaria', ingredientes: 'Cigarro de palha, vendido por unidade. Só no salão.' }, BAR, { tipo: 'simples', soSalao: true })
   ];
   // Ajustes de 24/11/2026 (cardápio de Bebidas e Sobremesas A3). Se a base já gravou a própria lista (config.extras),
   // o app aplica estes ajustes por cima dela até a próxima edição na base, que os grava de vez (app.js, aplicarAjustesExtras).
   // set: campos que mudam num item existente; novo: item que entra se ainda não houver o código.
-  const EXTRAS_AJUSTES = [{ id: 'bebidas-a3-2026-11-24', set: { 91: ['nome', 'ingredientes'], 93: ['nome', 'ingredientes'], 107: ['ingredientes', 'grupos'], 85: ['ingredientes'], 86: ['ingredientes'], 87: ['ingredientes'] }, novo: [88, 89, 108, 109, 110] }];
+  const EXTRAS_AJUSTES = [{ id: 'bebidas-a3-2026-11-24', set: { 91: ['nome', 'ingredientes'], 93: ['nome', 'ingredientes'], 107: ['ingredientes', 'grupos'], 85: ['ingredientes'], 86: ['ingredientes'], 87: ['ingredientes'] }, novo: [88, 89, 108, 109, 110] }, { id: 'payol-2026-12-07', novo: [111] }];
 
   const QUESADILLAS = ['Bolonhesa', 'Shimeji Teriyaki'];
   const AB_QUESA = { Bolonhesa: 'QS', 'Shimeji Teriyaki': 'QD' };
