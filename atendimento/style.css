@@ -1522,3 +1522,48 @@ svg.lua{display:inline-block;vertical-align:-2px;flex:none}
 .menu-lat .ml-item > span:not(.ms):not(.badge){flex:1}
 .menu-lat .ml-pe{margin-top:auto;padding:12px 14px 4px;color:var(--txt2);font-size:13px;display:flex;align-items:center;gap:6px;border-top:1px solid var(--borda)}
 @media(max-width:560px){.topo .quem .longo{display:none}}
+
+/* ===== v40 (JP, 08/12/2026) ===== */
+/* faixa de versão nova: no alto, abaixo das janelas (não cobre o botão de uma janela aberta) */
+.versao-nova{position:fixed;z-index:45;top:calc(8px + env(safe-area-inset-top));left:8px;right:8px;max-width:520px;margin:0 auto;display:flex;align-items:center;gap:10px;background:var(--sup);border:1px solid var(--azul);border-radius:14px;padding:8px 8px 8px 14px;box-shadow:0 6px 24px rgba(32,33,36,.25)}
+.versao-nova .ms{color:var(--azul)}
+.versao-nova .vn-t{flex:1;min-width:0;font-weight:500}
+/* demanda da chapa: o que chegou desde a última olhada acende em laranja */
+.pa-t.tem-novo{border-color:var(--laranja);box-shadow:0 0 0 3px rgba(232,113,10,.35)}
+.pa-t.tem-novo .pa-n{color:var(--laranja)}
+.pa-era{display:block;font-size:13px;font-weight:700;color:var(--laranja)}
+.pa-chegou{display:flex;align-items:stretch;gap:10px;background:var(--laranja-cl);border:2px solid var(--laranja);border-radius:14px;padding:8px 8px 8px 12px;margin-bottom:10px}
+.pa-ch-t{display:flex;align-items:center;gap:6px;flex:none;max-width:130px;font-weight:900;font-size:14px;line-height:1.15;text-transform:uppercase;letter-spacing:.03em;color:var(--laranja)}
+.pa-ch-t .ms{font-size:26px;animation:pa-pulsa 1.6s ease-in-out infinite}
+.pa-novos{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;justify-content:center}
+.pa-novo{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;font-size:17px}
+.pa-novo>b{font-size:18px}
+.pa-ha{font-size:13px;color:#5F6368}
+.pa-d{display:inline-block;border-radius:8px;padding:2px 8px;font-weight:900;font-size:16px;background:#fff;border:2px solid var(--laranja);color:#3c2a00}
+.pa-vi{flex:none;border:0;border-radius:12px;background:var(--laranja);color:#fff;font:inherit;font-weight:900;font-size:20px;letter-spacing:.06em;min-width:84px;padding:0 14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer}
+.pa-vi .ms{font-size:28px}
+.painel.compacta .pa-novo{font-size:14px}.painel.compacta .pa-d{font-size:13px}.painel.compacta .pa-vi{font-size:16px;min-width:64px}
+@media(max-width:820px){.pa-chegou{flex-wrap:wrap}.pa-ch-t{max-width:none;width:100%}.pa-vi{width:100%;flex-direction:row;min-height:48px}.pa-novo{font-size:14px}.pa-d{font-size:13px}}
+/* card da cozinha: o resto do pedido (bar e doces), discreto */
+.kc .kjunto{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;border-top:2px dashed #dadce0;padding-top:6px}
+.kc .kj-t{display:inline-flex;align-items:center;gap:3px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#5F6368}
+.kc .kj-t .ms{font-size:16px}
+.kc .kj-i{display:inline-flex;align-items:center;gap:2px;background:#f1f3f4;border-radius:6px;padding:2px 7px;font-size:15px;font-weight:700;color:#3c4043;text-transform:uppercase}
+.kc .kj-i.ok{background:var(--verde-cl);color:var(--verde)}
+.kc .kj-i .ms{font-size:16px}
+/* evolução do mês (aba Noite) */
+.gm-rola{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:4px 0 8px}
+.gm{display:block;width:100%;height:auto}
+.gm-grade{stroke:#e8eaed;stroke-width:1}
+.gm-base{stroke:#bdc1c6;stroke-width:1}
+.gm-eixo{font-size:12px;fill:#80868b}
+.gm-x{font-size:14px;fill:#3c4043;text-anchor:middle}
+.gm-x2{font-size:12px;fill:#80868b;text-anchor:middle}
+.gm-val{font-size:14px;font-weight:700;fill:#202124;text-anchor:middle}
+.gm-col:hover rect[fill="transparent"]{fill:rgba(26,115,232,.06)}
+.gm-leg{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:#3c4043;margin:12px 0 0}
+.gm-leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.gm-pontos{background:#e8f0fe;border-radius:14px;padding:12px 14px;margin:12px 0 4px}
+.gm-pt-t{display:flex;align-items:center;gap:6px;font-weight:700;color:var(--azul);margin-bottom:6px}
+.gm-pontos ul{margin:0 0 6px;padding-left:20px}
+.gm-pontos li{margin:4px 0;line-height:1.4}

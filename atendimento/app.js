@@ -538,7 +538,7 @@ function pintar() {
   const app = $('#app');
   // v39: com a janela aberta (fora da TV), só a janela se atualiza; a tela de trás repinta quando ela fecha
   if (MODAL && prendeFundo() && app.firstElementChild) {
-    const sj = SUJO; SUJO = false; FUNDO_PEND = true; pintarModal(!sj);
+    SUJO = false; FUNDO_PEND = true; pintarModal(true); // v40: dado novo espera o toque e não repinta o que não mudou
     if (DEPOIS.length) { const fs = DEPOIS.splice(0); fs.forEach(f => f()); }
     SIG = sigTempo(); return;
   }
@@ -553,7 +553,7 @@ function pintar() {
     const lados = {}; app.querySelectorAll('[data-rola]').forEach(el => { lados[el.dataset.rola] = el.scrollLeft; });
     app.innerHTML = html; ULT_HTML = html; nova = true;
     app.querySelectorAll('[data-rola]').forEach(el => { const x = lados[el.dataset.rola]; if (x) el.scrollLeft = x; });
-    if (MODAL) pintarModal(!sujo);
+    if (MODAL) pintarModal(true);
     if (foco) { const el = document.getElementById(foco.id); if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(foco.s, foco.e); } catch (e) {} } }
     window.scrollTo(0, rolagem);
   } else if (MODAL) pintarModal(true);
@@ -1109,25 +1109,43 @@ function soltarRolagem() {
   if (ROLAGEM_PRESA == null) return; const y = ROLAGEM_PRESA; ROLAGEM_PRESA = null;
   const b = document.body.style; b.position = ''; b.top = ''; b.left = ''; b.right = ''; b.width = ''; window.scrollTo(0, y);
 }
-function abrirModal(m) { MODAL = m; document.documentElement.classList.add('com-modal'); prenderRolagem(); pintarModal(); }
+let NMODAL = 0;
+function abrirModal(m) { m._n = ++NMODAL; MODAL = m; document.documentElement.classList.add('com-modal'); prenderRolagem(); pintarModal(); }
 function fecharModal() {
-  if (MODAL) fechouEm = agora(); MODAL = null; $('#modal').innerHTML = ''; document.documentElement.classList.remove('com-modal'); soltarRolagem();
+  if (MODAL) fechouEm = agora(); MODAL = null; clearTimeout(timerModal); $('#modal').innerHTML = ''; document.documentElement.classList.remove('com-modal'); soltarRolagem();
   if (FUNDO_PEND) { FUNDO_PEND = false; SUJO = true; render(); }
 }
-// soSeMudou: pintura vinda de uma mudança de dados; só troca a janela se o desenho mudou (o toque no meio não se perde)
+// v40 (JP, 07/12/2026, iPhone): "não consigo clicar no botão de registrar pagamento", "a tela inteira congelava". Na noite
+// cheia, cada pedido, item feito ou mesa mexida repintava a janela da conta inteira: o QR do PIX era gerado de novo (pesado
+// no iPhone) e o botão era trocado por outro no meio do toque, que se perdia. Agora: (1) pintura vinda dos dados espera o
+// dedo sair da tela e a rolagem parar; (2) só o miolo da janela se troca (a rolagem continua onde estava); (3) o QR já
+// desenhado é reaproveitado quando o PIX não mudou; (4) desenho igual não mexe em nada.
+let TOQUE_MODAL = false, TOQUE_ATE = 0, ROLOU_EM = 0, timerModal = null;
+const dentroModal = e => !!(e.target && e.target.closest && e.target.closest('#modal'));
+['touchstart', 'pointerdown'].forEach(t => document.addEventListener(t, e => { if (dentroModal(e)) TOQUE_MODAL = true; }, { capture: true, passive: true }));
+['touchend', 'touchcancel', 'pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, () => { if (TOQUE_MODAL) { TOQUE_MODAL = false; TOQUE_ATE = agora() + 500; } }, { capture: true, passive: true }));
+document.addEventListener('scroll', e => { if (dentroModal(e)) ROLOU_EM = agora(); }, { capture: true, passive: true });
+const modalOcupado = () => TOQUE_MODAL || agora() < TOQUE_ATE || agora() - ROLOU_EM < 450;
+// soSeMudou: pintura vinda de uma mudança de dados; só troca a janela se o desenho mudou e ninguém está tocando nela
 function pintarModal(soSeMudou) {
   if (!MODAL) return;
+  const cx = $('#modal .caixa'), mesma = !!(cx && +cx.dataset.n === MODAL._n);
+  if (soSeMudou && mesma && modalOcupado()) { clearTimeout(timerModal); timerModal = setTimeout(() => pintarModal(true), 300); return; }
   const corpo = MODAL.render();
-  if (soSeMudou && corpo === MODAL._ult && $('#modal .caixa')) return;
+  if (mesma && corpo === MODAL._ult) return;
   MODAL._ult = corpo;
   const a = document.activeElement; let foco = null;
   if (a && a.id && $('#modal').contains(a)) foco = { id: a.id, s: a.selectionStart, e: a.selectionEnd };
-  const cx = $('#modal .caixa'); const sc = cx ? cx.scrollTop : 0;
-  $('#modal').innerHTML = `<div class="fundo" data-a="fundoModal"><div class="caixa${MODAL.largo ? ' largo' : ''}">${corpo}</div></div>`;
-  const ncx = $('#modal .caixa'); if (ncx) ncx.scrollTop = sc;
+  const qrs = {}; if (mesma) cx.querySelectorAll('[data-qr]').forEach(el => { if (el.dataset.feito === el.dataset.qr && el.firstChild) qrs[el.dataset.qr] = [...el.childNodes]; });
+  const cls = 'caixa' + (MODAL.largo ? ' largo' : '');
+  if (mesma) { const sc = cx.scrollTop; cx.className = cls; cx.innerHTML = corpo; cx.scrollTop = sc; }
+  else $('#modal').innerHTML = `<div class="fundo" data-a="fundoModal"><div class="${cls}" data-n="${MODAL._n}">${corpo}</div></div>`;
   if (foco) { const el = document.getElementById(foco.id); if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(foco.s, foco.e); } catch (e) {} } }
   else if (MODAL.foco) { const el = document.getElementById(MODAL.foco); MODAL.foco = null; if (el) el.focus(); }
-  document.querySelectorAll('#modal [data-qr]').forEach(el => { el.innerHTML = ''; desenharQR(el, el.dataset.qr); });
+  document.querySelectorAll('#modal [data-qr]').forEach(el => {
+    const v = qrs[el.dataset.qr]; if (v) { el.append(...v); delete qrs[el.dataset.qr]; } else { el.innerHTML = ''; desenharQR(el, el.dataset.qr); }
+    el.dataset.feito = el.dataset.qr;
+  });
 }
 function pedirPIN(titulo, papeis, cb) {
   F.pinM = '';
@@ -2767,7 +2785,10 @@ function cardCozinha(c) {
     }
   });
   h += '</div>';
-  if (ag) h += `<div class="aviso-pg">${ic('hourglass_top')} Aguardando pagamento<small>a base confirma e o tempo começa</small></div>`;
+  // v40 (JP, 08/12/2026): "pra chapa chegam todos os pedidos: que apareça o pedido completo, brownie, alfajor e bebidas
+  // também". Os itens do bar do mesmo pedido aparecem no card, discretos, com o ✓ quando o bar já fez.
+  const junto = juntoNoPedido(c);
+  if (junto.length) h += `<div class="kjunto"><span class="kj-t">${ic('local_bar')} junto no pedido</span>${junto.map(x => `<span class="kj-i${x.ok ? ' ok' : ''}">${x.ok ? ic('check') : ''}${esc(x.l.ab || x.l.nome)}</span>`).join('')}</div>`;  if (ag) h += `<div class="aviso-pg">${ic('hourglass_top')} Aguardando pagamento<small>a base confirma e o tempo começa</small></div>`;
   else {
     if (c.pgPendente) h += `<div class="linha"><span class="tag aviso">pagamento a confirmar na base</span></div>`;
     if (!div) { if (!c.naLeva) h += `<button class="kleva" data-a="levaTodos" title="Juntar o que chegou ao que está sendo feito">${ic('add')} JUNTAR À PRODUÇÃO</button>`; }
@@ -2779,7 +2800,17 @@ function cardCozinha(c) {
   h += `<div class="kmove"><button data-a="mover" data-id="${c.id}" data-c="-1" title="Adiantar">${ic('arrow_back')}</button><button data-a="notaCard" data-id="${c.id}" title="Nota ou detalhe no pedido">${ic('edit_note')}</button><button data-a="addFaltou" data-id="${c.id}" title="Acrescentar um item que faltou">${ic('playlist_add')}</button><button data-a="mover" data-id="${c.id}" data-c="1" title="Atrasar">${ic('arrow_forward')}</button></div></div>`;
   return h;
 }
-// ================= leva de produção (JP, 24/11/2026) =================
+// Itens do bar do mesmo pedido: mesmo refId (a mesa ou o delivery); no salão, o mesmo envio (criados juntos, até 15 s)
+function juntoNoPedido(c) {
+  if (!c.refId) return [];
+  const perto = x => c.origem !== 'salao' || Math.abs((x.criadoEm || 0) - (c.criadoEm || 0)) < 15000;
+  const out = [];
+  S.cards.filter(x => x.setor === 'bar' && x.refId === c.refId && !x.despachadoEm && noiteDoCard(x) && perto(x)).forEach(b => {
+    const fl = b.feitos || {};
+    (b.blocos || []).forEach((bl, bi) => (bl.linhas || []).forEach((l, li) => out.push({ l, ok: b.status === 'feito' || !!fl[bi + '-' + li] })));
+  });
+  return out;
+}// ================= leva de produção (JP, 24/11/2026) =================
 // O painel mostra o que a leva da vez pede: proteínas de grão de bico e de soja, recheios de iscas, bacon de shitake,
 // onion rings dos burguers, porções de onion e as fritas P, M e G.
 // Leva livre (v27, JP 29/11/2026): saiu o teto de 10 burguers. Quem está na chapa põe e tira quantos pedidos quiser;
@@ -2873,18 +2904,32 @@ function autoPainel() {
   const f = filaDe('cozinha'); if (levaAtual(f).length) return; const es = levaEspera(f); if (!es.length) return;
   autoPainelEm = agora(); poeNaLeva(es).catch(() => {});
 }
+// v40 (JP, 08/12/2026): "entender com um olhar exatamente o que foi adicionado à demanda de insumos da última olhada
+// para esta". O número grande é a DEMANDA TODA (o que está sendo feito + o que acabou de chegar). O que chegou desde a
+// última olhada acende em laranja: o selo +N, o "era 3" embaixo do número e a faixa "Chegou" com cada pedido e o que
+// ele trouxe. A última olhada é o toque em VI (ou o FEITO de um pedido): o laranja apaga e tudo vira demanda normal.
+// Por baixo segue a marca da leva (naLeva): visto = na leva; chegou = em espera (frituras e base contam igual).
+const PA_T = [['burg', 'lunch_dining', 'hambúrgueres', 'burguer'], ['gb', 'grain', 'grão de bico', 'grão de bico'], ['soja', 'eco', 'soja', 'soja'], ['protX', 'add_circle', 'proteína extra', 'prot. extra'],
+  ['isca', 'shimeji', 'recheios de isca', 'recheio de isca'], ['iscaP', 'shimeji', 'porções de iscas', 'porção de iscas'], ['bacon', 'bakery_dining', 'bacon de shitake', 'bacon'],
+  ['oniB', 'donut_large', 'onions nos burguers', 'onion no burguer'], ['oniP', 'donut_small', 'porções de onion', 'porção de onion'],
+  ['P', 'fastfood', 'fritas P', 'fritas P'], ['M', 'fastfood', 'fritas M', 'fritas M'], ['G', 'fastfood', 'fritas G', 'fritas G'],
+  ['quesa', 'layers', 'quesadillas', 'quesadilla'], ['cogu', 'nature', 'cogumelos', 'cogumelo']];
+function somaPainel(cards) { const x = somaLeva(cards), s = somaFila(cards); x.quesa = s.quesadilla; x.cogu = s.cogumelo; return x; }
 function telaPainel(fila, compacta) {
   const atual = levaAtual(fila), espera = levaEspera(fila);
   if (!atual.length && !espera.length) return '';
-  const a = somaLeva(atual), e = somaLeva(espera), sa = somaFila(atual), se = somaFila(espera);
-  const T = [['burg', 'lunch_dining', 'hambúrgueres', a.burg, e.burg], ['gb', 'grain', 'grão de bico', a.gb, e.gb], ['soja', 'eco', 'soja', a.soja, e.soja], ['protX', 'add_circle', 'proteína extra', a.protX, e.protX],
-    ['isca', 'shimeji', 'recheios de isca', a.isca, e.isca], ['iscaP', 'shimeji', 'porções de iscas', a.iscaP, e.iscaP], ['bacon', 'bakery_dining', 'bacon de shitake', a.bacon, e.bacon],
-    ['oniB', 'donut_large', 'onions nos burguers', a.oniB, e.oniB], ['oniP', 'donut_small', 'porções de onion', a.oniP, e.oniP],
-    ['P', 'fastfood', 'fritas P', a.P, e.P], ['M', 'fastfood', 'fritas M', a.M, e.M], ['G', 'fastfood', 'fritas G', a.G, e.G],
-    ['quesa', 'layers', 'quesadillas', sa.quesadilla, se.quesadilla], ['cogu', 'nature', 'cogumelos', sa.cogumelo, se.cogumelo]].filter(t => t[3] || t[4]);
-  const tile = ([k, i1, rot, v, p]) => `<div class="pa-t pa-${k}${v ? '' : ' so-novo'}">${ic(i1)}<b class="pa-n">${v}</b>${p ? `<button class="pa-mais" data-a="levaTodos" title="Acabou de chegar: toque para juntar ao que está sendo feito">+${p}</button>` : ''}<span class="pa-l">${rot}</span></div>`;
-  return `<div class="painel${compacta ? ' compacta' : ''}"><div class="pa-cab"><span class="pa-tit">${ic('skillet')} Produção agora</span><span class="sub">${atual.length} ${atual.length === 1 ? 'pedido' : 'pedidos'} sendo feitos</span>
-      ${espera.length ? `<button class="pa-juntar" data-a="levaTodos">${ic('add_circle')} Chegou ${espera.length === 1 ? '1 pedido' : espera.length + ' pedidos'} · tocar para juntar</button>` : ''}<span style="flex:1"></span><span class="pa-leg"><b>número</b> = sendo feito · <span class="pa-mais mini">+N</span> = acabou de chegar · FEITO desconta</span></div>
+  const a = somaPainel(atual), e = somaPainel(espera);
+  const T = PA_T.filter(([k]) => a[k] || e[k]);
+  const tile = ([k, i1, rot]) => { const v = a[k] + e[k], p = e[k];
+    return `<div class="pa-t pa-${k}${p ? ' tem-novo' : ''}">${ic(i1)}<b class="pa-n">${v}</b>${p ? `<button class="pa-mais" data-a="levaTodos" title="Chegou desde a última olhada: toque em VI">+${p}</button>` : ''}<span class="pa-l">${rot}${p ? `<small class="pa-era">era ${a[k]}</small>` : ''}</span></div>`; };
+  // a faixa do que chegou: o mais novo primeiro, cada pedido com o que ele somou à demanda
+  const novos = espera.slice().sort((x, y) => (cardInicio(y) || 0) - (cardInicio(x) || 0)).map(c => {
+    const d = somaPainel([c]); const ch = PA_T.filter(([k]) => d[k]).map(([k, , , curto]) => `<span class="pa-d pa-${k}">+${d[k]} ${curto}</span>`).join('');
+    const t0 = cardInicio(c) || c.criadoEm;
+    return `<div class="pa-novo"><b>${esc(String(c.ref || '').split(' · ')[0])}</b><span class="pa-ha" data-min="${t0}">${minDesde(t0)} min</span>${ch || '<span class="sub">só itens sem insumo da chapa</span>'}</div>`;
+  }).join('');
+  return `<div class="painel${compacta ? ' compacta' : ''}${espera.length ? ' com-novo' : ''}"><div class="pa-cab"><span class="pa-tit">${ic('skillet')} Demanda da chapa</span><span class="sub">${atual.length + espera.length} ${atual.length + espera.length === 1 ? 'pedido' : 'pedidos'} abertos</span><span style="flex:1"></span><span class="pa-leg"><b>número</b> = tudo o que falta fazer · <span class="pa-mais mini">+N</span> = chegou desde a última olhada · FEITO desconta</span></div>
+    ${espera.length ? `<div class="pa-chegou"><div class="pa-ch-t">${ic('notifications_active')} Chegou desde a última olhada</div><div class="pa-novos">${novos}</div><button class="pa-vi" data-a="levaTodos">${ic('visibility')} VI</button></div>` : ''}
     <div class="pa-grade">${T.map(tile).join('')}</div></div>`;
 }
 // Gravação por transação (DB.mutate): aparece na tela na hora mesmo com o canal ao vivo travado (R61)
@@ -3972,7 +4017,7 @@ function telaNoite() {
       ${Object.entries(formas).map(([k, v]) => `<div class="kpi"><div class="v">${R(v)}</div><div class="l">${esc(k)}</div></div>`).join('')}</div>
       <p class="sub" style="margin:10px 0 0">iFood entra pelo preço do cardápio (referência); o valor real e as taxas ficam na planilha de Gestão do iFood. O 10% está dentro do total da NFC-e até a contadora responder.</p>`)}
     ${caixaRel('vendas', 'receipt_long', 'Vendas da noite · notas', `<span class="tag ${nl.feitas === nl.total && nl.total ? 'ok' : 'cinza'}">${nl.feitas} de ${nl.total} notas</span>`, telaVendasNota(vs), 'nao-imprimir')}
-    ${telaRanking()}${telaComparativo()}`;
+    ${telaMes()}${telaRanking()}${telaComparativo()}`;
   // a tabela das vendas fica só no papel (Imprimir / PDF); na tela, a lista das vendas acima
   const impressao = `<div class="card so-imprimir" style="overflow-x:auto"><table class="tab"><tr><th>Hora</th><th>Venda</th><th>Itens</th><th class="n">Subtotal</th><th class="n">10%</th><th class="n">Total NFC-e</th><th>Pagamentos</th></tr>
     ${vs.map(v => `<tr><td>${hora(v.fechadaEm)}</td><td><span class="tag ${v.canal}">${v.canal === 'salao' ? 'salão' : v.canal}</span>${v.marca === 'ladob' ? ' <span class="tag ladob">Lado B</span>' : ''}<br>${esc(v.ref)}${v.nomes && v.nomes.length ? '<br><span class="sub">' + esc(v.nomes.join(', ')) + '</span>' : ''}</td>
@@ -3985,7 +4030,7 @@ function telaNoite() {
 // --- caixas do relatório (ETAPA 3, JP 29/11/2026): título sempre à vista, conteúdo no toque. O que está aberto mora em
 // S.ui.relCx (a tela repinta a cada venda nova e a caixa aberta continua aberta). O corpo vai sempre no HTML, escondido,
 // para o Imprimir / PDF sair com tudo.
-const REL_CX = ['numeros', 'vendas', 'ranking', 'comparativo', 'ia', 'consumo', 'garcons', 'pix', 'ocorr', 'regras'];
+const REL_CX = ['numeros', 'vendas', 'mes', 'ranking', 'comparativo', 'ia', 'consumo', 'garcons', 'pix', 'ocorr', 'regras'];
 function caixaRel(k, icone, titulo, resumo, corpo, cls) {
   const ab = !!(S.ui.relCx || {})[k];
   return `<section class="rel-cx ${ab ? 'aberta' : ''} ${cls || ''}"><button class="rel-cx-t" data-a="relCx" data-c="${k}" aria-expanded="${ab}"><span class="ms rel-cx-ic">${icone}</span><span class="rel-cx-nome">${titulo}</span>${resumo ? `<span class="rel-cx-res">${resumo}</span>` : ''}<span class="ms rel-cx-seta">expand_more</span></button><div class="rel-cx-corpo">${corpo}</div></section>`;
@@ -3999,6 +4044,105 @@ function linhaRel(o) {
 }
 const linhaDet = (k, v) => v === '' || v == null ? '' : `<div class="total-linha"><span class="sub">${k}</span><span style="text-align:right">${v}</span></div>`;
 
+// ================= evolução do mês (v40, JP 08/12/2026) =================
+// "No painel noite, um gráfico da evolução de vendas do mês anterior: vendas por dia, semana, horários, um gráfico
+// informativo que indique pontos para testar algo diferente no mês atual." A conta é a dos produtos que a cozinha e o
+// bar fizeram (cada peça vendida: no combo, o hambúrguer, as fritas e a bebida contam cada um no seu setor), tirada do
+// ranking de cada noite (ranking/<noite>.prod). Novembro começa em 23/11, quando o sistema entrou. O horário é o da
+// abertura da mesa (ou da chegada do pedido): é estimativa da hora em que o pedido foi feito.
+const COR_COZ = '#1A73E8', COR_BAR = '#12A4AF'; // validadas (dataviz: CVD ΔE 17,5; normal 17,8)
+const ymDe = dia => dia.slice(0, 7);
+const MESES_L = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const rotMes = ym => MESES_L[+ym.slice(5, 7) - 1] + ' de ' + ym.slice(0, 4);
+function mesAntes(ym) { const [y, m] = ym.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; }
+// semana da casa: de quarta a segunda (terça fechado); a chave é a quarta
+function quartaDe(dia) { const [y, m, d] = dia.split('-').map(Number); const dt = new Date(y, m - 1, d, 12); const volta = (dt.getDay() - 3 + 7) % 7; return addDias(dia, -volta); }
+// dia -> { coz, bar, h: { hora: [coz, bar] } }, só das noites com a contagem nova (versão 3)
+function prodDias() {
+  const id = S.ui.noiteVer || noiteId(); const out = {};
+  (S.rank || []).filter(r => r.tipo !== 'hist' && r.id !== id).concat([rankDoc(id, S.vendas)]).forEach(r => {
+    if (!r.dia || !r.prod || !(r.prod.coz + r.prod.bar)) return;
+    const o = out[r.dia] = out[r.dia] || { coz: 0, bar: 0, h: {} }; o.coz += r.prod.coz; o.bar += r.prod.bar;
+    Object.entries(r.prod.h || {}).forEach(([h, v]) => { const x = o.h[h] = o.h[h] || [0, 0]; x[0] += +v[0] || 0; x[1] += +v[1] || 0; });
+  });
+  return out;
+}
+// barras empilhadas (cozinha embaixo, bar em cima), SVG puro; o rótulo de valor só no maior e no menor
+function grafBarras(cols, alt) {
+  if (!cols.length) return '<div class="sub">Sem dados.</div>';
+  const H = alt || 200, top = 22, base = H - 36, n = cols.length, W = Math.max(560, n * 34), passo = W / n, bw = Math.max(10, Math.min(40, passo * .6));
+  const tots = cols.map(c => c.c + c.b), mx = Math.max(1, ...tots), mxI = tots.indexOf(Math.max(...tots));
+  const vivos = tots.filter(x => x > 0), mnI = vivos.length > 2 ? tots.indexOf(Math.min(...vivos)) : -1;
+  const esc_ = v => (base - top) * v / mx;
+  const grade = [.5, 1].map(f => `<line x1="0" x2="${W}" y1="${base - (base - top) * f}" y2="${base - (base - top) * f}" class="gm-grade"/><text x="2" y="${base - (base - top) * f - 3}" class="gm-eixo">${Math.round(mx * f)}</text>`).join('');
+  const barras = cols.map((c, i) => {
+    const x = i * passo + (passo - bw) / 2, hc = esc_(c.c), hb = esc_(c.b), t = c.c + c.b;
+    const yb = base - hc - (hb && hc ? 2 : 0) - hb;
+    const topoC = !hb; // o segmento de cima leva a ponta arredondada
+    const seg = (y, h, cor, arred) => h <= 0 ? '' : arred ? `<path d="M${x},${y + h}V${y + Math.min(4, h)}Q${x},${y} ${x + Math.min(4, bw / 2)},${y}H${x + bw - Math.min(4, bw / 2)}Q${x + bw},${y} ${x + bw},${y + Math.min(4, h)}V${y + h}Z" fill="${cor}"/>` : `<rect x="${x}" y="${y}" width="${bw}" height="${h}" fill="${cor}"/>`;
+    const rot = (i === mxI || i === mnI) && t ? `<text x="${x + bw / 2}" y="${base - hc - hb - (hb && hc ? 2 : 0) - 4}" class="gm-val">${t}</text>` : '';
+    return `<g class="gm-col"><title>${c.tip || c.rot}: ${t} produtos · cozinha ${c.c} · bar ${c.b}</title><rect x="${i * passo}" y="0" width="${passo}" height="${H}" fill="transparent"/>${seg(base - hc, hc, COR_COZ, topoC)}${seg(yb, hb, COR_BAR, true)}${rot}<text x="${x + bw / 2}" y="${base + 16}" class="gm-x">${c.rot}</text>${c.sub ? `<text x="${x + bw / 2}" y="${base + 31}" class="gm-x2">${c.sub}</text>` : ''}</g>`;
+  }).join('');
+  return `<div class="gm-rola"><svg class="gm" viewBox="0 0 ${W} ${H}" style="max-width:${W}px;min-width:${Math.max(360, n * 24)}px" role="img">${grade}<line x1="0" x2="${W}" y1="${base}" y2="${base}" class="gm-base"/>${barras}</svg></div>`;
+}
+const legendaMes = () => `<div class="gm-leg"><span><i style="background:${COR_COZ}"></i>cozinha</span><span><i style="background:${COR_BAR}"></i>bar (bebidas e doces)</span></div>`;
+const DIAS_CASA = [3, 4, 5, 6, 0, 1]; // qua a seg
+function telaMes() {
+  assinarRank();
+  const pd = prodDias(); const hoje = diaComercial(agora()); const ymAtual = ymDe(hoje);
+  const ym = S.ui.msMes || mesAntes(ymAtual);
+  const dias = Object.keys(pd).filter(d => ymDe(d) === ym).sort();
+  const meses = [...new Set(Object.keys(pd).map(ymDe))].sort();
+  const ctl = `<div class="rk-ctl">${[...new Set(meses.concat([mesAntes(ymAtual), ymAtual]))].sort().slice(-4).map(m => `<button class="chip ${m === ym ? 'on' : ''}" data-a="msMes" data-c="${m}">${rotMes(m)}${m === ymAtual ? ' (até agora)' : ''}</button>`).join('')}</div>`;
+  if (!dias.length) {
+    const corpo = ctl + `<p class="sub">Nenhuma noite com a contagem da cozinha e do bar em ${rotMes(ym)}. ${(S.rank || []).length ? 'As noites antigas se recontam sozinhas na próxima abertura da base pelo gestor; se não aparecer, use Montar com as vendas já registradas, no Ranking de vendas.' : ''}</p>`;
+    return caixaRel('mes', 'bar_chart', 'Evolução do mês', 'sem dados', corpo, 'nao-imprimir');
+  }
+  const tot = dias.reduce((s, d) => s + pd[d].coz + pd[d].bar, 0), coz = dias.reduce((s, d) => s + pd[d].coz, 0), bar = tot - coz;
+  const media = tot / dias.length;
+  const ordem = dias.slice().sort((a, b) => (pd[b].coz + pd[b].bar) - (pd[a].coz + pd[a].bar)); const melhor = ordem[0], pior = ordem[ordem.length - 1];
+  // por dia
+  const gDia = grafBarras(dias.map(d => ({ rot: d.slice(8, 10), sub: dsemDe(d).slice(0, 3), c: pd[d].coz, b: pd[d].bar, tip: dsemDe(d) + ' ' + diaBR(d) })));
+  // por semana (quarta a segunda)
+  const sem = {}; dias.forEach(d => { const k = quartaDe(d); const o = sem[k] = sem[k] || { c: 0, b: 0, n: 0 }; o.c += pd[d].coz; o.b += pd[d].bar; o.n++; });
+  const gSem = grafBarras(Object.keys(sem).sort().map(k => ({ rot: diaBR(k), sub: sem[k].n + (sem[k].n === 1 ? ' noite' : ' noites'), c: sem[k].c, b: sem[k].b, tip: 'semana de ' + diaBR(k) + ' a ' + diaBR(addDias(k, 5)) })));
+  // média por dia da semana
+  const dw = {}; dias.forEach(d => { const [y, m, dd] = d.split('-').map(Number); const w = new Date(y, m - 1, dd, 12).getDay(); const o = dw[w] = dw[w] || { c: 0, b: 0, n: 0 }; o.c += pd[d].coz; o.b += pd[d].bar; o.n++; });
+  const ws = DIAS_CASA.filter(w => dw[w]);
+  const gDw = grafBarras(ws.map(w => ({ rot: DSEM[w], sub: dw[w].n + 'x', c: Math.round(dw[w].c / dw[w].n), b: Math.round(dw[w].b / dw[w].n), tip: 'média de ' + DSEM[w] + ' (' + dw[w].n + ' noites)' })));
+  // por horário (de 17 h às 4 h, na ordem da noite)
+  const hs = {}; dias.forEach(d => Object.entries(pd[d].h).forEach(([h, v]) => { const x = hs[h] = hs[h] || [0, 0]; x[0] += v[0]; x[1] += v[1]; }));
+  const ordH = h => (+h + 24 - 12) % 24; const horas = Object.keys(hs).filter(h => hs[h][0] + hs[h][1]).sort((a, b) => ordH(a) - ordH(b));
+  const gH = grafBarras(horas.map(h => ({ rot: h + 'h', c: hs[h][0], b: hs[h][1], tip: 'das ' + h + 'h às ' + ((+h + 1) % 24) + 'h, no mês' })));
+  // pontos para testar (ofertas, não ordens: a palavra final é de JP)
+  const pts = [];
+  if (ws.length >= 3) {
+    const med = w => (dw[w].c + dw[w].b) / dw[w].n; const fraco = ws.slice().sort((a, b) => med(a) - med(b))[0], forte = ws.slice().sort((a, b) => med(b) - med(a))[0];
+    const pf = Math.round((1 - med(fraco) / media) * 100);
+    if (pf >= 15) pts.push(`<b>${DSEM[fraco]}</b> rende ${pf}% abaixo da média das noites (${Math.round(med(fraco))} contra ${Math.round(media)} produtos). Um teste nesse dia: uma ação só dele (prato do dia, combo, divulgação no WhatsApp).`);
+    pts.push(`A noite mais forte é <b>${DSEM[forte]}</b> (média de ${Math.round(med(forte))}): equipe e insumos no máximo nela; vale testar o que a deixa forte nas outras.`);
+  }
+  if (horas.length >= 3) {
+    const th = horas.reduce((s, h) => s + hs[h][0] + hs[h][1], 0); const pico = horas.slice().sort((a, b) => (hs[b][0] + hs[b][1]) - (hs[a][0] + hs[a][1]))[0];
+    const cedo = horas.filter(h => ordH(h) < ordH('20')).reduce((s, h) => s + hs[h][0] + hs[h][1], 0); const pc = Math.round(cedo / th * 100);
+    pts.push(`O pico é entre <b>${pico}h e ${(+pico + 1) % 24}h</b> (${Math.round((hs[pico][0] + hs[pico][1]) / th * 100)}% do mês): chapa e fritadeira reforçadas meia hora antes.`);
+    if (pc < 20) pts.push(`Antes das 20h saem só <b>${pc}%</b> dos produtos: um teste para o começo da noite (happy hour, combo até as 20h).`);
+  }
+  if (coz) { const r = bar / coz; pts.push(r < .8 ? `Saem <b>${n1(r)}</b> bebida ou doce para cada prato: teste o garçom oferecer bebida e sobremesa em todo pedido e compare no mês seguinte.` : `Saem <b>${n1(r)}</b> bebida ou doce para cada prato: a venda casada está boa; acompanhe se mantém.`); }
+  if (dias.length >= 8) { const meio = Math.floor(dias.length / 2); const s1 = dias.slice(0, meio), s2 = dias.slice(meio); const m1 = s1.reduce((s, d) => s + pd[d].coz + pd[d].bar, 0) / s1.length, m2 = s2.reduce((s, d) => s + pd[d].coz + pd[d].bar, 0) / s2.length; const p = Math.round((m2 - m1) / m1 * 100); if (Math.abs(p) >= 10) pts.push(`A segunda metade do mês ${p > 0 ? 'cresceu' : 'caiu'} <b>${Math.abs(p)}%</b> sobre a primeira (média por noite). ${p > 0 ? 'O que mudou? Vale manter.' : 'Vale olhar o que mudou nesse período.'}`); }
+  pts.push(`A melhor noite foi <b>${dsemDe(melhor)} ${diaBR(melhor)}</b> (${pd[melhor].coz + pd[melhor].bar} produtos) e a mais fraca <b>${dsemDe(pior)} ${diaBR(pior)}</b> (${pd[pior].coz + pd[pior].bar}): o relatório escrito dessas noites diz o que teve de diferente.`);
+  const parcial = ym === ymAtual ? ' · mês em andamento' : ym === '2026-11' ? ' · desde 23/11, quando o sistema entrou' : '';
+  const corpo = ctl + `<div class="kpis">${kpiRk(tot, `produtos · ${rotMes(ym)}${parcial}`)}${kpiRk(dias.length, 'noites com venda')}${kpiRk(Math.round(media), 'média por noite')}${kpiRk(coz, 'cozinha')}${kpiRk(bar, 'bar (bebidas e doces)')}</div>
+    <div class="gm-pontos"><div class="gm-pt-t">${ic('science')} Pontos para testar em ${rotMes(ymAtual)}</div><ul>${pts.map(p => `<li>${p}</li>`).join('')}</ul><div class="sub">Leitura automática dos números: é sugestão; quem decide é você.</div></div>
+    ${legendaMes()}
+    <div class="secao-t">Por noite</div>${gDia}
+    <div class="secao-t">Por semana (quarta a segunda)</div>${gSem}
+    <div class="secao-t">Média por dia da semana</div>${gDw}
+    <div class="secao-t">Por horário <span class="sub" style="text-transform:none;letter-spacing:0">(estimativa: hora em que a mesa abriu ou o pedido chegou)</span></div>${gH}
+    <p class="sub" style="margin:10px 0 0">Conta cada produto que a cozinha e o bar fizeram para as vendas (no combo, cada peça no seu setor; adicionais, cortesias e consumo interno ficam fora). Passe o dedo ou o mouse numa barra para o detalhe.</p>`;
+  return caixaRel('mes', 'bar_chart', 'Evolução do mês', `${rotMes(ym)} · ${tot} produtos`, corpo, 'nao-imprimir');
+}
+A.msMes = d => { S.ui.msMes = d.c; render(); };
 // ================= ranking de vendas (ETAPA 3, JP 29/11/2026) e comparativo ano a ano (ETAPA 3B, JP 29/11/2026) =================
 // "Ranking de vendas dentro do sistema": guarda, por noite, o que foi vendido, tirado das vendas já registradas (vendas
 // canceladas não contam; cada item da conta é uma unidade), em ranking/<noite>, com o dia comercial (a noite que passa da
@@ -4024,7 +4168,7 @@ const DSEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const dsemDe = dia => { const [y, m, d] = dia.split('-').map(Number); return DSEM[new Date(y, m - 1, d, 12).getDay()]; };
 const MESES_C = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const n1 = x => String(Math.round(x * 10) / 10).replace('.', ',');
-const RK_VERSAO = 2;
+const RK_VERSAO = 3; // v40: a noite guarda também os produtos da cozinha e do bar por hora (prod)
 const ehCirc = cod => cod != null && !!P[cod] && /circuito/i.test(P[cod].cat || '');
 // O que é cada parte do item (a mesma regra para a venda nova, que já traz as partes, e para a antiga, refeita pelo cardápio)
 function classeParte(p) {
@@ -4035,6 +4179,13 @@ function classeParte(p) {
   if ((pr && /sobremesa/i.test(pr.cat || '')) || /brownie|sobremesa|alfajor|doce|açaí/i.test(nm)) return 'sobremesa';
   if (p.bebida || p.setor === 'bar') return 'bebida';
   return 'outro';
+}
+// v40: quem produz cada peça vendida: cozinha (hambúrguer, aperitivo, fritas e o resto da chapa) ou bar (bebida e doce)
+function setorPeca(pp) {
+  if (pp.k === 'bebida' || pp.k === 'sobremesa') return 'bar';
+  if (pp.k === 'burguer' || pp.k === 'aperitivo' || pp.k === 'fritas') return 'coz';
+  const pr = pp.c != null ? P[pp.c] : null; if (pr && pr.tipo === 'adicional') return null;
+  return pr && pr.setor === 'bar' ? 'bar' : 'coz';
 }
 const ROT_PARTE = { burguer: 'hambúrguer', aperitivo: 'aperitivo', fritas: 'fritas', sobremesa: 'sobremesa', bebida: 'bebida', outro: 'outro' };
 // Partes do item, guardadas na venda (v27): { n: nome, k: classe, c: código, a: códigos dos adicionais, x: extra }
@@ -4071,7 +4222,9 @@ function ptLegado(i) {
 const pecasDoItem = i => Array.isArray(i.pt) && i.pt.length ? i.pt : ptLegado(i);
 function contarVendas(vs) {
   const m = {}, dentro = {}, adds = {}, circ = {}, cats = {}; const base = { burguer: 0, aperitivo: 0, q: 0, circ: 0 }; let q = 0, v = 0, n = 0, cort = 0;
+  const prod = { coz: 0, bar: 0, h: {} }; // v40: produtos da cozinha e do bar, por hora (gráficos do mês)
   vs.filter(x => !x.cancelado).forEach(x => { n++; const canal = x.canal || 'outro';
+    const hh = String(new Date(x.abertaEm || x.criadoEm || x.fechadaEm || 0).getHours()); const ph = prod.h[hh] = prod.h[hh] || [0, 0];
     (x.itens || []).forEach(i => {
       const p = +i.preco || 0;
       if (p <= 0 && (i.descPct >= 100 || i.descFixo > 0)) { cort++; return; } // cortesia dada na conta: fora das vendas
@@ -4081,17 +4234,18 @@ function contarVendas(vs) {
       if (ci) { const z = circ[i.nome] = circ[i.nome] || { n: i.nome, q: 0, v: 0 }; z.q++; z.v = r2(z.v + p); }
       const pt = pecasDoItem(i);
       pt.forEach(pp => {
+        const sb = setorPeca(pp); if (sb) { prod[sb]++; ph[sb === 'coz' ? 0 : 1]++; }
         if (pp.k === 'burguer' || pp.k === 'aperitivo') { base[pp.k]++; base.q++; if (ci || ehCirc(pp.c)) base.circ++; }
         if (pt.length > 1) { const k = pp.n + '|' + pp.k; const d = dentro[k] = dentro[k] || { n: pp.n, k: pp.k, q: 0 }; d.q++; }
         (pp.a || []).forEach(a => { const ad = typeof a === 'number' ? P[a] : null; const nm = ad ? ad.nome : String(a); const z = adds[nm] = adds[nm] || { n: nm, q: 0, v: 0 }; z.q++; z.v = r2(z.v + (ad ? +ad.preco || 0 : 0)); });
       });
     }); });
   const ord = o => Object.values(o).sort((a, b) => b.q - a.q || String(a.n).localeCompare(String(b.n)));
-  return { itens: ord(m), dentro: ord(dentro), adds: ord(adds), circ: ord(circ), cats, base, q, v, vendas: n, cortesias: cort };
+  return { itens: ord(m), dentro: ord(dentro), adds: ord(adds), circ: ord(circ), cats, base, q, v, vendas: n, cortesias: cort, prod };
 }
 function rankDoc(id, vs) { return Object.assign({ noiteId: id, dia: diaComercial(inicioDaNoite(id)), em: agora(), por: S.eu ? quem() : 'sistema', versao: RK_VERSAO }, contarVendas(vs.filter(v => v.noiteId === id))); }
 // assinatura só com texto e números (a nuvem devolve os mapas em outra ordem; comparar objetos regravaria sem parar)
-const sigRank = d => d ? [d.versao || 1, d.vendas, d.dia, (d.itens || []).map(i => i.n + ':' + i.q + ':' + i.v).join(','), d.base ? d.base.q + ':' + d.base.circ : '', (d.adds || []).map(i => i.n + ':' + i.q).join(','), (d.dentro || []).map(i => i.n + ':' + i.q).join(',')].join('|') : '';
+const sigRank = d => d ? [d.versao || 1, d.vendas, d.dia, (d.itens || []).map(i => i.n + ':' + i.q + ':' + i.v).join(','), d.base ? d.base.q + ':' + d.base.circ : '', (d.adds || []).map(i => i.n + ':' + i.q).join(','), (d.dentro || []).map(i => i.n + ':' + i.q).join(','), d.prod ? d.prod.coz + ':' + d.prod.bar : ''].join('|') : '';
 let rankOff = null, rankTimer = null, rankChecado = false; S.rank = undefined;
 function assinarRank() { if (rankOff) return; rankOff = DB.listen('ranking', a => { S.rank = a; renderDados(); }); }
 // grava a contagem da noite em tela se ela mudou (espera 2,5 s: várias vendas seguidas viram uma gravação só)
@@ -7355,6 +7509,30 @@ function abertura() {
 // Aparelho que ficou com a tela aberta de um dia para o outro: a volta é a primeira abertura do dia
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('.abertura')) abertura(); });
 
+// ================= versão nova (v40, JP 08/12/2026) =================
+// O atalho da tela de início do iPhone não precisa ser trocado a cada versão: ele abre sempre o mesmo link. Mas o iPhone
+// guarda a página aberta na memória e pode seguir na versão velha. A cada 5 min (e ao voltar para o app) a tela confere
+// se saiu versão nova e mostra a faixa "Atualizar". A TV da cozinha se atualiza sozinha, sem janela aberta nem gravação
+// pendente.
+const VERSAO = (() => { const s = document.querySelector('script[src*="app.js"]'); const m = s && /[?&]v=(\d+)/.exec(s.src); return m ? +m[1] : 0; })();
+let VERSAO_NOVA = 0;
+async function conferirVersao() {
+  if (!VERSAO || !/^https?:$/.test(location.protocol) || document.hidden) return;
+  try {
+    const r = await fetch(location.pathname + '?versao=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return;
+    const m = /app\.js\?v=(\d+)/.exec(await r.text()); const v = m ? +m[1] : 0;
+    if (v > VERSAO && v !== VERSAO_NOVA) { VERSAO_NOVA = v; avisarVersao(); }
+  } catch (e) {}
+}
+function avisarVersao() {
+  if (VIEW === 'cozinha') { const tenta = () => { if (MODAL || REDE.pend) { setTimeout(tenta, 30000); return; } location.reload(); }; setTimeout(tenta, 5000); return; }
+  if ($('.versao-nova')) return;
+  const el = document.createElement('div'); el.className = 'versao-nova';
+  el.innerHTML = `<span class="ms">system_update</span><span class="vn-t">Saiu uma versão nova do sistema</span><button class="bt pri">Atualizar</button>`;
+  el.querySelector('button').addEventListener('click', () => location.reload());
+  document.body.appendChild(el);
+}
+
 // ================= início =================
 async function iniciar() {
   abertura(); // por cima do "Carregando…", enquanto o banco conecta
@@ -7376,6 +7554,7 @@ async function iniciar() {
   else if (VIEW === 'lista') { iniciarLista(); }
   // Relógios no lugar, a cada 15 s, só nas telas da equipe; nada se redesenha por tempo (ver tique)
   if (['base', 'garcom', 'cozinha'].includes(VIEW)) setInterval(tique, 15000);
+  if (AB_TELAS.includes(VIEW)) { setTimeout(conferirVersao, 20000); setInterval(conferirVersao, 300000); document.addEventListener('visibilitychange', conferirVersao); }
   render();
 }
 function tentarEu() {
