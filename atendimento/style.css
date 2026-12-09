@@ -1567,3 +1567,37 @@ svg.lua{display:inline-block;vertical-align:-2px;flex:none}
 .gm-pt-t{display:flex;align-items:center;gap:6px;font-weight:700;color:var(--azul);margin-bottom:6px}
 .gm-pontos ul{margin:0 0 6px;padding-left:20px}
 .gm-pontos li{margin:4px 0;line-height:1.4}
+
+/* ================= Projeção e compras (v41, JP 09/12/2026): soja em verde e grão de bico em âmbar, como na TV ================= */
+.pj-pag{display:flex;flex-direction:column;gap:12px}
+.pj-pag .lc-card{margin-bottom:0}
+.pj-card h2,.pj-card h3{display:flex;align-items:center;gap:8px}
+.pj-topo{align-items:flex-start;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.pj-kpis{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));margin-bottom:12px}
+.pj-kpis .kpi .l{line-height:1.35}
+.kpi.pj-soja{background:#e6f4ea;border-color:#a8dab5}.kpi.pj-soja .v{color:#188038;font-weight:700}
+.kpi.pj-gb{background:#fef7e0;border-color:#f6d36b}.kpi.pj-gb .v{color:#b06000;font-weight:700}
+.pj-dias{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px}
+.pj-dia{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:4px;padding:10px;border:1px solid var(--borda);border-radius:12px;background:#fff;min-width:0}
+.pj-dia:hover{border-color:var(--azul)}
+.pj-dia.on{border-color:var(--azul);box-shadow:0 0 0 2px var(--azul-cl)}
+.pj-dia.hoje{border-width:2px;border-color:var(--azul)}
+.pj-dia.passou{background:var(--fundo)}
+.pj-dia-t{font-size:13px;color:var(--txt2);display:flex;align-items:center;gap:6px;flex-wrap:wrap}.pj-dia-t b{color:var(--txt);text-transform:uppercase}
+.pj-n{display:flex;align-items:baseline;gap:6px}.pj-n b{font-size:26px;line-height:1.1}.pj-n small{font-size:12px;color:var(--txt2)}
+.pj-bola{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+.pj-bola.soja{background:#188038}.pj-bola.gb{background:#f9ab00}
+.pj-sp{font-size:11.5px;color:var(--txt2);line-height:1.3}
+.pj-real{font-size:12px;color:var(--verde);display:flex;align-items:center;gap:4px;flex-wrap:wrap}.pj-real .ms{font-size:16px}
+.pj-como{display:flex;gap:6px;align-items:flex-start;margin:10px 0 0}.pj-como .ms{font-size:18px;flex:none;margin-top:1px}
+.pj-prot-l{display:flex;flex-wrap:wrap;gap:8px 18px;margin:10px 0;font-size:14px}.pj-prot-l>span{display:inline-flex;align-items:center;gap:6px}.pj-prot-l .ms{font-size:18px}
+.pj-preps{display:flex;flex-direction:column;border:1px solid var(--borda);border-radius:10px;overflow:hidden}
+.pj-prep{display:flex;justify-content:space-between;gap:10px;padding:8px 12px;border-top:1px solid var(--borda);font-size:14px;flex-wrap:wrap}
+.pj-prep:first-child{border-top:0}.pj-prep:nth-child(even){background:var(--fundo)}
+.pj-prep-n{min-width:0;overflow-wrap:anywhere}.pj-prep-v{text-align:right;margin-left:auto}.pj-prep-v small{color:var(--txt2)}
+.pj-rota{display:flex;flex-direction:column;gap:8px}
+.pj-parada{border:1px solid var(--borda);border-radius:10px;padding:10px}
+.pj-parada-t{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.pj-num{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--azul);color:#fff;font-size:13px;font-weight:700;flex:none}
+.pj-parada-i{display:flex;flex-wrap:wrap;gap:6px}.pj-parada-i span{font-size:12.5px;background:var(--fundo);border:1px solid var(--borda);border-radius:999px;padding:2px 10px;overflow-wrap:anywhere}
+.pj-parada-i span.falta{background:var(--vermelho-cl);border-color:#f5c2c0;color:var(--vermelho)}

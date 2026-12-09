@@ -3987,8 +3987,8 @@ function telaNoite() {
   const canais = {}; vs.forEach(v => { canais[v.canal] = r2((canais[v.canal] || 0) + v.total); });
   const dez = r2(vs.reduce((s, v) => s + (v.dez || 0), 0));
   const descs = descontosDaNoite(); const totDesc = r2(descs.reduce((s, x) => s + (x.valor || 0), 0));
-  // ETAPA 4 (JP, 29/11/2026): a lista de compras entra por um botão, no alto da aba
-  let h = telaCardLista() + `<div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))">
+  // v41 (JP, 09/12/2026): a lista de compras e as tarefas foram para a aba Projeção e compras
+  let h = `<div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))">
     ${noiteAberta() ? `<div class="card"><h3>${ic('smartphone')} Link dos garçons desta noite</h3><div class="qr" data-qr="${esc(linkG)}"></div><div class="copia">${esc(linkG)}</div>
       ${botoesLink(linkG)}<p class="sub">O link muda a cada noite iniciada. Cada um entra com o próprio código.</p></div>` : `<div class="card"><h3>${ic('smartphone')} Link dos garçons</h3><p class="sub">Nenhuma noite aberta: o link dos garçons nasce quando você toca em Iniciar noite.</p></div>`}
     <div class="card"><h3>${ic('tv')} Cozinha (celular da TV)</h3><div class="qr" data-qr="${esc(linkC)}"></div><div class="copia">${esc(linkC)}</div>
@@ -6787,7 +6787,147 @@ A.lcTarefaAbrir = dd => {
   });
 };
 
-// ================= IA: Firebase AI Logic, API Gemini Developer, plano gratuito (JP, 25/11/2026) =================
+
+// ================= projeção e compras (v41, JP 09/12/2026) =================
+// "Adicione a aba Projeção e compras no menu lateral; tudo que está em listas e tarefas vai para ela. A projeção semanal
+// (sempre de quarta a segunda) diz quantas proteínas de soja e de grão de bico vamos precisar em cada dia e no ciclo,
+// quanto de cada molho pronto, e vai ficando mais afiada com compras, ficha técnica e vendas." Versão 1: para cada dia do
+// ciclo, a média das mesmas noites das últimas semanas (até 4; a mais recente pesa mais), tirada do ranking de cada noite
+// (ranking/<noite>: produtos vendidos e as peças de dentro dos combos), mais a folga. As proteínas saem de P[cod].prot (a
+// mesma régua da TV); a proteína em dobro vai para a proteína do dia na proporção; molhos e preparos saem da ficha técnica
+// (linhas de "Preparo da casa": porções e, quando a ficha tem a gramatura, os gramas). Começo do mês, datas comerciais e
+// campanhas ainda não entram na conta: a projeção mostra o previsto ao lado do real para aprender esses efeitos depois.
+const PJ_FOLGA = 0.15; // folga sobre a média (sobra pouco, não falta)
+const PJ_PESOS = [4, 3, 2, 1]; // da noite mais recente para a mais antiga
+const PJ_PROT = { soja: 'Soja', gb: 'Grão de bico' };
+let PJ_NOMES = null, PJ_NOMES_DE = null;
+function pjCodPorNome(n) {
+  if (PJ_NOMES_DE !== P) { PJ_NOMES = {}; Object.values(P).forEach(p => { if (p && p.nome && PJ_NOMES[norm(p.nome)] == null) PJ_NOMES[norm(p.nome)] = p.cod; }); PJ_NOMES_DE = P; }
+  return PJ_NOMES[norm(n || '')];
+}
+const pjDsem = dia => { const [y, m, d] = dia.split('-').map(Number); return new Date(y, m - 1, d, 12).getDay(); };
+// produtos de uma noite do ranking: { cod: quantidade }, cada peça do combo no seu produto; fritas de combo à parte
+function pjProdutos(r) {
+  const out = { c: {}, fritasCombo: 0 }; const L = x => Array.isArray(x) ? x : Object.values(x || {});
+  const soma = (c, q) => { out.c[c] = (out.c[c] || 0) + q; };
+  L(r.itens).forEach(i => { const c = pjCodPorNome(i.n); const pr = c != null ? P[c] : null; if (!pr || /^combo/.test(pr.tipo || '')) return; soma(c, +i.q || 0); });
+  L(r.dentro).forEach(i => { const c = pjCodPorNome(i.n); if (c != null) soma(c, +i.q || 0); else if (i.k === 'fritas') out.fritasCombo += +i.q || 0; });
+  L(r.adds).forEach(a => { const c = pjCodPorNome(a.n); if (c != null) soma(c, +a.q || 0); });
+  return out;
+}
+// noites fechadas com vendas, juntas por dia comercial: [{ dia, w, c, fritasCombo }], da mais recente para a mais antiga
+function pjHistorico(ate) {
+  const dias = {};
+  (S.rank || []).filter(r => r.tipo !== 'hist' && r.dia && r.dia < ate && (r.vendas || 0) > 0).forEach(r => {
+    const p = pjProdutos(r); const o = dias[r.dia] = dias[r.dia] || { dia: r.dia, w: pjDsem(r.dia), c: {}, fritasCombo: 0 };
+    Object.entries(p.c).forEach(([c, q]) => { o.c[c] = (o.c[c] || 0) + q; }); o.fritasCombo += p.fritasCombo;
+  });
+  return Object.values(dias).sort((a, b) => b.dia.localeCompare(a.dia));
+}
+// o que um dia (produtos) pede: hambúrgueres, discos de soja e de grão de bico, fritas por tamanho, preparos da ficha
+function pjNecessidade(prod) {
+  const n = { burg: 0, soja: 0, gb: 0, dobro: 0, fritas: { P: prod.fritasCombo || 0, M: 0, G: 0 }, prep: {} };
+  const fa = fichaAtual(); const m = insMapa(fa);
+  Object.entries(prod.c).forEach(([c, q]) => {
+    const p = P[c]; if (!p || !q) return;
+    if (p.tipo === 'burguer') { n.burg += q; (p.prot || []).forEach(k => { if (k === 'soja' || k === 'gb') n[k] += q; }); }
+    if (p.tipo === 'adicional' && p.disco) n.dobro += q * p.disco;
+    if (p.fritas && n.fritas[p.fritas] != null) n.fritas[p.fritas] += q;
+    const fx = (fa.fichas || {})[c];
+    ((fx && fx.linhas) || []).forEach(l => {
+      const ins = m[l.ins]; if (!ins || ins.tipo !== 'Preparo da casa' || /^prot-(soja|grao)$/.test(ins.id)) return;
+      const o = n.prep[ins.id] = n.prep[ins.id] || { nome: ins.nome, un: ins.un || 'g', porc: 0, qtd: 0, semQtd: 0 };
+      const ql = numBR(l.q); o.porc += q; if (ql > 0) o.qtd += ql * q; else o.semQtd += q;
+    });
+  });
+  // proteína em dobro: o disco a mais é o do burguer pedido; sem saber qual, vai na proporção do dia
+  if (n.dobro) { const t = n.soja + n.gb; const s = t ? n.dobro * n.soja / t : n.dobro / 2; n.soja += s; n.gb += n.dobro - s; }
+  return n;
+}
+function pjSomaN(a, b, f) {
+  a.burg += b.burg * f; a.soja += b.soja * f; a.gb += b.gb * f; ['P', 'M', 'G'].forEach(k => { a.fritas[k] += b.fritas[k] * f; });
+  Object.entries(b.prep).forEach(([id, x]) => { const o = a.prep[id] = a.prep[id] || { nome: x.nome, un: x.un, porc: 0, qtd: 0, semQtd: 0 }; o.porc += x.porc * f; o.qtd += x.qtd * f; o.semQtd += x.semQtd * f; });
+  return a;
+}
+const pjVazio = () => ({ burg: 0, soja: 0, gb: 0, fritas: { P: 0, M: 0, G: 0 }, prep: {} });
+// o ciclo da casa: quarta a segunda; na terça (fechado) já mostra o ciclo que começa amanhã
+function pjCiclo() { const hoje = diaComercial(agora()); const ini = pjDsem(hoje) === 2 ? addDias(hoje, 1) : quartaDe(hoje); return { hoje, ini, dias: [0, 1, 2, 3, 4, 5].map(k => addDias(ini, k)) }; }
+function pjProjetar() {
+  const cic = pjCiclo(); const hist = pjHistorico(cic.ini); const recentes = hist.slice(0, 6);
+  const dias = cic.dias.map(dia => {
+    const w = pjDsem(dia); const mesmos = hist.filter(h => h.w === w).slice(0, PJ_PESOS.length);
+    const base = mesmos.length ? mesmos : recentes; const pesos = mesmos.length ? PJ_PESOS : base.map(() => 1);
+    const tp = base.reduce((s, h, i) => s + pesos[i], 0);
+    const med = base.reduce((a, h, i) => pjSomaN(a, pjNecessidade(h), pesos[i] / tp), pjVazio());
+    // o real: dias já passados deste ciclo (e o de hoje, até agora)
+    let real = null; if (dia <= cic.hoje) { const rs = (S.rank || []).filter(r => r.tipo !== 'hist' && r.dia === dia && (r.vendas || 0) > 0); if (rs.length) { real = pjVazio(); rs.forEach(r => pjSomaN(real, pjNecessidade(pjProdutos(r)), 1)); } }
+    const antes = hist.find(h => h.dia === addDias(dia, -7));
+    return { dia, w, med, base: base.map(h => h.dia), mesmoDia: !!mesmos.length, real, semPassada: antes ? pjNecessidade(antes) : null };
+  });
+  return { cic, hist, dias };
+}
+const pjPrep = v => Math.ceil(v * (1 + PJ_FOLGA) - 1e-9); // o que preparar: média + folga, para cima
+const pjMed = v => nBR(Math.round(v * 10) / 10);
+function pjQtdTxt(x, f) { const q = x.qtd * (f || 1); if (!q) return ''; return x.un === 'un' ? Math.ceil(q) + ' un' : q >= 1000 ? nBR(q / 1000) + (x.un === 'ml' ? ' L' : ' kg') : Math.ceil(q) + ' ' + x.un; }
+function telaProjecao() {
+  assinarRank(); assinarFicha(); assinarPrecos(); assinarCompras(); assinarListaCfg();
+  if (S.rank === undefined) return '<div class="card"><div class="sub">Carregando as vendas das noites…</div></div>';
+  const pj = pjProjetar(); const { cic, dias } = pj;
+  const sel = S.ui.pjDia && cic.dias.includes(S.ui.pjDia) ? S.ui.pjDia : 'semana';
+  const tot = dias.reduce((a, d) => pjSomaN(a, d.med, 1), pjVazio());
+  const sojaS = dias.reduce((s, d) => s + pjPrep(d.med.soja), 0), gbS = dias.reduce((s, d) => s + pjPrep(d.med.gb), 0);
+  const comeco = cic.dias.some(d => +d.slice(8, 10) <= 10);
+  const semHist = dias.filter(d => !d.mesmoDia).map(d => dsemDe(d.dia));
+  const hdr = `<div class="card pj-card"><div class="entre pj-topo"><div><h2 style="margin:0">${ic('insights')} Projeção da semana</h2><div class="sub">${dsemDe(cic.ini)} ${diaBR(cic.ini)} a ${dsemDe(cic.dias[5])} ${diaBR(cic.dias[5])} · ciclo de quarta a segunda</div></div><span class="tag aviso">estimativa</span></div>
+    <div class="kpis pj-kpis">
+      <div class="kpi pj-soja"><div class="v">${sojaS}</div><div class="l">discos de <b>soja</b> na semana<br>média ${pjMed(tot.soja)}</div></div>
+      <div class="kpi pj-gb"><div class="v">${gbS}</div><div class="l">discos de <b>grão de bico</b> na semana<br>média ${pjMed(tot.gb)}</div></div>
+      <div class="kpi"><div class="v">${Math.round(tot.burg)}</div><div class="l">hambúrgueres esperados</div></div>
+      <div class="kpi"><div class="v">${pj.hist.length}</div><div class="l">noites de base</div></div>
+    </div>
+    <div class="pj-dias">${dias.map(d => {
+      const hoje = d.dia === cic.hoje; const passou = d.dia < cic.hoje;
+      const real = d.real ? `<div class="pj-real">${ic(passou ? 'check_circle' : 'schedule')} ${passou ? 'vendeu' : 'até agora'}: <b>${Math.round(d.real.soja)}</b> soja · <b>${Math.round(d.real.gb)}</b> bico</div>` : '';
+      const sp = d.semPassada ? `<div class="pj-sp">sem. passada: ${Math.round(d.semPassada.soja)} · ${Math.round(d.semPassada.gb)}</div>` : '<div class="pj-sp">sem. passada: sem noite</div>';
+      return `<button class="pj-dia ${hoje ? 'hoje' : ''} ${passou ? 'passou' : ''} ${sel === d.dia ? 'on' : ''}" data-a="pjDia" data-c="${d.dia}"><div class="pj-dia-t"><b>${dsemDe(d.dia)}</b> ${diaBR(d.dia)}${hoje ? ' <span class="tag ok">hoje</span>' : ''}</div>
+        <div class="pj-n"><span class="pj-bola soja"></span><b>${pjPrep(d.med.soja)}</b><small>soja</small></div>
+        <div class="pj-n"><span class="pj-bola gb"></span><b>${pjPrep(d.med.gb)}</b><small>grão de bico</small></div>
+        <div class="pj-sp">média ${pjMed(d.med.soja)} · ${pjMed(d.med.gb)} · ${Math.round(d.med.burg)} burguers</div>${sp}${real}</button>`; }).join('')}</div>
+    <p class="sub pj-como">${ic('info')} Cada dia = a média das mesmas noites das últimas semanas (a mais recente pesa mais) + ${Math.round(PJ_FOLGA * 100)}% de folga, arredondado para cima. O número grande é o que preparar; a média é o esperado.${semHist.length ? ` Sem noite registrada ainda em ${semHist.join(', ')}: usei a média das últimas noites.` : ''}</p>
+    ${comeco ? `<p class="sub pj-como">${ic('event')} Começo do mês nesta semana: costuma vender mais. A projeção ainda não soma esse efeito; o previsto ao lado do real vai medir quanto ele vale.</p>` : ''}
+  </div>`;
+  // molhos e preparos: da semana ou do dia escolhido
+  const alvo = sel === 'semana' ? tot : (dias.find(d => d.dia === sel) || {}).med || pjVazio();
+  const preps = Object.values(alvo.prep).filter(x => x.porc >= 0.5).sort((a, b) => b.porc - a.porc);
+  const chips = `<div class="rk-ctl"><button class="chip ${sel === 'semana' ? 'on' : ''}" data-a="pjDia" data-c="semana">Semana toda</button>${cic.dias.map(d => `<button class="chip ${sel === d ? 'on' : ''}" data-a="pjDia" data-c="${d}">${dsemDe(d)} ${diaBR(d)}</button>`).join('')}</div>`;
+  const fr = alvo.fritas; const temFr = fr.P + fr.M + fr.G >= 0.5;
+  const prep = `<div class="card pj-card"><h3 style="margin-top:0">${ic('soup_kitchen')} Molhos e preparos ${sel === 'semana' ? 'da semana' : 'de ' + dsemDe(sel) + ' ' + diaBR(sel)}</h3>${chips}
+    <div class="pj-prot-l"><span><span class="pj-bola soja"></span> Soja: <b>${sel === 'semana' ? sojaS : pjPrep(alvo.soja)}</b> discos</span><span><span class="pj-bola gb"></span> Grão de bico: <b>${sel === 'semana' ? gbS : pjPrep(alvo.gb)}</b> discos</span>${temFr ? `<span>${ic('fastfood')} Fritas: ${['P', 'M', 'G'].filter(k => fr[k] >= 0.5).map(k => `<b>${pjPrep(fr[k])}</b> ${k}`).join(' · ')}</span>` : ''}</div>
+    ${preps.length ? `<div class="pj-preps">${preps.map(x => `<div class="pj-prep"><span class="pj-prep-n">${esc(x.nome)}</span><span class="pj-prep-v"><b>${pjPrep(x.porc)}</b> porções${x.qtd ? ` · ~${pjQtdTxt(x, 1 + PJ_FOLGA)}${x.semQtd >= 0.5 ? ' <small>(parte sem gramatura)</small>' : ''}` : ' <small>· sem gramatura na ficha</small>'}</span></div>`).join('')}</div>` : '<p class="sub">Sem preparos da casa nas fichas dos produtos projetados.</p>'}
+    <p class="sub" style="margin-bottom:0">Porções = quantos produtos vendidos levam o preparo (média + folga). Os gramas aparecem quando a ficha técnica tem a gramatura de cada linha; complete na aba Ficha técnica e a conta fica exata.</p></div>`;
+  return `<div class="pj-pag">${hdr}${prep}${telaCardLista()}${telaRotaCeasa()}</div>`;
+}
+A.pjDia = d => { S.ui.pjDia = d.c === S.ui.pjDia ? 'semana' : d.c; salvarUI(); render(); };
+// Rota do Ceasa (JP 09/12/2026: "observe as compras de hoje para entender onde compro cada coisa no Ceasa"): pela hora
+// em que cada item foi marcado na lista, o sistema separa as paradas (mais de 8 minutos sem marcar = outra loja).
+const PJ_PARADA_MIN = 8;
+function rotaCeasa() {
+  const ehC = l => /ceasa/i.test((l.quem || '') + ' ' + (l.nome || ''));
+  const docs = (S.compras || []).filter(d => (d.locais || []).some(l => ehC(l) && (l.itens || []).some(i => i.feito && i.feito.em))).sort((a, b) => b.id.localeCompare(a.id));
+  if (!docs.length) return null;
+  const d = docs[0]; const its = [];
+  d.locais.filter(ehC).forEach(l => (l.itens || []).forEach(i => { if (i.feito && i.feito.em) its.push({ t: i.feito.em, txt: i.txt, ok: true }); else if (i.falta && i.falta.em) its.push({ t: i.falta.em, txt: i.txt, ok: false }); }));
+  its.sort((a, b) => a.t - b.t); const par = [];
+  its.forEach(i => { const ult = par[par.length - 1]; if (!ult || i.t - ult.fim > PJ_PARADA_MIN * 60000) par.push({ ini: i.t, fim: i.t, itens: [i] }); else { ult.fim = i.t; ult.itens.push(i); } });
+  return { dia: d.id, paradas: par, total: its.length };
+}
+function telaRotaCeasa() {
+  const r = rotaCeasa(); if (!r) return '';
+  const hh = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return `<div class="card pj-card"><h3 style="margin-top:0">${ic('route')} Rota do Ceasa · ${esc(pcRotuloDia(r.dia))}</h3>
+    <p class="sub" style="margin-top:0">${r.paradas.length} paradas, lidas pela hora em que cada item foi marcado na lista (mais de ${PJ_PARADA_MIN} min sem marcar = outra loja). É o começo do mapa de onde se compra cada coisa no Ceasa.</p>
+    <div class="pj-rota">${r.paradas.map((p, k) => `<div class="pj-parada"><div class="pj-parada-t"><span class="pj-num">${k + 1}</span><b>Parada ${k + 1}</b><span class="sub">${hh(p.ini)}${p.fim - p.ini > 60000 ? ' a ' + hh(p.fim) : ''} · ${p.itens.length} ${p.itens.length === 1 ? 'item' : 'itens'}</span></div><div class="pj-parada-i">${p.itens.map(i => `<span class="${i.ok ? '' : 'falta'}">${esc(i.txt)}${i.ok ? '' : ' (faltou)'}</span>`).join('')}</div></div>`).join('')}</div></div>`;
+}// ================= IA: Firebase AI Logic, API Gemini Developer, plano gratuito (JP, 25/11/2026) =================
 // Lê fotos (quadro de compras, print do iFood, prancheta de consumo interno, recado de substituição) e escreve o resumo
 // da noite. Sem chave no site: o acesso passa pelo App Check (Fraud Defense, chave de site pública abaixo), que só
 // libera o domínio do sistema e o localhost. Plano gratuito do Firebase (Spark): cota diária limitada; no gratuito o
@@ -7030,12 +7170,12 @@ TELAS.base = () => {
   if (CELULAR && !SOCIOS.includes(S.eu.papel)) return `<div class="pag-estreita" style="padding-top:48px"><div class="card plano" style="text-align:center"><h1>${ic('smartphone')} Base no celular: só sócio</h1><p class="sub">Use a base no computador ou o app do garçom pelo link da noite.</p><button class="bt" data-a="sair">${ic('logout')} Trocar de pessoa</button></div></div>`;
   assinarFicha(); if (FICHA_DB && FICHA_DB.resumoPendente && !resumoRefeito && ACESSO_TOTAL.includes(S.eu.papel)) { resumoRefeito = true; salvarFicha(f => { delete f.resumoPendente; }, 'resumo recalculado depois da importação do fiscal'); }
   rankEmDia(); // ETAPA 3B: nenhuma noite sem registro (monta, uma vez por sessão, as noites fechadas sem ranking)
-  if (S.ui.aba === 'compras') S.ui.aba = 'jornada'; // v26: Compras e tarefas saiu do sistema
+  if (S.ui.aba === 'compras') S.ui.aba = 'projecao'; // v26 tirou Compras e tarefas; v41: vive em Projeção e compras
   if (S.ui.aba === 'bebidas') S.ui.aba = 'areas';
   const aba = S.ui.aba || 'jornada';
   const nPg = pedidosDaTrilha().filter(d => ['frete', 'pagamento'].includes(colunaPedido(d))).length;
   if (S.ui.aba === 'bebidas') S.ui.aba = 'areas'; // a aba Bebidas virou Áreas (v24)
-  const abas = [['jornada', 'route', 'Jornada'], ['mesas', 'table_restaurant', 'Mesas ao vivo'], ['cozinha', 'skillet', 'Cozinha'], ['areas', 'dashboard', 'Áreas', filaDe('bar').length + despachoLista().length], ['whatsapp', 'chat', 'WhatsApp do dia', nPg], ['ifood', 'delivery_dining', 'iFood'], ['noite', 'dark_mode', 'Noite e relatório'], ['cardapio', 'menu_book', 'Cardápio'], ['ficha', 'receipt_long', 'Ficha técnica'], ['equipe', 'group', 'Equipe e loja']];
+  const abas = [['jornada', 'route', 'Jornada'], ['mesas', 'table_restaurant', 'Mesas ao vivo'], ['cozinha', 'skillet', 'Cozinha'], ['areas', 'dashboard', 'Áreas', filaDe('bar').length + despachoLista().length], ['whatsapp', 'chat', 'WhatsApp do dia', nPg], ['ifood', 'delivery_dining', 'iFood'], ['noite', 'dark_mode', 'Noite e relatório'], ['projecao', 'insights', 'Projeção e compras'], ['cardapio', 'menu_book', 'Cardápio'], ['ficha', 'receipt_long', 'Ficha técnica'], ['equipe', 'group', 'Equipe e loja']];
   let corpo;
   if (aba !== 'noite') assinarConsumo(noiteId());
   if (aba === 'jornada') corpo = `<div class="pag-estreita" style="padding:0;max-width:980px">${telaJornada()}</div>`;
@@ -7047,7 +7187,8 @@ TELAS.base = () => {
   else if (aba === 'whatsapp') corpo = telaWhatsApp();
   else if (aba === 'ifood') corpo = `<div class="pag-estreita" style="padding:0;max-width:760px">${telaIfood()}</div>`;
   else if (aba === 'noite') { if (!S.ui.noiteVer || !(ehNoiteReal(S.ui.noiteVer) || S.ui.noiteVer === 'sem-noite')) { S.ui.noiteVer = noiteDoRelatorio(); } assinarVendas(S.ui.noiteVer); assinarConf(S.ui.noiteVer); assinarConsumo(S.ui.noiteVer); corpo = telaNoite(); }
-  // (v26) a aba Compras e tarefas saiu do sistema (JP, 28/11/2026)
+  // (v26) a aba Compras e tarefas saiu do sistema (JP, 28/11/2026); v41: volta como Projeção e compras (JP, 09/12/2026)
+  else if (aba === 'projecao') corpo = `<div class="pag-estreita" style="padding:0;max-width:980px">${telaProjecao()}</div>`;
   else if (aba === 'cardapio') corpo = telaCardapio();
   else if (aba === 'ficha') corpo = telaFicha();
   else corpo = telaEquipe();
