@@ -224,9 +224,9 @@ async function enviar(texto, titulo) {
 async function copiar(texto) { try { await navigator.clipboard.writeText(texto); toast('Copiado'); } catch (e) { prompt('Copie o texto:', texto); } }
 
 // ---------- NUVEM: Firebase, login Google, só a conta dona lê e grava ----------
-// Projeto seu-trem-atendimento-1 (o mesmo do sistema de atendimento), área própria: correio/dono/{cartas,notas,testes}.
-// A apiKey do Firebase web é um identificador público; quem protege são as regras (correio.rules no _fonte).
-const CFG = { apiKey: 'AIzaSyC1lO-j4HILhVBtX_O_KWAoQa8FEHZlvrI', authDomain: 'seu-trem-atendimento-1.firebaseapp.com', projectId: 'seu-trem-atendimento-1', storageBucket: 'seu-trem-atendimento-1.firebasestorage.app', messagingSenderId: '870681576174', appId: '1:870681576174:web:7cc76460081ee8de1069ff' };
+// Projeto Firebase cloude-mae: a casa própria do Correio, separada do sistema de atendimento (10/12/2026). Dados em correio/dono/{cartas,notas,testes}; regras em firestore.rules nesta pasta.
+// A apiKey do Firebase web é um identificador público; quem protege são as regras (firestore.rules nesta pasta).
+const CFG = { apiKey: 'AIzaSyCQT6mD_Q8MZhe-1arox_sL6X0S9K4WCxY', authDomain: 'cloude-mae.firebaseapp.com', projectId: 'cloude-mae', storageBucket: 'cloude-mae.firebasestorage.app', messagingSenderId: '369400262577', appId: '1:369400262577:web:949cc320abb1255d965790' };
 const S = { cartas: new Map(), notas: [], testes: [], semeado: false };
 let FB = null, animando = false;
 const limpo = o => JSON.parse(JSON.stringify(o));
@@ -284,9 +284,9 @@ async function entrar() {
 }
 async function souDono(u) {
   const r = FB.fs.doc(FB.db, 'correio', 'dono');
-  try { const s = await FB.fs.getDoc(r); if (s.exists()) { const ok = s.data().uid === u.uid; if (ok) LS.set('dono', u.uid); return ok; } }
-  catch (e) { if (e.code === 'permission-denied') return false; return LS.get('dono', '') === u.uid; } // sem internet: vale o último dono conhecido neste aparelho
-  try { await FB.fs.setDoc(r, { uid: u.uid, criado: Date.now() }); LS.set('dono', u.uid); return true; } catch (e) { return false; }
+  try { const s = await FB.fs.getDoc(r); if (s.exists()) { const ok = s.data().uid === u.uid; if (ok) LS.set('dono-cm', u.uid); return ok; } }
+  catch (e) { if (e.code === 'permission-denied') return false; return LS.get('dono-cm', '') === u.uid; } // sem internet: vale o último dono conhecido neste aparelho
+  try { await FB.fs.setDoc(r, { uid: u.uid, criado: Date.now() }); LS.set('dono-cm', u.uid); return true; } catch (e) { return false; }
 }
 async function nuvem() {
   const V = '10.12.2', b = `https://www.gstatic.com/firebasejs/${V}/`;
