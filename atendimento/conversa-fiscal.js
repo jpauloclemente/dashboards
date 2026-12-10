@@ -18,8 +18,10 @@
 
   // O item do catálogo do fiscal com as palavras do nome (o mesmo critério da lista de compras)
   function catalogoAchar(nome, doc) {
-    const tk = tokens(nome); if (!tk.length) return null; let best = null, bs = 0;
-    ((doc && doc.itens) || []).forEach(it => (it.apelidos || []).concat([it.nome]).forEach(a => { const at = tokens(a); if (!at.length || !at.every(w => tk.includes(w))) return; const s = at.length * 10 + (at[0] === tk[0] ? 5 : 0); if (s > bs) { bs = s; best = it; } }));
+    const tk = tokens(nome); if (!tk.length) return null; let best = null, bs = 0; const nn = norm(nome);
+    // com gás e sem gás não se trocam (10/12/2026: a água sem gás pegou o preço da com gás)
+    const oposto = it => { const ni = norm(it.nome); return (nn.includes('sem gas') && ni.includes('com gas')) || (nn.includes('com gas') && ni.includes('sem gas')); };
+    ((doc && doc.itens) || []).filter(it => !oposto(it)).forEach(it => (it.apelidos || []).concat([it.nome]).forEach(a => { const at = tokens(a); if (!at.length || !at.every(w => tk.includes(w))) return; const s = at.length * 10 + (at[0] === tk[0] ? 5 : 0); if (s > bs) { bs = s; best = it; } }));
     return best;
   }
   // Preço de compra de um insumo pela última nota do item, na unidade do insumo (g, ml ou un).
@@ -122,6 +124,8 @@
         descontos: { n: descontos.length, valor: r2(descontos.reduce((s, x) => s + x.valor, 0)) }, consumo: consumo.filter(x => !x.apagado).length, listas: { dias: compras.length, previsto: listas.previsto, real: listas.real, naoTinha: listas.faltas.length } },
       pedidoAoFiscal: pedidoAoFiscal({ compras, precos: o.precos, insumos: o.insumos || (o.fichas || {}).insumos, secoes: o.secoes }), secoesAprendidas: o.secoes || {},
       noites: (o.noites || []).map(n => ({ id: n.id, inicio: n.inicio, dia: diaOperacao(n.inicio) })), vendas, descontos, consumo, conferencias: o.conferencias || [], compras, faltasNasCompras: listas.faltas,
+      // Parte 3.4 (JP 09/12/2026): o previsto da semana (por dia e o insumo cru a comprar), para o fiscal comparar com o que se comprou
+      projecao: o.projecao ? { ciclo: o.projecao.ciclo || o.projecao.id, guardadoEm: o.projecao.em, dias: o.projecao.dias || {}, compras: o.projecao.compras || {}, faltaGramatura: o.projecao.faltaGramatura || [] } : null,
       fichaTecnica: fr ? { geradoEm: fr.geradoEm, produtos: (fr.produtos || []).map(p => ({ cod: p.cod, nome: p.nome, preco: p.preco, custo: p.custo, cmv: p.cmv, completa: p.completa })) } : null };
   }
 

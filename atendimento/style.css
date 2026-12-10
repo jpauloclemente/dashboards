@@ -1600,4 +1600,20 @@ svg.lua{display:inline-block;vertical-align:-2px;flex:none}
 .pj-parada-t{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .pj-num{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--azul);color:#fff;font-size:13px;font-weight:700;flex:none}
 .pj-parada-i{display:flex;flex-wrap:wrap;gap:6px}.pj-parada-i span{font-size:12.5px;background:var(--fundo);border:1px solid var(--borda);border-radius:999px;padding:2px 10px;overflow-wrap:anywhere}
-.pj-parada-i span.falta{background:var(--vermelho-cl);border-color:#f5c2c0;color:var(--vermelho)}
+.pj-parada-i span.falta{background:var(--vermelho-cl);border-color:#f5c2c0;color:var(--vermelho)}/* v42 · Projeção e compras, partes 2 a 4 (10/12/2026) */
+.lc-eco{display:flex;gap:6px;align-items:flex-start;margin:6px 0;color:var(--verde)}.lc-eco .ms{font-size:18px;flex:none}
+.pj-cps{display:flex;flex-direction:column;border:1px solid var(--borda);border-radius:10px;overflow:hidden;margin-top:8px}
+.pj-cp{display:flex;flex-wrap:wrap;gap:6px 12px;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid var(--borda)}.pj-cp:last-child{border-bottom:0}
+.pj-cp-n{display:flex;flex-direction:column;min-width:0;flex:1 1 180px}.pj-cp-n small{font-size:12px;color:var(--txt2)}
+.pj-cp-q{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:13px}.pj-cp-q label{display:inline-flex;align-items:center;gap:4px}
+.pj-est{width:64px;padding:4px 6px;min-height:32px}
+.pj-cp-c{color:var(--azul-esc)}
+.pj-cp-tot{margin:8px 0 0;font-size:13px;color:var(--txt2)}.pj-cp-tot b{color:var(--txt);font-size:15px}
+.pj-faltas{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.pj-faltas>.sub{flex-basis:100%;display:flex;gap:6px;align-items:center}.pj-faltas .ms{font-size:18px}
+.pj-falta{font-size:12.5px;background:var(--fundo);border:1px solid var(--borda);border-radius:8px;padding:4px 8px;max-width:100%}.pj-falta small{color:var(--txt2)}
+.pj-tab td:first-child{text-align:left}.pj-tab td small{display:inline;font-size:11px;color:var(--txt2)}.pj-tab tr.pj-fechado td{color:var(--txt2)}.pj-tab tr.pj-sem td{background:var(--azul-cl);font-weight:500}
+.pj-fats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px}
+.pj-fat{border:1px solid var(--borda);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;font-size:13px}.pj-fat span{color:var(--txt2);font-size:12px}.pj-fat.on{border-color:var(--verde);background:#e6f4ea}
+.pj-cal-l{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}.pj-cal-l>.sub{min-width:110px}
+.chip.pj-cal{display:inline-flex;align-items:center;gap:2px;padding-right:2px}.chip.pj-cal .bt-ic{width:24px;height:24px;min-height:24px}.chip.pj-cal .ms{font-size:16px}
+.pj-cal-add{flex-wrap:wrap;margin-top:8px}.pj-cal-add select{flex:0 0 auto;width:auto}.pj-cal-add input{flex:1 1 180px;min-width:0}
