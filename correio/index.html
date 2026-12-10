@@ -126,6 +126,20 @@ select{width:100%;font:16px Roboto,sans-serif;padding:12px;border-radius:12px;bo
 .toast.on{opacity:1;transform:translateX(-50%);pointer-events:auto}
 .toast button{all:unset;cursor:pointer;color:#8ab4f8;font-weight:700}
 footer{color:var(--ink2);font-size:12px;padding:24px 0 8px;text-align:center}
+/* portão: login Google */
+.portao{position:fixed;inset:0;z-index:40;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center}
+.portao[hidden]{display:none}
+.portao .selo-g{width:88px;height:88px;border-radius:24px;margin-bottom:18px}
+.portao h1{margin-bottom:8px}
+.portao p{color:var(--ink2);max-width:34ch;margin:0 auto 18px}
+.portao .cad{display:flex;align-items:center;gap:8px;justify-content:center;font-size:13px;color:var(--grn);margin-top:16px}
+.gbt{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:12px;background:var(--sup);color:var(--ink);border:1px solid var(--rule);border-radius:999px;padding:0 22px;min-height:52px;font-weight:500;font-size:16px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.gbt:active{transform:scale(.98)}
+.giro{width:36px;height:36px;border:4px solid var(--soft);border-top-color:var(--blue);border-radius:50%;animation:gira 1s linear infinite;margin:10px auto}
+@keyframes gira{to{transform:rotate(360deg)}}
+.conta{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--ink2);font-size:13px;margin-top:4px}
+.conta button{all:unset;cursor:pointer;color:var(--blue);font-weight:500;padding:8px}
+.nuvem{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--grn)}.nuvem .ms{font-size:16px}.nuvem.off{color:var(--org)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -134,7 +148,7 @@ footer{color:var(--ink2);font-size:12px;padding:24px 0 8px;text-align:center}
 
 <!-- TELA 1 · CARTAS -->
 <main class="wrap tela on" id="t-cartas">
-  <header><h1>Correio de prompts</h1><p class="sub" id="sub-cartas"></p></header>
+  <header><h1>Correio de prompts</h1><p class="sub"><span id="sub-cartas"></span> <span class="nuvem" id="nuvem"></span></p></header>
   <p class="dica">Leu e agiu? Toque em <b>Lido</b>: a carta sai do correio. Aqui ficam só as cartas abertas mais recentes.</p>
   <div id="cartas"></div>
 </main>
@@ -162,7 +176,14 @@ footer{color:var(--ink2);font-size:12px;padding:24px 0 8px;text-align:center}
   <div id="notas"></div>
   <button class="bt full" id="bt-exp" type="button"><span class="ms">ios_share</span>Enviar o caderno para o domingo</button>
   <p class="dica" style="text-align:center">Mande para o grupo da obra ou cole no Claude no Show de domingo: ele organiza no dossiê.</p>
+  <div class="conta"><span id="conta-email"></span><button type="button" id="sair">Sair</button></div>
 </main>
+
+<div class="portao" id="portao">
+  <img class="selo-g" src="icone.svg" alt="">
+  <h1>Correio de prompts</h1>
+  <div id="portao-c"><div class="giro"></div></div>
+</div>
 
 <footer class="wrap" id="rodape"></footer>
 
@@ -202,6 +223,89 @@ async function enviar(texto, titulo) {
 }
 async function copiar(texto) { try { await navigator.clipboard.writeText(texto); toast('Copiado'); } catch (e) { prompt('Copie o texto:', texto); } }
 
+// ---------- NUVEM: Firebase, login Google, só a conta dona lê e grava ----------
+// Projeto seu-trem-atendimento-1 (o mesmo do sistema de atendimento), área própria: correio/dono/{cartas,notas,testes}.
+// A apiKey do Firebase web é um identificador público; quem protege são as regras (correio.rules no _fonte).
+const CFG = { apiKey: 'AIzaSyC1lO-j4HILhVBtX_O_KWAoQa8FEHZlvrI', authDomain: 'seu-trem-atendimento-1.firebaseapp.com', projectId: 'seu-trem-atendimento-1', storageBucket: 'seu-trem-atendimento-1.firebasestorage.app', messagingSenderId: '870681576174', appId: '1:870681576174:web:7cc76460081ee8de1069ff' };
+const S = { cartas: new Map(), notas: [], testes: [], semeado: false };
+let FB = null, animando = false;
+const limpo = o => JSON.parse(JSON.stringify(o));
+const novoId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function ref(col, id) { return id ? FB.fs.doc(FB.db, 'correio', 'dono', col, id) : FB.fs.collection(FB.db, 'correio', 'dono', col); }
+function grava(col, id, d, merge) { return FB.fs.setDoc(ref(col, id), limpo(d), merge ? { merge: true } : {}).catch(e => { console.warn('gravar', e); toast('Não gravou na nuvem (' + (e.code || e.message) + ')'); }); }
+function apaga(col, id) { return FB.fs.deleteDoc(ref(col, id)).catch(e => { console.warn('apagar', e); toast('Não apagou (' + (e.code || e.message) + ')'); }); }
+// cartas: as do arquivo cartas.js entram na nuvem; o check (lida) vive só na nuvem
+function cartasTodas() { const m = new Map(); (window.CARTAS || []).forEach(c => m.set(c.id, Object.assign({}, c))); S.cartas.forEach((v, k) => m.set(k, Object.assign(m.get(k) || {}, v))); return [...m.values()].filter(c => c.assunto).sort((a, b) => (b.data || '').localeCompare(a.data || '')); }
+function marcaLida(id, v) { S.cartas.set(id, Object.assign({}, S.cartas.get(id), { lida: v })); grava('cartas', id, { lida: v, lidaEm: v ? Date.now() : null }, true); }
+function semear() { // só com a resposta do servidor, para nunca desfazer um check
+  if (S.semeado) return; S.semeado = true;
+  (window.CARTAS || []).forEach(c => { const n = S.cartas.get(c.id) || {}; const muda = ['data', 'de', 'para', 'assunto', 'texto', 'situacao', 'prompt'].some(k => (n[k] || '') !== (c[k] || '')); if (muda) grava('cartas', c.id, c, true); });
+}
+function migrar() { // o que ficou guardado no aparelho antes da nuvem sobe uma vez
+  if (LS.get('migrado', false)) return; LS.set('migrado', true);
+  LS.get('notas', []).forEach(n => { const { id, ...d } = n; grava('notas', id, d); });
+  LS.get('testes', []).forEach(t => { const { id, ...d } = t; grava('testes', id, d); });
+  LS.get('lidas', []).forEach(id => marcaLida(id, true));
+  ['notas', 'testes', 'lidas'].forEach(k => { try { localStorage.removeItem('correio:' + k); } catch (e) {} });
+}
+let rq = 0; function render() { cancelAnimationFrame(rq); rq = requestAnimationFrame(() => { if (!animando) cartas(); const t = LS.get('aba', 'cartas'); if (t === 'obra') obra(); if (t === 'caderno') caderno(); }); }
+function ouvir() {
+  const on = (col, fn) => FB.fs.onSnapshot(ref(col), { includeMetadataChanges: false }, s => { fn(s); if (col === 'cartas' && !s.metadata.fromCache) semear(); nuvemSt(!s.metadata.fromCache); render(); }, e => { console.warn(col, e); toast('Sem acesso à nuvem (' + e.code + ')'); });
+  on('cartas', s => { S.cartas = new Map(s.docs.map(d => [d.id, d.data()])); });
+  on('notas', s => { S.notas = s.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => b.t - a.t); });
+  on('testes', s => { S.testes = s.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => (a.criado || 0) - (b.criado || 0)); });
+  migrar();
+}
+function nuvemSt(ok) { const n = $('nuvem'); n.className = 'nuvem' + (ok ? '' : ' off'); n.innerHTML = ok ? '<span class="ms">cloud_done</span>na nuvem' : '<span class="ms">cloud_off</span>sem internet, guardando no aparelho'; }
+addEventListener('online', () => nuvemSt(true)); addEventListener('offline', () => nuvemSt(false));
+function portao(estado, u, extra) {
+  const p = $('portao'), c = $('portao-c');
+  if (!estado) { p.hidden = true; $('conta-email').textContent = u ? 'Conta: ' + u.email : ''; return; }
+  p.hidden = false;
+  if (estado === 'carregando') c.innerHTML = '<div class="giro"></div><p>Abrindo o seu correio…</p>';
+  if (estado === 'entrar') { c.innerHTML = `<p>Suas cartas, histórias e testes ficam guardados na nuvem, só para a sua conta Google, e aparecem iguais no celular e no computador.</p>
+      <button class="gbt" type="button" id="entrar"><svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Entrar com Google</button>
+      ${extra ? `<p class="alerta" style="margin-top:14px">${esc(extra)}</p>` : ''}
+      <div class="cad"><span class="ms" style="font-size:18px">lock</span>protegido: ninguém mais lê nem grava</div>`;
+    $('entrar').onclick = entrar; }
+  if (estado === 'negado') { c.innerHTML = `<p>A conta <b>${esc(u.email)}</b> não tem acesso a este correio. Ele é de uma conta só.</p><button class="bt" type="button" id="trocar">Entrar com outra conta</button>`; $('trocar').onclick = () => FB.au.signOut(FB.auth); }
+}
+async function entrar() {
+  const prov = new FB.au.GoogleAuthProvider(); prov.setCustomParameters({ prompt: 'select_account' });
+  try { await FB.au.signInWithPopup(FB.auth, prov); }
+  catch (e) { if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(e.code)) return FB.au.signInWithRedirect(FB.auth, prov);
+    if (e.code !== 'auth/popup-closed-by-user') portao('entrar', null, 'Não entrou (' + e.code + '). Tente de novo.'); }
+}
+async function souDono(u) {
+  const r = FB.fs.doc(FB.db, 'correio', 'dono');
+  try { const s = await FB.fs.getDoc(r); if (s.exists()) { const ok = s.data().uid === u.uid; if (ok) LS.set('dono', u.uid); return ok; } }
+  catch (e) { if (e.code === 'permission-denied') return false; return LS.get('dono', '') === u.uid; } // sem internet: vale o último dono conhecido neste aparelho
+  try { await FB.fs.setDoc(r, { uid: u.uid, criado: Date.now() }); LS.set('dono', u.uid); return true; } catch (e) { return false; }
+}
+async function nuvem() {
+  const V = '10.12.2', b = `https://www.gstatic.com/firebasejs/${V}/`;
+  const [ap, fs, au] = await Promise.all([import(b + 'firebase-app.js'), import(b + 'firebase-firestore.js'), import(b + 'firebase-auth.js')]);
+  const app = ap.initializeApp(CFG, 'correio');
+  let db; try { db = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }), experimentalAutoDetectLongPolling: true }); } catch (e) { db = fs.getFirestore(app); }
+  const auth = au.getAuth(app); auth.languageCode = 'pt-BR';
+  FB = { fs, db, au, auth };
+  au.getRedirectResult(auth).catch(e => portao('entrar', null, 'Não entrou (' + e.code + ').'));
+  let ouvindo = false;
+  au.onAuthStateChanged(auth, async u => {
+    if (!u) return portao('entrar');
+    if (!u.providerData.some(p => p.providerId === 'google.com')) { await au.signOut(auth); return; }
+    portao('carregando');
+    if (!(await souDono(u))) return portao('negado', u);
+    portao(null, u); if (!ouvindo) { ouvindo = true; ouvir(); }
+  });
+}
+// para o Claude (pelo navegador, com JP logado): ler o estado e mandar ou fechar cartas
+window.correio = {
+  estado: () => limpo({ cartas: cartasTodas(), notas: S.notas, testes: S.testes }),
+  carta: c => grava('cartas', c.id, c, true),
+  fechar: id => grava('cartas', id, { lida: true, lidaEm: Date.now(), fechadaPor: 'Claude' }, true)
+};
+
 // ---------- abas ----------
 function aba(t) {
   document.querySelectorAll('.tela').forEach(el => el.classList.toggle('on', el.id === 't-' + t));
@@ -213,9 +317,7 @@ document.querySelector('nav').addEventListener('click', e => { const b = e.targe
 
 // ---------- CARTAS ----------
 const MAX_CARTAS = 6; // o correio guarda só as mais atuais
-const CARTAS = (window.CARTAS || []).slice().sort((a, b) => b.data.localeCompare(a.data));
-function lidas() { return new Set(LS.get('lidas', [])); }
-function abertas() { const l = lidas(); return CARTAS.filter(c => !l.has(c.id)).slice(0, MAX_CARTAS); }
+function abertas() { return cartasTodas().filter(c => !c.lida).slice(0, MAX_CARTAS); }
 function dataCarta(iso) {
   const d = new Date(iso + 'T12:00:00'), n = Math.round((hoje0() - new Date(iso + 'T00:00:00')) / 864e5);
   return n === 0 ? 'hoje' : n === 1 ? 'ontem' : n < 7 ? 'há ' + n + ' dias' : dd(d);
@@ -234,21 +336,22 @@ function cartas() {
   </article>`).join('');
 }
 $('cartas').addEventListener('click', e => {
-  const b = e.target.closest('button[data-a]'); if (!b) return; const art = b.closest('.env'), id = art.dataset.id, c = CARTAS.find(x => x.id === id);
+  const b = e.target.closest('button[data-a]'); if (!b) return; const art = b.closest('.env'), id = art.dataset.id, c = cartasTodas().find(x => x.id === id);
   if (b.dataset.a === 'prompt') return copiar(c.prompt);
-  const l = lidas(); l.add(id); LS.set('lidas', [...l]);
   if (navigator.vibrate) navigator.vibrate(18);
-  art.classList.add('sai');
-  setTimeout(cartas, 650);
-  toast('Carta arquivada', 'Desfazer', () => { const l2 = lidas(); l2.delete(id); LS.set('lidas', [...l2]); cartas(); });
+  animando = true; art.classList.add('sai');
+  setTimeout(() => { animando = false; marcaLida(id, true); cartas(); }, 600);
+  toast('Carta arquivada', 'Desfazer', () => { marcaLida(id, false); cartas(); });
 });
 
 // ---------- OBRA ----------
 const OBRA = { ini: new Date(2026, 11, 10), fim: new Date(2027, 0, 31), abre: new Date(2026, 11, 13) };
 const MARCOS = [[new Date(2026, 11, 13), 'Início: o áudio de abertura e a pergunta da obra'], [new Date(2026, 11, 20), 'Escolher os 2 primeiros testes A/B'], [new Date(2026, 11, 27), 'Casa fechada: observar a vida fora da operação'], [new Date(2027, 0, 3), 'Metade: o que dezembro revelou'], [new Date(2027, 0, 10), 'Testes A/B rodando; uma ideia ganha nome'], [new Date(2027, 0, 17), 'Testes A/B rodando; uma ideia ganha nome'], [new Date(2027, 0, 24), 'Fechar os testes; preparar as 3 + 3 práticas'], [new Date(2027, 0, 31), 'Fim: pontos A e B e as 3 + 3 práticas']];
-const notas = () => LS.get('notas', []);
-const testes = () => LS.get('testes', []);
-function salvarNota(tipo, texto, extra) { const n = notas(); n.unshift(Object.assign({ id: Date.now().toString(36), t: Date.now(), tipo, texto }, extra || {})); LS.set('notas', n); }
+const notas = () => S.notas;
+const testes = () => S.testes;
+function salvarNota(tipo, texto, extra) { const n = Object.assign({ id: novoId('n'), t: Date.now(), tipo, texto }, extra || {}); S.notas = [n, ...S.notas]; const { id, ...d } = n; grava('notas', id, d); }
+function novoTeste(t) { const n = Object.assign({ id: novoId('t'), criado: Date.now() }, t); S.testes = [...S.testes, n]; const { id, ...d } = n; grava('testes', id, d); return n; }
+function mudaTeste(id, patch) { S.testes = S.testes.map(t => t.id === id ? Object.assign({}, t, patch) : t); grava('testes', id, patch, true); }
 function registrosDe(tid) { return notas().filter(n => n.tipo === 'AB' && n.teste === tid); }
 function contagem(tid) { const r = registrosDe(tid); return { A: r.filter(x => x.lado === 'A'), B: r.filter(x => x.lado === 'B') }; }
 
@@ -370,7 +473,7 @@ function folhaNovo() {
   setTimeout(() => $('tn') && $('tn').focus(), 120);
   $('cria').onclick = () => { const n = $('tn').value.trim(), a = $('ta').value.trim(), b = $('tb').value.trim();
     if (!n || !a || !b) { $('alerta').textContent = 'Preencha a ideia e as duas maneiras.'; return; }
-    const ts = testes(); ts.push({ id: 't' + Date.now().toString(36), nome: n, a, b, criado: Date.now() }); LS.set('testes', ts);
+    novoTeste({ nome: n, a, b });
     salvarNota('AB', `AB | Novo teste: ${n}\nA: ${a}\nB: ${b}\nCada maneira ao menos 3 vezes.`, { teste: null });
     fechar(); obra(); toast('Teste criado. Agora é viver as duas maneiras.'); };
 }
@@ -418,7 +521,7 @@ function folhaFruto(id) {
     <div class="alerta" id="alerta"></div><button class="bt ok full" type="button" id="ok" style="margin-top:12px"><span class="ms">send</span>Guardar e enviar</button>`);
   $('tipos').onclick = e => { const b = e.target.closest('button'); if (!b) return; tipo = b.dataset.t; $('tipos').querySelectorAll('button').forEach(x => x.style.background = x === b ? 'var(--grn)' : ''); $('tipos').querySelectorAll('button').forEach(x => x.style.color = x === b ? '#fff' : ''); };
   $('ok').onclick = async () => { const f = $('fr').value.trim(); if (!tipo || !f) { $('alerta').textContent = 'Escolha o tipo e escreva o fruto.'; return; }
-    const ts = testes(); const tt = ts.find(x => x.id === id); tt.fruto = f; tt.frutoTipo = tipo; LS.set('testes', ts);
+    mudaTeste(id, { fruto: f, frutoTipo: tipo });
     const txt = `AB | Fruto do teste "${t.nome}" (${tipo}): ${f}`; salvarNota('AB', txt, { teste: null }); await enviar(txt, 'AB | fruto'); fechar(); obra(); };
 }
 
@@ -433,7 +536,9 @@ function caderno() {
 $('filtro').onclick = e => { const b = e.target.closest('button[data-f]'); if (b) { filtro = b.dataset.f; caderno(); } };
 $('notas').onclick = e => { const b = e.target.closest('button[data-a]'); if (!b) return; const id = b.closest('.nota').dataset.id, ns = notas(), n = ns.find(x => x.id === id);
   if (b.dataset.a === 'env') return enviar(n.texto);
-  LS.set('notas', ns.filter(x => x.id !== id)); caderno(); toast('Nota apagada', 'Desfazer', () => { const a = notas(); a.push(n); a.sort((x, y) => y.t - x.t); LS.set('notas', a); caderno(); }); };
+  S.notas = ns.filter(x => x.id !== id); apaga('notas', id); caderno();
+  toast('Nota apagada', 'Desfazer', () => { S.notas = [...S.notas, n].sort((x, y) => y.t - x.t); const { id: i, ...d } = n; grava('notas', i, d); caderno(); }); };
+$('sair').onclick = () => { if (confirm('Sair da conta neste aparelho? Suas notas continuam na nuvem.')) FB.au.signOut(FB.auth); };
 $('bt-exp').onclick = () => {
   const ns = notas().slice().reverse(), ts = testes();
   let txt = `Caderno da Obra 1 · Dez 26 & Jan 27 · enviado em ${dataHora(Date.now())}\n${ns.filter(n => n.tipo === 'H').length} histórias, ${ns.filter(n => n.tipo === 'AB').length} registros A/B\n`;
@@ -447,6 +552,7 @@ $('rodape').textContent = 'Correio de prompts · Processo criativo da Cloude mã
 cartas();
 const pedida = new URLSearchParams(location.search).get('aba') || LS.get('aba', 'cartas');
 aba(['cartas', 'obra', 'caderno'].includes(pedida) ? pedida : 'cartas');
+nuvem().catch(e => { console.error(e); $('portao-c').innerHTML = '<p>Não consegui abrir a nuvem. Confira a internet e toque para tentar de novo.</p><button class="bt" type="button" onclick="location.reload()">Tentar de novo</button>'; });
 })();
 </script>
 </body>
