@@ -171,7 +171,7 @@ footer{color:var(--ink2);font-size:12px;padding:24px 0 8px;text-align:center}
 
 <!-- TELA 3 · CADERNO -->
 <main class="wrap tela" id="t-caderno">
-  <header><h1>Caderno da obra</h1><p class="sub">Tudo o que você anotou por aqui, o mais novo em cima. Fica guardado neste aparelho.</p></header>
+  <header><h1>Caderno da obra</h1><p class="sub">Tudo o que você anotou por aqui, o mais novo em cima. Fica na nuvem, igual no celular e no computador.</p></header>
   <div class="filtro" id="filtro"></div>
   <div id="notas"></div>
   <button class="bt full" id="bt-exp" type="button"><span class="ms">ios_share</span>Enviar o caderno para o domingo</button>
@@ -226,7 +226,7 @@ async function copiar(texto) { try { await navigator.clipboard.writeText(texto);
 // ---------- NUVEM: Firebase, login Google, só a conta dona lê e grava ----------
 // Projeto Firebase cloude-mae: a casa própria do Correio, separada do sistema de atendimento (10/12/2026). Dados em correio/dono/{cartas,notas,testes}; regras em firestore.rules nesta pasta.
 // A apiKey do Firebase web é um identificador público; quem protege são as regras (firestore.rules nesta pasta).
-const CFG = { apiKey: 'AIzaSyCQT6mD_Q8MZhe-1arox_sL6X0S9K4WCxY', authDomain: 'cloude-mae.firebaseapp.com', projectId: 'cloude-mae', storageBucket: 'cloude-mae.firebasestorage.app', messagingSenderId: '369400262577', appId: '1:369400262577:web:949cc320abb1255d965790' };
+const CFG = { apiKey: 'AIzaSyCQT6mD_Q8MZhe-1arox_sL6X0S9K4WCxY', authDomain: /^cloude-mae\.(web\.app|firebaseapp\.com)$/.test(location.hostname) ? location.hostname : 'cloude-mae.firebaseapp.com', projectId: 'cloude-mae', storageBucket: 'cloude-mae.firebasestorage.app', messagingSenderId: '369400262577', appId: '1:369400262577:web:949cc320abb1255d965790' };
 const S = { cartas: new Map(), notas: [], testes: [], semeado: false };
 let FB = null, animando = false;
 const limpo = o => JSON.parse(JSON.stringify(o));
@@ -250,7 +250,7 @@ function migrar() { // o que ficou guardado no aparelho antes da nuvem sobe uma 
 }
 let rq = 0; function render() { cancelAnimationFrame(rq); rq = requestAnimationFrame(() => { if (!animando) cartas(); const t = LS.get('aba', 'cartas'); if (t === 'obra') obra(); if (t === 'caderno') caderno(); }); }
 function ouvir() {
-  const on = (col, fn) => FB.fs.onSnapshot(ref(col), { includeMetadataChanges: false }, s => { fn(s); if (col === 'cartas' && !s.metadata.fromCache) semear(); nuvemSt(!s.metadata.fromCache); render(); }, e => { console.warn(col, e); toast('Sem acesso à nuvem (' + e.code + ')'); });
+  const on = (col, fn) => FB.fs.onSnapshot(ref(col), { includeMetadataChanges: true }, s => { fn(s); if (col === 'cartas' && !s.metadata.fromCache) semear(); nuvemSt(!s.metadata.fromCache); render(); }, e => { console.warn(col, e); toast('Sem acesso à nuvem (' + e.code + ')'); });
   on('cartas', s => { S.cartas = new Map(s.docs.map(d => [d.id, d.data()])); });
   on('notas', s => { S.notas = s.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => b.t - a.t); });
   on('testes', s => { S.testes = s.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => (a.criado || 0) - (b.criado || 0)); });
@@ -270,11 +270,14 @@ function portao(estado, u, extra) {
     $('entrar').onclick = entrar; }
   if (estado === 'negado') { c.innerHTML = `<p>A conta <b>${esc(u.email)}</b> não tem acesso a este correio. Ele é de uma conta só.</p><button class="bt" type="button" id="trocar">Entrar com outra conta</button>`; $('trocar').onclick = () => FB.au.signOut(FB.auth); }
 }
-// Só popup: o login por redirecionamento quebra no Safari do iPhone (github.io e firebaseapp.com são domínios diferentes e o Safari separa o armazenamento).
+// O Correio mora em cloude-mae.web.app (Firebase Hosting), o mesmo endereço do login: assim o Safari do iPhone não separa o armazenamento.
+// No celular entra por redirecionamento (mais estável); no computador, pela janelinha.
 const dentroDeApp = /WhatsApp|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent);
 async function entrar() {
   if (dentroDeApp) return portao('entrar', null, 'Este link abriu dentro do WhatsApp. Toque nos três pontinhos ou no ícone de compartilhar e escolha "Abrir no Safari" (ou no Chrome); depois toque em Entrar com Google.');
   const prov = new FB.au.GoogleAuthProvider(); prov.setCustomParameters({ prompt: 'select_account' });
+  const celular = matchMedia('(pointer: coarse)').matches;
+  if (celular && CFG.authDomain === location.hostname) return FB.au.signInWithRedirect(FB.auth, prov);
   try { await FB.au.signInWithPopup(FB.auth, prov); }
   catch (e) {
     if (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request') return;
@@ -296,6 +299,7 @@ async function nuvem() {
   const auth = au.getAuth(app); auth.languageCode = 'pt-BR';
   FB = { fs, db, au, auth };
   let ouvindo = false;
+  au.getRedirectResult(auth).catch(e => portao('entrar', null, 'Não entrou (' + e.code + '). Tente de novo.'));
   au.onAuthStateChanged(auth, async u => {
     if (!u) return portao('entrar');
     if (!u.providerData.some(p => p.providerId === 'google.com')) { await au.signOut(auth); return; }
