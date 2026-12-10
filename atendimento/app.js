@@ -7353,35 +7353,43 @@ TELAS.inicio = () => `<div class="pag-estreita" style="padding-top:40px"><div cl
   <a class="bt grande" href="?v=pedido">${ic('shopping_bag')} Página de pedido (cliente)</a></div>
   <p class="sub" style="margin-top:16px">O app do garçom abre pelo link da noite, que a base gera.</p></div></div>`;
 
-// ================= jornada da noite (v20, JP 26/11/2026) =================
+// ================= jornada da noite (v20, JP 26/11/2026; v43, JP 10/12/2026: trilha viva) =================
 // Tela 1 da base: a noite em 5 etapas que recomeçam no dia seguinte (o mesmo desenho de ciclo dos fluxos de trabalho).
 // Cada passo se marca com um toque (fica o nome e a hora, para todos verem) e traz o atalho do que precisa abrir.
+// v43: cada etapa diz o porquê; o alto da tela mostra o próximo passo e o dia em números (projeção de hoje, mesas,
+// pedidos, compras); o sistema confirma sozinho o que ele consegue ver (noite do dia, mesas fechadas, nenhuma venda de
+// outro dia, compras pegas), mas quem marca é a equipe (R1). Na terça, a rotina da projeção e compras aparece no fim.
 // As marcações moram em jornada/<noite>.
 const JORNADA = [
-  { ic: 'power_settings_new', cor: '#1a73e8', t: 'Abrir os painéis', s: 'chegar e ligar o sistema', itens: [
+  { ic: 'power_settings_new', cor: '#1a73e8', t: 'Ligar a casa', s: 'o sistema acordado antes do primeiro cliente', pq: 'Uma noite nova por dia comercial: é ela que separa o relatório, o caixa e a projeção de cada dia.', itens: [
     ['base', 'Chegar e abrir a base no computador'],
-    ['noite', 'Gerar a nova noite (link novo dos garçons, TV limpa)', { a: 'novaNoite', rot: 'Nova noite' }],
+    ['noite', 'Iniciar a noite de hoje (link novo dos garçons, TV limpa)', { a: 'novaNoite', rot: 'Nova noite' }],
+    ['versao', 'Todos os aparelhos na versão do dia: se aparecer "Saiu uma versão nova", tocar Atualizar'],
     ['coz', 'Abrir o painel da cozinha no computador e no celular da cozinha', { link: 'cozinha', rot: 'Painel da cozinha' }],
-    ['garcom', 'Abrir o painel do garçom no computador e nos celulares; cadastrar os garçons do dia', { aba: 'noite', rot: 'Link e QR' }],
+    ['garcom', 'Abrir o painel do garçom nos celulares e cadastrar os garçons e freelas do dia', { aba: 'noite', rot: 'Link e QR' }],
     ['wabiz', 'Deixar o computador logado no WhatsApp Business da casa (31 99309-6150): a conta e o delivery saem dele', { link: 'https://web.whatsapp.com', rot: 'WhatsApp Web' }],
     ['ifood', 'Abrir o gestor do iFood no computador', { link: 'https://gestordepedidos.ifood.com.br', rot: 'iFood' }],
-    ['cardapio', 'Abrir o cardápio no navegador para consulta', { link: 'img/cardapio-seu-trem.pdf', rot: 'Cardápio' }],
     ['pixwa', 'Conferir a chave PIX e o WhatsApp da casa em Equipe e loja', { aba: 'equipe', rot: 'Equipe e loja' }]] },
-  { ic: 'assignment', cor: '#188038', t: 'Preparar o atendimento', s: 'pranchetas e maquininha', itens: [
+  { ic: 'storefront', cor: '#188038', t: 'Preparar o salão', s: 'o que se toca com a mão', pq: 'O material físico pronto deixa a equipe livre para atender: ninguém procura prancheta com cliente esperando.', itens: [
     ['prRua', 'Prancheta das mesas da rua'], ['prDentro', 'Prancheta das mesas de dentro'], ['prDeliv', 'Prancheta do controle do delivery'],
     ['prCoz', 'Pranchetas da chapa e da fritura (em breve, tablets ligados à tela de preparo)'],
-    ['maq', 'Maquininha carregando'], ['troco', 'Troco no caixa']] },
-  { ic: 'science', cor: '#9334e6', t: 'Testar e abrir a casa', s: 'tudo funcionando antes do 1º cliente', itens: [
+    ['plaq', 'Plaquinha com o QR da conta em todas as mesas'],
+    ['maq', 'Maquininha carregada'], ['troco', 'Troco no caixa'],
+    ['compras', 'Compras do dia conferidas: o que não tinha está avisado na lista', { aba: 'projecao', rot: 'Compras' }]] },
+  { ic: 'science', cor: '#9334e6', t: 'Produzir no tamanho certo', s: 'a projeção diz quanto, o teste diz que funciona', pq: 'Preparar pela média das últimas semanas (+15%) é o que faz sobrar pouco e não faltar.', itens: [
+    ['proj', 'Conferir a projeção de hoje e preparar a soja e o grão de bico', { aba: 'projecao', rot: 'Projeção' }],
     ['teste', 'Modo de teste: abrir 3 mesas e ver todas as telas funcionando (garçom, cozinha, bebidas)', { a: 'modoTeste', rot: 'Modo de teste' }],
     ['som', 'Som do bip ligado e tela sempre acesa na TV da cozinha'],
     ['abertura', 'Abertura do front ou do back, conforme a função do dia: conferir o material físico e executar']] },
-  // v26 (JP, 28/11/2026): as listas de compras saíram do sistema; a etapa 4 fica com o que a noite pede de controle
-  { ic: 'shopping_cart', cor: '#e8710a', t: 'Durante a noite', s: 'produção, PIX e consumo', itens: [
+  { ic: 'room_service', cor: '#e8710a', t: 'Servir e registrar', s: 'nada se produz nem se cobra fora do sistema', pq: 'Tudo o que sai, sai pela tela: assim o relatório da noite serve para as notas, o caixa e o ranking.', itens: [
     ['leva', 'Cozinha conduzindo por leva: Começar leva e puxar os pedidos novos com + LEVA', { aba: 'cozinha', rot: 'Cozinha' }],
+    ['segurar', 'Drink agora, comida depois: "segurar" no prato e "Liberar agora" quando a mesa pedir', { aba: 'mesas', rot: 'Mesas' }],
     ['pixfoto', 'Todo PIX da mesa com a foto do comprovante (botão embaixo do QR)'],
+    ['divide', 'Conta dividida pelo Receber: a parte da vez já vem pronta; duas formas, cada uma com o seu valor'],
     ['consumo', 'Consumo interno e perdas sempre em dia (prancheta ou na hora, quando alguém avisar)', { ci: 1, rot: 'Consumo interno' }]] },
-  { ic: 'dark_mode', cor: '#202124', t: 'Fechar a noite', s: 'conferir e encerrar', itens: [
+  { ic: 'dark_mode', cor: '#202124', t: 'Fechar e aprender', s: 'o fechamento de hoje é a projeção de amanhã', pq: 'Cada noite fechada vira o ranking do dia, e é dele que sai quanto preparar na próxima semana.', itens: [
     ['mesas', 'Todas as mesas e comandas fechadas'],
+    ['virar', 'Nenhuma venda de outro dia nesta noite (sem o aviso "Vire a noite")'],
     ['relat', 'Ler o relatório e o resumo da noite (IA)', { aba: 'noite', rot: 'Relatório' }],
     ['caixa', 'Fechar o caixa: PIX no extrato, maquininha e dinheiro de cada garçom', { aba: 'noite', rot: 'Conferência' }],
     ['notas', 'Lançar as notas e exportar a conversa do fiscal para o fechamento'],
@@ -7391,37 +7399,87 @@ const JORNADA = [
 ];
 let jorOff = null, jorNoite = null; S.jornada = null;
 function assinarJornada(id) { if (jorNoite === id) return; jorNoite = id; if (jorOff) jorOff(); S.jornada = null; jorOff = DB.listenDoc('jornada', id, d => { S.jornada = d; renderDados(); }); }
+function jorMesasAbertas() { return Object.values(S.mesas).filter(m => !m.vinculo && !m.grupo).length + Object.values(S.mesas).filter(m => m.grupo).length; }
+function jorListaHoje() { const d = pcDoc(diaComercial(agora())); return d ? pcTotais(d) : null; }
+// a projeção de hoje, calculada uma vez por mudança dos dados (o ranking, a ficha e o calendário)
+let jorPjMemo = { k: null, v: null };
+function jorProjHoje() {
+  if (S.rank === undefined) return null;
+  const hoje = diaComercial(agora()); const k = [S.rank, FICHA_DB, typeof PJ_CAL === 'undefined' ? 0 : PJ_CAL, hoje];
+  if (jorPjMemo.k && jorPjMemo.k.every((x, i) => x === k[i])) return jorPjMemo.v;
+  let v = null; try { const pj = pjProjetar(); const d = pj.dias.find(x => x.dia === hoje); v = d ? { fechado: d.fechado, soja: pjPrep(d.med.soja), gb: pjPrep(d.med.gb), fator: d.fator, usados: d.usados.length } : { foraDoCiclo: true }; } catch (e) { console.warn('jornada/projeção', e); }
+  jorPjMemo = { k, v }; return v;
+}
+// o que o sistema consegue confirmar sozinho: true (visto), false (ainda não) ou null (só a equipe sabe)
+function autoJornada(k) {
+  const n = cfg().noite || {}; const hoje = diaComercial(agora());
+  if (k === 'noite') return noiteAberta() && diaDaNoite(n) >= hoje;
+  if (k === 'mesas') return noiteAberta() ? jorMesasAbertas() === 0 : null;
+  if (k === 'virar') { if (!noiteAberta()) return null; const dn = diaDaNoite(n); return !vendasPorDiaAberta().some(([d]) => d > dn); }
+  if (k === 'compras') { const t = jorListaHoje(); return t && t.itens ? t.pegos === t.itens : null; }
+  return null;
+}
 function dicaJornada(k) {
   const n = cfg().noite || {};
-  if (k === 'noite') return n.inicio ? 'noite atual: ' + dataBR(n.inicio) + ' às ' + hora(n.inicio) : '';
-  if (k === 'mesas') { const ab = Object.values(S.mesas).filter(m => !m.vinculo && !m.grupo).length + Object.values(S.mesas).filter(m => m.grupo).length; return ab ? ab + ' aberta(s) agora' : 'nenhuma aberta'; }
+  if (k === 'noite') return n.inicio ? 'noite atual: ' + dataBR(n.inicio) + ' às ' + hora(n.inicio) : 'nenhuma noite aberta';
+  if (k === 'mesas') { const ab = jorMesasAbertas(); return ab ? ab + ' aberta(s) agora' : 'nenhuma aberta'; }
   if (k === 'consumo') { const c = consumoValidos().length; return c ? c + ' lançamento(s) nesta noite' : ''; }
   if (k === 'leva') { const nl = levaAtual(filaDe('cozinha')).length; return nl ? nl + ' pedido(s) na leva agora' : ''; }
   if (k === 'garcom') return (cfg().pessoas || []).filter(p => p.papel === 'garcom').length + ' gerente(s) de mesas na equipe';
+  if (k === 'compras') { const t = jorListaHoje(); return t ? `${t.pegos} de ${t.itens} itens pegos na lista de hoje` : 'sem lista para hoje'; }
+  if (k === 'proj') { const p = jorProjHoje(); if (!p) return ''; if (p.foraDoCiclo) return 'hoje está fora do ciclo de quarta a segunda'; if (p.fechado) return 'a casa fecha hoje: projeção zero'; return `hoje: ${p.soja} de soja · ${p.gb} de grão de bico (média + 15%)${p.usados ? ' · com fator do calendário' : ''}`; }
+  if (k === 'virar') { const dd = vendasPorDiaAberta(); return dd.length > 1 ? 'vendas por dia: ' + dd.map(([d, q]) => diaBR(d) + ' ' + q).join(' · ') : ''; }
   return '';
 }
+// os números do dia, no alto da trilha
+function jorHojeHtml() {
+  const hoje = diaComercial(agora()); const p = jorProjHoje(); const t = jorListaHoje(); const nPed = pedidosDaTrilha().length; const ab = noiteAberta() ? jorMesasAbertas() : 0;
+  const pill = (i, v, r, cor) => `<div class="jr-pl" style="--c:${cor}">${ic(i)}<b>${v}</b><small>${r}</small></div>`;
+  return `<div class="jr-hoje">${pill('today', rotDia(hoje), 'dia comercial', '#1a73e8')}
+    ${p && !p.foraDoCiclo ? (p.fechado ? pill('event_busy', 'fechado', 'projeção de hoje', '#5f6368') : pill('insights', `${p.soja} · ${p.gb}`, 'soja · grão de bico hoje', '#9334e6')) : ''}
+    ${pill('table_restaurant', ab, ab === 1 ? 'mesa aberta' : 'mesas abertas', '#188038')}
+    ${pill('chat', nPed, 'pedidos do WhatsApp', '#e8710a')}
+    ${t ? pill('shopping_cart', `${t.pegos}/${t.itens}`, 'compras de hoje', '#b06000') : ''}</div>`;
+}
+// na terça (casa fechada), a rotina da semana: Guia do sistema, parte 10
+function jorTercaHtml() {
+  if (pjDsem(diaComercial(agora())) !== 2) return '';
+  const ps = [['receipt_long', 'Fiscal', 'as notas com loja e hora'], ['insights', 'Conferir', 'a semana prevista'], ['inventory_2', 'Estoque', 'o que tem de cada insumo'], ['playlist_add', 'Montar lista', 'revisar e salvar'], ['send', 'Links', 'um para cada comprador']];
+  return `<div class="card jr-terca"><div class="entre"><div><div class="jr-et-t"><span class="jr-ic p" style="--c:#1a73e8">${ic('event_repeat')}</span>Hoje é terça: a rotina da semana</div><div class="sub">A casa fecha; a semana de quarta a segunda se prepara aqui.</div></div><button class="bt pri" data-a="jAba" data-c="projecao">${ic('insights')} Projeção e compras</button></div>
+    <div class="jr-terca-ps">${ps.map(([i, t, s], k) => `<div><span>${ic(i)}<i>${k + 1}</i></span><b>${t}</b><small>${s}</small></div>`).join('')}</div></div>`;
+}
 function telaJornada() {
-  assinarJornada(noiteId());
+  assinarJornada(noiteId()); assinarRank(); assinarFicha(); assinarCompras(); assinarListaCfg(); assinarProjecao();
   const ch = (S.jornada && S.jornada.checks) || {};
   const prog = JORNADA.map(e => ({ feitos: e.itens.filter(i => ch[i[0]]).length, total: e.itens.length }));
   const agoraE = Math.max(0, prog.findIndex(p => p.feitos < p.total)); const fim = prog.every(p => p.feitos === p.total);
   const sel = S.ui.jEtapa != null ? S.ui.jEtapa : (fim ? 4 : agoraE); const e = JORNADA[sel];
   const tot = prog.reduce((s, p) => s + p.total, 0), fe = prog.reduce((s, p) => s + p.feitos, 0); const n = cfg().noite || {};
-  let h = `<div class="entre"><div><h2 style="margin:0">Jornada da noite</h2><div class="sub">${n.inicio ? 'Noite de ' + dataBR(n.inicio) : ''} · ${fe} de ${tot} passos${fim ? ' · noite encerrada ✓' : ''}</div></div>
-    <div class="jr-barra"><i style="width:${Math.round(fe / tot * 100)}%"></i></div></div>
-    <div class="jr-ciclo" data-rola="jornada">${JORNADA.map((x, i) => { const p = prog[i]; const ok = p.feitos === p.total;
-      return `<button class="jr-et ${i === sel ? 'on' : ''} ${ok ? 'ok' : ''} ${i === agoraE && !fim ? 'agora' : ''}" data-a="jEtapa" data-c="${i}" style="--c:${x.cor}"><span class="jr-ic">${ic(ok ? 'check' : x.ic)}<span class="jr-num">${i + 1}</span></span><b>${esc(x.t)}</b><small>${p.feitos}/${p.total}${i === agoraE && !fim ? ' · agora' : ''}</small></button>${i < 4 ? '<span class="jr-seta">' + ic('arrow_forward') + '</span>' : `<span class="jr-seta volta" title="Recomeça amanhã">${ic('replay')}</span>`}`; }).join('')}</div>
+  const pct = Math.round(fe / tot * 100);
+  // o próximo passo: o primeiro não marcado da etapa de agora
+  const prox = fim ? null : JORNADA[agoraE].itens.find(i => !ch[i[0]]);
+  const proxHtml = prox ? `<div class="jr-prox"><small>${ic('near_me')} Próximo passo · etapa ${agoraE + 1}, ${esc(JORNADA[agoraE].t)}</small><b>${esc(prox[1])}</b>${dicaJornada(prox[0]) ? `<span class="sub">${esc(dicaJornada(prox[0]))}</span>` : ''}
+      <div class="linha"><button class="bt pri" data-a="jCheck" data-c="${prox[0]}">${ic('check')} Feito</button>${prox[2] ? `<button class="bt ton" data-a="jAcao" data-c="${prox[0]}">${esc(prox[2].rot)}${prox[2].link ? ' ' + ic('open_in_new') : ''}</button>` : ''}</div></div>`
+    : `<div class="jr-prox ok"><small>${ic('celebration')} Noite encerrada</small><b>Todos os ${tot} passos feitos. Amanhã a trilha recomeça na etapa 1, com a nova noite.</b></div>`;
+  let h = `<div class="card jr-topo"><div class="jr-anel-g" style="--p:${pct}"><div><b>${pct}%</b><small>${fe} de ${tot}</small></div></div>
+      <div class="jr-topo-t"><h2 style="margin:0">Jornada da noite</h2><div class="sub">${n.inicio ? 'Noite de ' + dataBR(n.inicio) : 'Nenhuma noite aberta'} · 5 etapas que recomeçam todo dia</div>${proxHtml}</div></div>
+    ${jorHojeHtml()}
+    <div class="jr-ciclo" data-rola="jornada">${JORNADA.map((x, i) => { const p = prog[i]; const ok = p.feitos === p.total; const pp = Math.round(p.feitos / p.total * 100);
+      return `<button class="jr-et ${i === sel ? 'on' : ''} ${ok ? 'ok' : ''} ${i === agoraE && !fim ? 'agora' : ''}" data-a="jEtapa" data-c="${i}" style="--c:${x.cor};--p:${pp}"><span class="jr-anel"><span class="jr-ic">${ic(ok ? 'check' : x.ic)}<span class="jr-num">${i + 1}</span></span></span><b>${esc(x.t)}</b><small>${p.feitos}/${p.total}${i === agoraE && !fim ? ' · agora' : ''}</small></button>${i < 4 ? '<span class="jr-seta">' + ic('arrow_forward') + '</span>' : `<span class="jr-seta volta" title="Recomeça amanhã">${ic('replay')}</span>`}`; }).join('')}</div>
     <div class="card jr-etapa" style="--c:${e.cor}"><div class="entre"><div><div class="jr-et-t"><span class="jr-ic p">${ic(e.ic)}</span>${sel + 1} · ${esc(e.t)}</div><div class="sub">${esc(e.s)}</div></div>
       ${prog[sel].feitos < prog[sel].total ? `<button class="bt txt" data-a="jTudo" data-c="${sel}">${ic('done_all')} Marcar tudo</button>` : `<span class="tag ok">etapa pronta</span>`}</div>
-      <div class="jr-itens">${e.itens.map(([k, txt, ac]) => { const c = ch[k]; const dica = dicaJornada(k);
-        return `<div class="jr-it ${c ? 'feito' : ''}"><button class="jr-ck" data-a="jCheck" data-c="${k}" aria-label="Marcar">${ic(c ? 'check_circle' : 'radio_button_unchecked')}</button>
-          <div class="jr-tx" data-a="jCheck" data-c="${k}"><span>${esc(txt)}</span>${c ? `<small>✓ ${esc(c.por)} · ${hora(c.em)}</small>` : dica ? `<small>${esc(dica)}</small>` : ''}</div>
+      <div class="jr-pq">${ic('lightbulb')}<span>${esc(e.pq)}</span></div>
+      <div class="jr-itens">${e.itens.map(([k, txt, ac]) => { const c = ch[k]; const dica = dicaJornada(k); const au = c ? null : autoJornada(k);
+        return `<div class="jr-it ${c ? 'feito' : ''} ${au === true ? 'visto' : ''}"><button class="jr-ck" data-a="jCheck" data-c="${k}" aria-label="Marcar">${ic(c ? 'check_circle' : 'radio_button_unchecked')}</button>
+          <div class="jr-tx" data-a="jCheck" data-c="${k}"><span>${esc(txt)}</span>${c ? `<small>✓ ${esc(c.por)} · ${hora(c.em)}</small>` : dica ? `<small>${esc(dica)}</small>` : ''}${au === true ? `<em class="jr-visto">${ic('visibility')} o sistema confirma: toque para marcar</em>` : au === false && ['virar', 'noite'].includes(k) ? `<em class="jr-falta">${ic('error')} ainda não</em>` : ''}</div>
           ${ac ? `<button class="bt ton jr-ac" data-a="jAcao" data-c="${k}">${esc(ac.rot)}${ac.link ? ' ' + ic('open_in_new') : ''}</button>` : ''}</div>`; }).join('')}</div>
       <div class="entre" style="margin-top:10px">${sel > 0 ? `<button class="bt txt" data-a="jEtapa" data-c="${sel - 1}">${ic('arrow_back')} Etapa ${sel}</button>` : '<span></span>'}${sel < 4 ? `<button class="bt" data-a="jEtapa" data-c="${sel + 1}">Etapa ${sel + 2} ${ic('arrow_forward')}</button>` : `<span class="sub">${ic('replay')} Amanhã recomeça na etapa 1, com a nova noite.</span>`}</div></div>
-    <p class="sub">Toque no passo para marcar: o nome e a hora ficam para toda a equipe ver. Materiais de abertura e fechamento de cada área seguem no papel.</p>`;
+    ${jorTercaHtml()}
+    <p class="sub">Toque no passo para marcar: o nome e a hora ficam para toda a equipe ver. O "o sistema confirma" é só um aviso: quem marca é a equipe. Materiais de abertura e fechamento de cada área seguem no papel.</p>`;
   return h;
 }
 A.jEtapa = d => { S.ui.jEtapa = +d.c; render(); };
+A.jAba = d => { S.ui.aba = d.c; S.ui.mesa = null; salvarUI(); window.scrollTo(0, 0); render(); };
 A.jCheck = d => { const k = d.c; const id = noiteId(); return DB.mutate('jornada', id, c => { c = c || { noiteId: id, checks: {} }; c.checks = c.checks || {}; if (c.checks[k]) delete c.checks[k]; else c.checks[k] = { por: quem(), em: agora() }; return c; }); };
 A.jTudo = d => { const e = JORNADA[+d.c]; const id = noiteId(); return DB.mutate('jornada', id, c => { c = c || { noiteId: id, checks: {} }; c.checks = c.checks || {}; e.itens.forEach(([k]) => { if (!c.checks[k]) c.checks[k] = { por: quem(), em: agora() }; }); return c; }); };
 A.jAcao = d => {
