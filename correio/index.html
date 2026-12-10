@@ -270,11 +270,17 @@ function portao(estado, u, extra) {
     $('entrar').onclick = entrar; }
   if (estado === 'negado') { c.innerHTML = `<p>A conta <b>${esc(u.email)}</b> não tem acesso a este correio. Ele é de uma conta só.</p><button class="bt" type="button" id="trocar">Entrar com outra conta</button>`; $('trocar').onclick = () => FB.au.signOut(FB.auth); }
 }
+// Só popup: o login por redirecionamento quebra no Safari do iPhone (github.io e firebaseapp.com são domínios diferentes e o Safari separa o armazenamento).
+const dentroDeApp = /WhatsApp|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent);
 async function entrar() {
+  if (dentroDeApp) return portao('entrar', null, 'Este link abriu dentro do WhatsApp. Toque nos três pontinhos ou no ícone de compartilhar e escolha "Abrir no Safari" (ou no Chrome); depois toque em Entrar com Google.');
   const prov = new FB.au.GoogleAuthProvider(); prov.setCustomParameters({ prompt: 'select_account' });
   try { await FB.au.signInWithPopup(FB.auth, prov); }
-  catch (e) { if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(e.code)) return FB.au.signInWithRedirect(FB.auth, prov);
-    if (e.code !== 'auth/popup-closed-by-user') portao('entrar', null, 'Não entrou (' + e.code + '). Tente de novo.'); }
+  catch (e) {
+    if (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request') return;
+    if (e.code === 'auth/popup-blocked') return portao('entrar', null, 'O navegador bloqueou a janela do Google. Toque de novo em Entrar com Google; se continuar, permita pop-ups para este site (no iPhone: Ajustes › Safari › Bloquear pop-ups, desligado).');
+    portao('entrar', null, 'Não entrou (' + e.code + '). Tente de novo.');
+  }
 }
 async function souDono(u) {
   const r = FB.fs.doc(FB.db, 'correio', 'dono');
@@ -289,7 +295,6 @@ async function nuvem() {
   let db; try { db = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }), experimentalAutoDetectLongPolling: true }); } catch (e) { db = fs.getFirestore(app); }
   const auth = au.getAuth(app); auth.languageCode = 'pt-BR';
   FB = { fs, db, au, auth };
-  au.getRedirectResult(auth).catch(e => portao('entrar', null, 'Não entrou (' + e.code + ').'));
   let ouvindo = false;
   au.onAuthStateChanged(auth, async u => {
     if (!u) return portao('entrar');
