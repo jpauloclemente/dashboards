@@ -6406,7 +6406,7 @@ function telaCardLista() {
 }
 A.lcColar = (dd, txt) => {
   assinarPrecos(); assinarCompras(); assinarListaCfg();
-  F.lcTxt = typeof txt === 'string' ? txt : ''; // "Montar lista" das compras da semana (Parte 3.3) chega já escrita F.lcQuem = {}; F.lcDia = lcDiaPadrao();
+  F.lcTxt = typeof txt === 'string' ? txt : ''; F.lcQuem = {}; F.lcDia = lcDiaPadrao(); // "Montar lista" das compras da semana (Parte 3.3) chega já escrita
   abrirModal({ foco: 'lcTxt', largo: true,
     render() {
       const org = lcMontar(F.lcTxt, F.lcQuem); const tt = pcTotais(org); const hoje = ymd(new Date(agora())); const ja = lcTem(pcDoc(F.lcDia));
