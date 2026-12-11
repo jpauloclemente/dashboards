@@ -1202,11 +1202,12 @@ function modalItem(p, onAdd, opts) {
       if (opts.cliente) {
         const k = catK(p.cat); const inc = inclusosDe(p);
         h = `<div class="md-hero${p.foto ? ' foto' : ''}" style="background:${k.bg};color:${k.cor}">${p.foto ? `<img src="${esc(p.foto)}" alt="">` : ic(icProd(p))}<button class="bt-ic md-x" data-a="fecharModal">${ic('close')}</button>${p.selo ? `<span class="selo">${esc(p.selo)}</span>` : ''}</div>
-          <h2 style="margin-top:14px">${esc(p.nome)}</h2>${p.desc ? `<p class="md-desc">${esc(p.desc)}</p>` : ''}${glLinkHtml(p, true)}
+          <h2 style="margin-top:14px">${esc(p.nome)}</h2>${p.desc ? `<p class="md-desc">${esc(p.desc)}</p>` : ''}${glLinkHtml(p, true)}${avisoFaltaHtml(p.cod)}
           ${inc ? htmlInclusos(inc, true) : ''}${p.economia ? `<div class="pc-eco" style="margin:6px 0 4px">${esc(p.economia)}</div>` : ''}`;
       } else {
         h = `<div class="entre"><h2><span class="cod">${p.cod}</span> ${esc(p.nome)}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>`;
         if (p.desc) h += `<p class="sub">${esc(p.desc)}</p>`;
+        h += avisoFaltaHtml(p.cod);
       }
       const chipsAdds = (i, espeto, burg) => {
         const lista = ADICIONAIS.filter(a => burg || (a.cod !== 72 && a.cod !== 73));
@@ -1518,7 +1519,7 @@ function pontoMesa(id) { const t = inicioMesa(id); return t == null ? '' : `<spa
 function telaSlots() {
   const ids = listaMesas();
   const ci = consumoValidos(); const porTipo = contarPorTipo(ci);
-  let h = `<button class="slot-ci" data-a="verCI"><span class="ci-ic">${ic('inventory_2')}</span><span class="ci-t"><b>Consumo interno e perdas</b>
+  let h = faixaFaltas() + `<button class="slot-ci" data-a="verCI"><span class="ci-ic">${ic('inventory_2')}</span><span class="ci-t"><b>Consumo interno e perdas</b>
     <small>${ci.length ? Object.entries(porTipo).map(([k, v]) => `${v} ${k.toLowerCase()}`).join(' · ') : 'Tudo o que sai sem virar venda: consumo, cortesia, bonificação, desconto e perda'}</small></span>
     <span class="ci-n">${ci.length ? `<b>${ci.length}</b><small>lançamento${ci.length > 1 ? 's' : ''}</small>` : ic('add')}</span></button>`;
   h += '<div class="slots">';
@@ -1612,8 +1613,8 @@ function telaConsumo() {
   h += lista.length ? `<div class="itens" style="margin-top:8px">${lista.map(c => `<div class="item ${c.apagado ? 'apagado' : ''}"><div class="corpo">
       <div class="nm">${esc(c.item)} <span class="sub">× ${c.qtd}</span> <span class="tag ci-${norm(c.tipo).replace(/\W/g, '')}">${esc(c.tipo)}</span></div>
       <div class="det">${esc(paraQuem(c))}${c.motivo ? ' · ' + esc(c.motivo) : ''}${c.pedido ? ' · pedido ' + esc(c.pedido) : ''}</div>
-      <div class="det">${hora(c.ts)} · lançou ${esc(c.por)}${c.livre ? ' · item livre' : ''}${c.apagado ? ` · <b>apagado</b> por ${esc(c.apagado.pediu)}, autorizou ${esc(c.apagado.autorizou)} (${esc(c.apagado.motivo)})` : ''}</div></div>
-      ${c.apagado ? '' : `<button class="bt-ic" data-a="ciApagar" data-id="${c.id}" title="Apagar (pede código de gerente ou sócio)">${ic('delete')}</button>`}</div>`).join('')}</div>`
+      <div class="det">${hora(c.ts)} · lançou ${esc(c.por)}${c.livre ? ' · item livre' : ''}${(c.ajustes || []).length ? (x => ` · ajustado${c.ajustes.length > 1 ? ' ' + c.ajustes.length + '×, o último' : ''} ${x.de}→${x.para} por ${esc(x.por)} ${hora(x.ts)}`)(c.ajustes[c.ajustes.length - 1]) : ''}${c.apagado ? ` · <b>apagado</b> por ${esc(c.apagado.pediu)}, autorizou ${esc(c.apagado.autorizou)} (${esc(c.apagado.motivo)})` : ''}</div></div>
+      ${c.apagado ? '' : `<div class="ci-acoes"><button class="bt-ic borda" data-a="ciMaisMenos" data-id="${c.id}" data-c="-1" ${(+c.qtd || 1) > 1 ? '' : 'disabled'} title="Tirar 1">${ic('remove')}</button><button class="bt-ic borda" data-a="ciMaisMenos" data-id="${c.id}" data-c="1" title="Pôr mais 1">${ic('add')}</button><button class="bt-ic" data-a="ciApagar" data-id="${c.id}" title="Apagar (pede código de gerente ou sócio)">${ic('delete')}</button></div>`}</div>`).join('')}</div>`
     : '<div class="vazio">Nada lançado nesta noite.</div>';
   return h;
 }
@@ -1669,6 +1670,11 @@ A.ciApagar = d => {
     toast('Lançamento apagado · autorizado por ' + p.nome);
   }, CI_MOTIVOS_APAGAR);
 };
+// + e − nos itens já lançados (JP, 10/12/2026): muda a quantidade sem apagar e lançar de novo. Grava por DB.mutate (R61);
+// cada ajuste fica no lançamento (de, para, quem, hora). O relatório da noite e o fiscal leem a qtd nova (R41). Para zerar, a lixeira.
+A.ciMaisMenos = d => { const n = +d.c; const por = quem(); const ts = agora();
+  return DB.mutate('consumo', d.id, x => { if (!x || x.apagado) return undefined; const de = +x.qtd || 1; const para = Math.max(1, Math.min(99, de + n)); if (para === de) return undefined;
+    x.qtd = para; x.ajustes = (x.ajustes || []).concat([{ de, para, por, ts }]); return x; }); };
 A.voltarMesas = () => { const m = S.mesas[S.ui.mesa]; S.ui.mesa = (m && m.grupo && S.mesas[m.grupo]) ? m.grupo : null; F.busca = ''; render(); };
 
 function statusItem(it) {
@@ -1786,7 +1792,7 @@ function telaMesa(id) {
     <div class="busca">${ic('search')}<input id="busca" data-f="busca" data-vivo placeholder="Código ou nome · 2x 103 lança 2" autocomplete="off" value="${esc(F.busca || '')}" data-enter="addPrimeiro" data-id="${id}" inputmode="search" enterkeyhint="done">
     ${F.busca ? `<button class="bt-ic" data-a="limparBusca">${ic('close')}</button>` : ''}</div>`;
   const qb = qtdBusca(F.busca); const res = buscar(qb.q);
-  if (res.length) h += `<div class="resultados">${res.map(p => `<div class="res" data-a="addProd" data-id="${id}" data-c="${p.cod}"><span class="cod">${p.cod}</span><span class="nm">${qb.n > 1 ? `<b class="qx">${qb.n}×</b> ` : ''}${esc(p.nome)}${p.ab ? ` <span class="sub">${esc(p.ab)}</span>` : ''}</span><span class="pr">${p.precoLivre ? 'R$ 17 a 30' : R(p.preco * qb.n)}</span></div>`).join('')}</div>`;
+  if (res.length) h += `<div class="resultados">${res.map(p => `<div class="res" data-a="addProd" data-id="${id}" data-c="${p.cod}"><span class="cod">${p.cod}</span><span class="nm">${qb.n > 1 ? `<b class="qx">${qb.n}×</b> ` : ''}${esc(p.nome)}${p.ab ? ` <span class="sub">${esc(p.ab)}</span>` : ''}${faltasDoProd(p.cod).length ? ` <span class="tag aviso">acabou: ${esc(faltasDoProd(p.cod).join(', ').toLowerCase())}</span>` : ''}</span><span class="pr">${p.precoLivre ? 'R$ 17 a 30' : R(p.preco * qb.n)}</span></div>`).join('')}</div>`;
   if (pend.length) {
     h += `<div class="secao-t">A enviar · marque o que sai primeiro</div><div class="itens">` + pend.map(it => `
       <div class="item"><input type="checkbox" class="ck" data-ch="selItem" data-id="${id}" data-u="${it.uid}" ${it.sel ? 'checked' : ''}>
@@ -1805,7 +1811,7 @@ function telaMesa(id) {
     const grs = agrupar(env), prs = grs.filter(g => !ehBebida(g.it) && !ehOutro(g.it)), bes = grs.filter(g => ehBebida(g.it) && !ehOutro(g.it)), ous = grs.filter(g => ehOutro(g.it)), dois = [prs, bes, ous].filter(l => l.length).length > 1;
     const subT = (t, l, ico) => dois ? `<div class="bloco-conta-t sub-mesa"><span>${ic(ico)} ${t}</span><span>${R(r2(l.reduce((s, g) => s + g.total, 0)))}</span></div>` : '';
     h += `<div class="secao-t">Na produção e servidos</div>` + [[prs, 'Pratos', 'restaurant'], [bes, 'Bebidas', 'local_bar'], [ous, 'Outros', 'storefront']].filter(x => x[0].length).map(([lista, tit, ico]) => subT(tit, lista, ico) + `<div class="itens">` + lista.map(gr => { const it = gr.it; return `
-      <div class="item enviado"><div class="corpo"><div class="nm toca" data-a="trocasItem" data-id="${id}" data-u="${it.uid}" title="Trocas: sem isso, com aquilo no lugar">${gr.q > 1 ? `<b class="qx">${gr.q}x</b> ` : ''}${esc(nomeBaseGrupo(gr))}${temTroca(it) ? ' <span class="tag troca-tag">troca</span>' : ''}</div>${descGrupo(gr).map(l => `<div class="troca">${esc(l)}</div>`).join('')}${tagDesconto(it, id)}<div style="margin-top:4px">${statusGrupo(gr)}</div></div>
+      <div class="item enviado"><div class="corpo"><div class="nm toca" data-a="trocasItem" data-id="${id}" data-u="${it.uid}" title="Trocas: sem isso, com aquilo no lugar">${gr.q > 1 ? `<b class="qx">${gr.q}x</b> ` : ''}${esc(nomeBaseGrupo(gr))}${temTroca(it) ? ' <span class="tag troca-tag">troca</span>' : ''}</div>${descGrupo(gr).map(l => `<div class="troca">${esc(l)}</div>`).join('')}${tagDesconto(it, id)}<div style="margin-top:4px">${statusGrupo(gr)}</div>${gr.its.filter(i => !i.cancelado).flatMap(servirDoItem).map(x => htmlServir(x)).join('')}</div>
       ${gr.q > 1 ? `<div class="pr toca" data-a="descontoItem" data-id="${id}" data-u="${it.uid}" title="Desconto em uma unidade (código de gerente ou sócio)">${R(gr.total)}<br><span class="sub pr-cada">${R(precoItem(it))} cada</span></div>` : precoHtml(it, id)}${ehBebida(it) ? `<button class="bt-ic mais-um" data-a="maisUm" data-id="${id}" data-u="${it.uid}" title="Mais uma igual: vai direto para o bar">${ic('add')}</button>` : ''}<button class="bt-ic" data-a="cancelarItem" data-id="${id}" data-u="${it.uid}" title="${gr.q > 1 ? 'Cancelar uma' : 'Cancelar'} (pede código do gerente)">${ic(gr.q > 1 ? 'remove' : 'delete')}</button></div>`; }).join('') + '</div>').join('');
   }
   if (!val.length) h += `<div class="vazio">${ic('restaurant_menu')}<br>Digite o código ou o nome do prato acima.<br><span class="sub">Anotou no papel? Lance tudo em sequência e toque Enviar uma vez.</span></div>`;
@@ -2710,9 +2716,10 @@ function telaBebidas() {
     const nL = c.blocos.reduce((s, b) => s + b.linhas.length, 0);
     return `<div class="bc ${corBar(m)}" data-cor="${t0}" data-esc="bar"><div class="entre"><span><span class="tag ${c.origem}">${c.origem === 'salao' ? 'salão' : c.origem}</span> <b>${esc(c.ref)}</b></span><b data-min="${t0}">${m} min</b></div>
       ${c.blocos.map((b, bi) => b.linhas.map((l, li) => { const k = bi + '-' + li; const ok = !!fl[k]; const det = [...new Set(l.trocas.concat(l.troca || []))]; return `<button class="bl bl-it ${ok ? 'feito' : ''}" ${nL > 1 ? `data-a="barItem" data-id="${c.id}" data-k="${k}"` : 'disabled'}>${nL > 1 ? `<span class="ms bl-ck">${ok ? 'check_circle' : 'radio_button_unchecked'}</span>` : ''}<span class="bl-tx">${esc(l.ab || l.nome)}${det.length ? `<span class="bx">${ic('edit_note')} ${esc(det.join(' · '))}</span>` : ''}</span></button>`; }).join('')).join('')}
-      ${c.pgPendente ? '<span class="tag aviso">pagamento a confirmar</span>' : ''}
+      ${servirDoCard(c).map(x => htmlServir(x)).join('')}${c.pgPendente ? '<span class="tag aviso">pagamento a confirmar</span>' : ''}
       <div class="linha"><button class="bt verde" style="flex:1" data-a="feito" data-id="${c.id}">${ic('check')} Feito</button>${veio ? `<button class="bt" data-a="voltaEspera" data-id="${c.id}">${ic('undo')} Voltar p/ espera</button>` : ''}</div></div>`;
   }).join('') + '</div>';
+  h += telaServir(fila);
   if (espera.length) {
     h += `<div class="secao-t">Vão com o prato (entram sozinhas)</div><div class="grade">` + espera.map(c => `<div class="bc espera"><div class="entre"><b>${esc(c.ref)}</b><span>entra em <span data-ate="${c.liberaEm}">${Math.ceil((c.liberaEm - agora()) / 60000)}</span> min</span></div>
       ${c.blocos.map(b => b.linhas.map(l => `<div class="bl">${esc(l.ab || l.nome)}</div>`).join('')).join('')}
@@ -2720,6 +2727,35 @@ function telaBebidas() {
   }
   return h;
 }
+// ================= garrafas do combo (JP, 10/12/2026) =================
+// "O Combo Verace dá direito a 5 garrafas: check-points para ir marcando a medida que for servindo." O controle mora no
+// card do bar (servidas: { "bloco-linha": [{ ts, por }] }), que a base, o garçom e o barista já recebem: marca num, aparece
+// nos três na hora (DB.mutate, R61). Vale para qualquer produto do bar com várias unidades servidas aos poucos: basta pôr
+// o código em SERVIR (ou servir: N no menu.js). As duplas de drink saem juntas, por isso não entram.
+const SERVIR = { 108: 5 };
+function nServir(l) { const p = prodDaLinha(l); return (p && (p.servir || SERVIR[p.cod])) || (/combo verace/i.test(l.nome || '') ? 5 : 0); }
+// As linhas com garrafas de um card (ou só as do item uid da mesa)
+function servirDoCard(c, uidItem) {
+  const out = []; if (!c || c.setor !== 'bar' || c.origem !== 'salao') return out;
+  (c.blocos || []).forEach((b, bi) => { if (uidItem && b.item !== uidItem) return; (b.linhas || []).forEach((l, li) => { const n = nServir(l); if (!n) return; const k = bi + '-' + li; out.push({ c, k, l, n, sv: ((c.servidas || {})[k] || []) }); }); });
+  return out;
+}
+function servirDoItem(it) { return (it.cards || []).map(id => S.cards.find(c => c.id === id)).filter(Boolean).flatMap(c => servirDoCard(c, it.uid)); }
+function htmlServir(x, comRef) {
+  const feitas = x.sv.length; const fim = feitas >= x.n; const ult = x.sv[feitas - 1];
+  return `<div class="servir ${fim ? 'fim' : ''}"><span class="sv-t">${ic('sports_bar')} ${comRef ? `<b>${esc(x.c.ref)}</b> · ` : ''}garrafas <b>${feitas}/${x.n}</b></span><span class="sv-ck">${Array.from({ length: x.n }, (_, i) => `<button class="sv-b ${i < feitas ? 'on' : ''}" data-a="servir" data-id="${x.c.id}" data-k="${x.k}" data-c="${i}" title="${i < feitas ? 'Desmarcar a ' + (i + 1) + 'ª' : 'Marcar a ' + (i + 1) + 'ª garrafa servida'}">${i < feitas ? ic('check') : i + 1}</button>`).join('')}</span>${ult ? `<span class="sub sv-u">${fim ? 'todas servidas' : 'última'} ${hora(ult.ts)}${ult.por ? ' · ' + esc(ult.por) : ''}</span>` : ''}</div>`;
+}
+// No barista: os combos da noite que ainda têm garrafa para servir (o card pode já ter saído da fila com o FEITO)
+function telaServir(fila) {
+  const naFila = new Set((fila || []).map(c => c.id));
+  const l = S.cards.filter(c => !naFila.has(c.id) && c.setor === 'bar' && c.origem === 'salao' && noiteDoCard(c) && !c.cancelado).flatMap(c => servirDoCard(c)).filter(x => x.sv.length < x.n);
+  return l.length ? `<div class="secao-t">${ic('sports_bar')} Garrafas do combo para servir</div><div class="servir-lista">${l.map(x => htmlServir(x, true)).join('')}</div>` : '';
+}
+// Toque na bolinha i: se ainda não foi servida, marca até ela; se já foi, desmarca dela em diante (para corrigir)
+A.servir = d => { const i = +d.c; const por = quem(); const ts = agora();
+  return DB.mutate('cards', d.id, c => { if (!c) return undefined; const sv = Object.assign({}, c.servidas || {}); const at = (sv[d.k] || []).slice();
+    if (i < at.length) at.length = i; else while (at.length <= i) at.push({ ts, por });
+    sv[d.k] = at; c.servidas = sv; return c; }); };
 A.feito = d => marcarFeito(d.id);
 A.barItem = async d => {
   const t = agora(), eu = quem(); let fechou = false;
@@ -2984,8 +3020,13 @@ function chipProducao(setor, rot) { const p = producao(setor); return `<button c
 function htmlProducao(setor) {
   // v27 (JP, 29/11/2026): os combos ficam separados, só como informação: os itens de cada combo já estão nas linhas de cima
   const p = producao(setor); const ls = p.ordem.filter(k => p.g[k] && k !== 'combos'); const nc = p.g.combos || 0;
-  return `<div class="prod-cx"><div class="prod-t">${ic(setor === 'bar' ? 'local_bar' : 'skillet')} ${setor === 'bar' ? 'Bar' : 'Cozinha'} <b>${p.total}</b></div>${ls.map(k => `<div class="total-linha"><span>${k}</span><b>${p.g[k]}</b></div>`).join('') || '<div class="sub">Nada feito ainda nesta noite.</div>'}${nc ? `<div class="prod-info">${ic('info')}<span><b>${nc} ${nc === 1 ? 'combo' : 'combos'}</b> · só informação, não soma: os itens de cada combo já estão contados nas linhas de cima</span></div>` : ''}</div>`;
+  return `<div class="prod-cx"><div class="prod-t">${ic(setor === 'bar' ? 'local_bar' : 'skillet')} ${setor === 'bar' ? 'Bar' : 'Cozinha'} <b>${p.total}</b></div>${ls.map(k => `<div class="total-linha"><span>${k}</span><b>${p.g[k]}</b></div>`).join('') || '<div class="sub">Nada feito ainda nesta noite.</div>'}${nc ? `<div class="prod-info">${ic('info')}<span><b>${nc} ${nc === 1 ? 'combo' : 'combos'}</b> · só informação, não soma: os itens de cada combo já estão contados nas linhas de cima</span></div>` : ''}${setor === 'cozinha' ? PROD_SUMARIO : ''}</div>`;
 }
+// Sumário da caixa (JP, 10/12/2026: "o que são os acompanhamentos?"): o que entra em cada linha da cozinha
+const PROD_SUMARIO = `<div class="prod-sum"><div><b>Hambúrgueres</b> · cada burguer da chapa, avulso ou de dentro de um combo (Circuito, Lado B, combo do burguer, combo da mesa).</div>
+  <div><b>Aperitivos</b> · quesadillas, iscas, shimentinha, espetinhos e filezinhos (o que vai na chapa ou é aperitivo no cardápio), também os de dentro dos combos.</div>
+  <div><b>Acompanhamentos</b> · o resto da cozinha: fritas e onions avulsas (acompanha) e as fritas que vêm nos combos do burguer.</div>
+  <div><b>Combo</b> · conta 1 por combo pronto (combo do burguer, da mesa, Circuito, Família) quando o card inteiro sai FEITO; as peças dele já estão nas linhas acima.</div></div>`;
 A.verProducao = d => {
   const ambos = d.c === 'ambos';
   abrirModal({ render: () => { const tc = producao('cozinha').total, tb = producao('bar').total;
@@ -3000,7 +3041,7 @@ function telaFilaCozinha(compacta) {
   const leva = div ? telaLeva(fila, compacta) : telaPainel(fila, compacta); const nDesp = despachoLista().length;
   const topo = `<div class="tv-topo">${compacta ? '' : `<b style="font-size:20px">Cozinha</b>`}${div ? `<div class="soma" title="Só o que está na leva"><div class="s"><b>${s.burguer}</b>hambúrgueres na leva</div><div class="s"><b>${s.quesadilla}</b>quesadillas</div><div class="s"><b>${s.cogumelo}</b>cogumelos</div></div>` : ''}
     ${chipProducao('cozinha')}<span class="esp" style="flex:1"></span>${botaoLevaModo()}${botaoSom()}
-    <button class="bt-tv" data-a="receitasTV">${ic('menu_book')} Cardápio</button><button class="bt-tv ${DESPACHO ? 'on' : ''}" data-a="despacho">${ic('package_2')} Despachar${nDesp ? ` <span class="badge">${nDesp}</span>` : ''}</button>
+    ${botaoFalta()}<button class="bt-tv" data-a="receitasTV">${ic('menu_book')} Cardápio</button><button class="bt-tv ${DESPACHO ? 'on' : ''}" data-a="despacho">${ic('package_2')} Despachar${nDesp ? ` <span class="badge">${nDesp}</span>` : ''}</button>
     ${pilulaRede()}${relogioTV()}${compacta ? '' : `<button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button>`}</div>`;
   const prod = `${leva}${fila.length ? `<div class="fila" id="fila">${fila.map(cardCozinha).join('')}</div>` : '<div class="tv-vazia">Fila vazia</div>'}${telaPausados()}${telaFrituras(fila, compacta)}`;
   const rec = receitaNaTela();
@@ -3968,8 +4009,7 @@ A.verVenda = d => {
         <div class="total-linha"><span>Subtotal</span><span>${R(v.subtotal)}</span></div>${v.descConta ? `<div class="total-linha"><span>Desconto na conta</span><span>− ${R(v.descConta)}</span></div>` : ''}<div class="total-linha"><span>10%</span><span>${R(v.dez || 0)}</span></div>${v.frete ? `<div class="total-linha"><span>Frete (fora da nota)</span><span>${R(v.frete)}</span></div>` : ''}
         <div class="total-linha forte"><span>Total da NFC-e</span><span>${R(v.total)}</span></div>
         <div class="secao-t">Como pagou</div>
-        ${(v.pagamentos || []).map(p => `<div class="total-linha"><span><b>${esc(formaCurta(p.forma))}</b> · ${esc(p.forma)}${p.comprovante ? ` <button class="tag ok" data-a="verComp" data-c="${esc(p.comprovante)}">${ic('receipt')} comprovante</button>` : ''}${p.ts ? ` <span class="sub">${hora(p.ts)}${p.por ? ' · ' + esc(p.por) : ''}</span>` : ''}</span><b>${R(p.valor)}</b></div>`).join('') || '<div class="sub">Sem pagamento registrado.</div>'}
-        ${(v.pagamentos || []).length ? `<div class="pag-curto">${esc(pagCurto(v))}</div>` : ''}
+        ${(v.pagamentos || []).map(p => `<div class="pg-nfce"><span class="pg-f"><b>${esc(p.forma)}</b><small>${esc(formaCurta(p.forma))}</small></span><span class="pg-h">${p.ts ? hora(p.ts) : ''}${p.por ? `<small>${esc(p.por)}</small>` : ''}${p.comprovante ? ` <button class="tag ok" data-a="verComp" data-c="${esc(p.comprovante)}">${ic('receipt')} comprovante</button>` : ''}</span><b class="pg-v">${R(p.valor)}</b></div>`).join('') || '<div class="sub">Sem pagamento registrado.</div>'}
         ${v.cancelado ? '' : `<button class="bt bloco grande ${nt ? 'verde' : 'pri'}" style="margin-top:12px" data-a="notaFeita">${ic(nt ? 'task_alt' : 'receipt_long')} ${nt ? 'Nota lançada' : 'Marcar a nota como lançada'}</button>${nt ? `<p class="sub" style="text-align:center;margin:6px 0 0">marcada por ${esc(nt.por)} às ${hora(nt.em)} · toque de novo para desmarcar</p>` : ''}`}
         <div class="linha" style="margin-top:12px"><button class="bt" data-a="vizinha" data-c="-1" ${i > 0 ? '' : 'disabled'}>${ic('chevron_left')} Anterior</button><span style="flex:1;text-align:center" class="sub">${i + 1} de ${lista.length}</span><button class="bt" data-a="vizinha" data-c="1" ${i < lista.length - 1 ? '' : 'disabled'}>Próxima ${ic('chevron_right')}</button></div>`;
     },
@@ -5922,6 +5962,85 @@ function modalInsumo(ins) {
   });
 }
 
+// ================= ingrediente que acabou (JP, 10/12/2026) =================
+// "No painel da cozinha, um botão para informar o ingrediente que acabou durante a noite; todos os produtos que levam o
+// ingrediente ganham o aviso no link do WhatsApp: Fique à vontade para colocar qualquer outro ingrediente no lugar."
+// Quem marca é a TV; a ficha técnica diz que produto leva o quê (direto ou dentro de um preparo da casa) e, onde o
+// produto não tem ficha, vale o que o cardápio escreve. A lista de produtos é calculada na hora de marcar e vai para o
+// config (config.faltas = { noite, lista }), que todas as telas e o link já recebem (R50, R70): o link não precisa da
+// ficha (que pode mudar de casa, para o sistema financeiro, sem mexer aqui). O aviso vale só na noite em que foi marcado
+// e sai quando a cozinha ou a base desfaz.
+const FALTA_TXT = 'Fique à vontade para colocar qualquer outro ingrediente no lugar.';
+function faltasHoje() { const f = cfg().faltas; return f && f.noite === noiteId() && Array.isArray(f.lista) ? f.lista : []; }
+function faltasDoProd(cod) { return faltasHoje().filter(x => (x.cods || []).includes(+cod) || (x.cods || []).includes(String(cod))).map(x => x.nome); }
+const listaNomes = l => l.length < 2 ? (l[0] || '') : l.slice(0, -1).join(', ') + ' e ' + l[l.length - 1];
+// No card do link vai a linha curta (a estética da grade); na janela do produto, o texto inteiro com o incentivo
+function avisoFaltaHtml(cod, cls) { const l = faltasDoProd(cod); if (!l.length) return ''; const nm = esc(listaNomes(l.map(n => n.toLowerCase())));
+  return cls === 'pc' ? `<div class="falta-av pc">${ic('swap_horiz')}<span>Sem ${nm} hoje · troque à vontade</span></div>` : `<div class="falta-av ${cls || ''}">${ic('info')}<span>Hoje acabou ${nm}. ${esc(FALTA_TXT)}</span></div>`; }
+// Os produtos que levam o insumo (id da ficha) ou, sem ficha, que citam o nome no cardápio
+function produtosComFalta(insId, nome) {
+  const fa = fichaAtual(); const m = insMapa(fa); const fichas = fa.fichas || {};
+  const usa = (id, prof) => id === insId || (prof < 4 && m[id] && (m[id].receita || []).some(l => usa(l.ins, prof + 1)));
+  const afetado = cod => { const fx = fichas[cod]; return !!(insId && fx && (fx.linhas || []).some(l => usa(l.ins, 0))); };
+  const temFicha = cod => { const fx = fichas[cod]; return !!(fx && (fx.linhas || []).length); };
+  const chave = norm(nome).trim(); const cita = p => chave.length > 2 && norm([p.nome, p.desc, p.ingredientes].filter(Boolean).join(' ')).includes(chave);
+  const pelaFicha = [], peloTexto = [], semFicha = [];
+  C.itens.filter(p => p.tipo !== 'adicional' && p.ativo !== false).forEach(p => {
+    if (['comboBurguer', 'comboMesa', 'comboFixo'].includes(p.tipo)) {
+      // combo: entra quando uma parte sem escolha leva o insumo (todas as opções daquela parte levam)
+      const sl = slotsCombo(p); if (sl.some(([, cods]) => cods.length && cods.every(afetado))) pelaFicha.push(p); return;
+    }
+    if (temFicha(p.cod)) { if (afetado(p.cod)) pelaFicha.push(p); return; }
+    if (p.setor === 'cozinha') semFicha.push(p); if (cita(p)) peloTexto.push(p);
+  });
+  return { pelaFicha, peloTexto, semFicha };
+}
+function marcarFalta(nome, insId) {
+  nome = String(nome || '').trim(); if (!nome) return;
+  const r = produtosComFalta(insId, nome); const cods = r.pelaFicha.concat(r.peloTexto).map(p => p.cod);
+  const nid = noiteId(); const item = { id: uid().slice(0, 8), nome: nome[0].toUpperCase() + nome.slice(1), ins: insId || null, cods, ts: agora(), por: quem() };
+  return DB.mutate('config', 'main', x => { if (!x) return undefined; const f = x.faltas && x.faltas.noite === nid ? x.faltas : { noite: nid, lista: [] };
+    if (f.lista.some(y => norm(y.nome) === norm(item.nome))) return undefined; x.faltas = { noite: nid, lista: f.lista.concat([item]) }; return x; })
+    .then(() => toast(item.nome + ': aviso em ' + cods.length + ' produto' + (cods.length === 1 ? '' : 's') + ' do link'));
+}
+A.faltaDesfazer = d => { const nid = noiteId(); return DB.mutate('config', 'main', x => { if (!x || !x.faltas || x.faltas.noite !== nid) return undefined; x.faltas = { noite: nid, lista: (x.faltas.lista || []).filter(y => y.id !== d.id) }; return x; }).then(() => toast('Aviso desfeito: voltou para o link como antes')); };
+// Faixa da base e do garçom: o que acabou e em quais produtos (a base desfaz; o garçom só vê, para avisar na hora de anotar)
+function faixaFaltas() {
+  const l = faltasHoje(); if (!l.length) return '';
+  const pode = VIEW === 'base';
+  return `<div class="faltas-faixa">${l.map(x => `<div class="ff-l">${ic('production_quantity_limits')}<span><b>Acabou: ${esc(x.nome)}</b><small>${(x.cods || []).length ? (x.cods || []).map(c => P[c] ? esc(P[c].ab || P[c].nome) : '').filter(Boolean).join(' · ') : 'nenhum produto do cardápio leva'} · ${hora(x.ts)}${x.por ? ' · ' + esc(x.por) : ''}</small></span>${pode ? `<button class="bt txt" data-a="faltaDesfazer" data-id="${esc(x.id)}">${ic('undo')} Desfazer</button>` : ''}</div>`).join('')}<div class="sub ff-pe">O link do WhatsApp mostra nesses produtos: “${esc(FALTA_TXT)}”</div></div>`;
+}
+// Botão da TV e a janela: escolher o insumo da ficha (ou escrever) e ver, antes de confirmar, os produtos que ganham o aviso
+function botaoFalta() { const n = faltasHoje().length; return `<button class="bt-tv ${n ? 'falta-on' : ''}" data-a="faltaAbrir" title="Informar um ingrediente que acabou nesta noite">${ic('production_quantity_limits')} Acabou${n ? ` <span class="badge">${n}</span>` : ''}</button>`; }
+A.faltaAbrir = () => {
+  assinarFicha(); const E = { q: '', ins: null };
+  abrirModal({ largo: true, E, foco: 'faltaQ', campo(k, v) { if (k === 'faltaQ') { E.q = v; pintarModal(); } }, render() {
+    const ins = (fichaAtual().insumos || []).filter(i => i.tipo !== 'Embalagem' && i.tipo !== 'Revenda');
+    const q = norm(E.q).trim(); const res = q && !E.ins ? ins.filter(i => norm(i.nome).includes(q)).slice(0, 8) : [];
+    const nome = E.ins ? E.ins.nome : E.q.trim(); const r = nome && (E.ins || (q.length > 2 && !res.length)) ? produtosComFalta(E.ins && E.ins.id, nome) : null;
+    const lista = faltasHoje();
+    let h = `<div class="entre"><h2>${ic('production_quantity_limits')} Acabou um ingrediente</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+      <p class="sub">Os produtos que levam o ingrediente ganham no link do WhatsApp o aviso “${esc(FALTA_TXT)}” Vale só nesta noite; a base e o garçom também veem.</p>`;
+    if (lista.length) h += `<div class="secao-t">Acabou nesta noite</div>${lista.map(x => `<div class="entre falta-l"><span><b>${esc(x.nome)}</b> <span class="sub">${(x.cods || []).length} produto${(x.cods || []).length === 1 ? '' : 's'} · ${hora(x.ts)}</span></span><button class="bt" data-a="faltaDesfazer" data-id="${esc(x.id)}">${ic('undo')} Voltou</button></div>`).join('')}`;
+    h += `<div class="secao-t">O que acabou?</div>`;
+    if (E.ins) h += `<div class="ci-item"><span class="tag cinza">ficha técnica</span><b style="flex:1">${esc(E.ins.nome)}</b><button class="bt-ic" data-a="faltaTira">${ic('close')}</button></div>`;
+    else h += `<div class="busca">${ic('search')}<input id="faltaQ" data-f="faltaQ" placeholder="Ex.: shimeji, rúcula, cream cheese" autocomplete="off" value="${esc(E.q)}"></div>
+      ${res.length ? `<div class="resultados">${res.map(i => `<div class="res" data-a="faltaIns" data-c="${esc(i.id)}"><span class="nm">${esc(i.nome)} <span class="sub">${esc(i.tipo || '')}</span></span></div>`).join('')}</div>` : ''}`;
+    if (r) {
+      const pf = r.pelaFicha, pt = r.peloTexto; const nomes = l => l.map(p => esc(p.ab || p.nome)).join(' · ');
+      h += `<div class="falta-prev">${pf.length + pt.length ? `<b>${pf.length + pt.length} produto${pf.length + pt.length === 1 ? '' : 's'} com o aviso</b>` : '<b>Nenhum produto achado</b>'}
+        ${pf.length ? `<div class="sub">Pela ficha técnica: ${nomes(pf)}</div>` : ''}
+        ${pt.length ? `<div class="sub">Pelo cardápio (estes ainda não têm ficha): ${nomes(pt)}</div>` : ''}
+        ${!E.ins ? `<div class="sub aviso-ficha">${ic('warning')} “${esc(nome)}” não é um insumo da ficha: só os produtos que citam o nome no cardápio entram. Se for da ficha, escolha na lista.</div>` : ''}
+        ${r.semFicha.length ? `<div class="sub aviso-ficha">${ic('warning')} Ficha incompleta: ${r.semFicha.length} produto${r.semFicha.length === 1 ? '' : 's'} sem ficha (${nomes(r.semFicha.slice(0, 8))}${r.semFicha.length > 8 ? '…' : ''}). Nesses, vale o que o cardápio escreve.</div>` : ''}</div>`;
+    }
+    h += `<div class="linha" style="margin-top:12px;justify-content:flex-end"><button class="bt" data-a="fecharModal">Fechar</button><button class="bt pri grande" data-a="faltaOk" ${r ? '' : 'disabled'}>${ic('campaign')} Avisar no link</button></div>`;
+    return h; },
+    faltaIns(dd) { E.ins = (fichaAtual().insumos || []).find(i => i.id === dd.c) || null; E.q = ''; pintarModal(); },
+    faltaTira() { E.ins = null; pintarModal(); },
+    async faltaOk() { const nome = E.ins ? E.ins.nome : E.q.trim(); if (!nome) return; await marcarFalta(nome, E.ins && E.ins.id); E.ins = null; E.q = ''; pintarModal(); }
+  });
+};
 // ================= lista de compras (JP, 25/11/2026; refeita na ETAPA 4, JP 29/11/2026) =================
 // JP cola a lista na aba Noite e o sistema gera um link (?v=lista): organizada por quem compra, mercado e seção do
 // mercado, com o valor estimado de cada seção, um checkpoint em cada item e as tarefas à parte. No link ele ajusta
@@ -6424,7 +6543,7 @@ function lcLinhaItem(l, i) {
   const acao = sel ? 'lcSelItem' : 'lcItem'; const marcado = !!(sel && sel[i.id]);
   const ck = sel ? `<button class="lc-ck ${marcado ? 'on' : ''}" data-a="lcSelItem" data-l="${l.id}" data-i="${i.id}" aria-label="Escolher para mover" aria-pressed="${marcado}">${ic(marcado ? 'check_box' : 'check_box_outline_blank')}</button>`
     : `<button class="lc-ck" data-a="lcFeito" data-l="${l.id}" data-i="${i.id}" aria-label="Marcar como pego" aria-pressed="${!!i.feito}">${ic(i.feito ? 'check_circle' : 'radio_button_unchecked')}</button>`;
-  const val = p.total != null ? `<b>~${RS(p.total)}</b>${p.un != null && ((p.q != null && Math.abs(p.q - 1) > 0.001) || u !== 'un') ? `<small>${brN(p.un)}/${esc(u)}</small>` : ''}` : '<small>sem preço</small>';
+  const val = p.total != null ? `<b>~${RS(p.total)}</b>${p.un != null && ((p.q != null && Math.abs(p.q - 1) > 0.001) || u !== 'un') ? `<small>${brN(p.un)}/${esc(u)}</small>` : ''}` : `<small class="lc-por">${ic('edit')} pôr preço</small>`;
   // JP, 04/12/2026: o "Não tem" volta para a linha do item, para quem compra primeiro avisar o outro do que não achou
   const nt = !sel && !i.feito ? `<button class="lc-falta" data-a="lcFalta" data-l="${l.id}" data-i="${i.id}" aria-pressed="${!!i.falta}">${i.falta ? 'não tinha' : 'Não tem'}</button>` : '';
   return `<div class="lc-item ${nt ? 'com-nt' : ''} ${i.feito ? 'feito' : ''} ${i.falta ? 'falta' : ''} ${marcado ? 'sel' : ''}" data-i="${i.id}">${ck}
@@ -6500,6 +6619,8 @@ function telaListaPronta() {
   }
   if (S.ui.lcSoma) h += `<div class="card lc-modo"><div class="entre"><b>${ic('functions')} Somar categorias</b><button class="bt" data-a="lcSomaSair">Sair</button></div><div class="sub">Marque as categorias para ver o estimado delas juntas (para uma compra pontual).</div></div>`;
   if (S.ui.lcSel) h += `<div class="card lc-modo"><div class="entre"><b>${ic('drive_file_move')} Mover vários itens</b><button class="bt" data-a="lcSelSair">Sair</button></div><div class="sub">Toque nos itens e depois em Mover para, embaixo.</div></div>`;
+  // Yuri (10/12/2026) não achou onde pôr o preço do dia: a dica fica à vista no alto da lista
+  if (!S.ui.lcSoma && !S.ui.lcSel && blocos.length) h += `<div class="lc-dica-preco">${ic('touch_app')}<span><b>Pagou outro preço?</b> Toque no <b>nome</b> ou no <b>valor</b> do item e escreva o preço do dia: ele acerta a conta e vai para o fiscal.</span></div>`;
   const pessoas = lcOrdemPessoas(blocos);
   h += pessoas.map(q => {
     const bs = lcOrdenar(blocos.filter(l => norm(l.quem || '') === norm(q))); const t = pcTotais({ locais: bs });
@@ -7768,7 +7889,7 @@ function cardProduto(p) {
     ${inc ? htmlInclusos(inc) : (p.desc ? `<div class="pc-desc">${esc(p.desc)}</div>` : '')}
     ${p.economia ? `<div class="pc-eco">${esc(p.economia.split('·').pop().trim())}</div>` : ''}
     ${p.tipo === 'comboBurguer' ? `<div class="so-burguer">${ic('info')} Só na compra de um burguer</div>` : ''}
-    ${glLinkHtml(p)}
+    ${glLinkHtml(p)}${avisoFaltaHtml(p.cod, 'pc')}
     <div class="pc-pe"><b>${precoCard(p)}</b><span class="pc-add">${ic('add')}</span></div></div></button>`;
 }
 function topoPedido(compacto) {

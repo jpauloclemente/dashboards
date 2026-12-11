@@ -1648,3 +1648,38 @@ svg.lua{display:inline-block;vertical-align:-2px;flex:none}
 .jr-terca-ps i{position:absolute;top:-5px;right:-5px;background:#fff;color:#1a73e8;border-radius:50%;width:18px;height:18px;font-size:11px;font-style:normal;font-weight:700;display:grid;place-items:center;box-shadow:0 0 0 1px #1a73e8}
 .jr-terca-ps b{font-size:13px;font-weight:500}.jr-terca-ps small{font-size:11px;color:var(--txt2);line-height:1.2}
 @media (max-width:600px){.jr-topo{flex-direction:column;align-items:stretch;gap:10px}.jr-anel-g{align-self:center;width:84px;height:84px}.jr-anel-g>div{width:68px;height:68px}.jr-anel-g b{font-size:19px}.jr-terca-ps{grid-template-columns:repeat(3,1fr)}}
+/* ===== v44 (JP, 10 e 11/12/2026): grupo Sistema 11 ===== */
+/* conta da NFC-e: cada pagamento em destaque (forma, hora, valor) */
+.pg-nfce{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:6px 14px;padding:10px 12px;margin-top:6px;border:1px solid var(--borda);border-left:4px solid var(--azul);border-radius:10px;background:var(--sup)}
+.pg-nfce .pg-f b{display:block;font-size:18px}.pg-nfce .pg-f small{color:var(--txt2);font-size:12px;letter-spacing:.04em}
+.pg-nfce .pg-h{font-size:17px;font-weight:700;color:var(--azul-esc);text-align:right;font-variant-numeric:tabular-nums}.pg-nfce .pg-h small{display:block;font-size:11px;font-weight:400;color:var(--txt2)}
+.pg-nfce .pg-v{font-size:21px;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:420px){.pg-nfce{grid-template-columns:1fr auto}.pg-nfce .pg-h{grid-column:1;grid-row:2;text-align:left}.pg-nfce .pg-v{grid-row:1/3;grid-column:2}}
+/* produção da noite: o que entra em cada linha */
+.prod-sum{margin-top:10px;padding-top:8px;border-top:1px dashed var(--borda);font-size:12.5px;line-height:1.45;color:var(--txt2);display:grid;gap:4px}.prod-sum b{color:var(--txt)}
+/* consumo interno: + e − no lançado */
+.ci-acoes{display:flex;align-items:center;gap:4px;flex:none}.ci-acoes .bt-ic.borda{width:36px;height:36px}
+/* garrafas do combo (mesa, garçom e barista) */
+.servir{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:6px;padding:6px 8px;border-radius:10px;background:var(--amarelo-cl);color:var(--txt)}
+.servir.fim{background:var(--verde-cl)}
+.servir .sv-t{display:inline-flex;align-items:center;gap:4px;font-size:13px}.servir .sv-t .ms{font-size:18px;color:#b06000}.servir.fim .sv-t .ms{color:var(--verde)}
+.servir .sv-ck{display:inline-flex;gap:6px}
+.sv-b{width:34px;height:34px;border-radius:50%;border:2px solid #b06000;background:#fff;color:#b06000;font:inherit;font-weight:700;font-size:13px;display:grid;place-items:center;cursor:pointer;padding:0}
+.sv-b.on{background:var(--verde);border-color:var(--verde);color:#fff}.sv-b .ms{font-size:20px}
+.servir .sv-u{font-size:11.5px}
+.servir-lista{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}.servir-lista .servir{margin:0;padding:10px 12px}
+/* ingrediente que acabou */
+.bt-tv.falta-on{border-color:var(--laranja);color:var(--laranja);background:var(--laranja-cl)}
+.falta-av{display:flex;gap:6px;align-items:flex-start;margin:8px 0 2px;padding:7px 10px;border-radius:10px;background:var(--laranja-cl);color:#9a4a00;font-size:13px;line-height:1.35;text-align:left}
+.falta-av .ms{font-size:17px;flex:none;margin-top:1px}
+.pc .falta-av.pc,.falta-av.pc{flex-direction:row;text-align:left;margin:6px 0 0;padding:3px 8px;font-size:11.5px;border-radius:8px;align-items:center;gap:4px}.falta-av.pc .ms{font-size:14px;margin:0}
+.faltas-faixa{text-align:left;border:1px solid var(--laranja);background:var(--laranja-cl);border-radius:var(--raio);padding:8px 12px;margin-bottom:10px}
+.faltas-faixa .ff-l{display:flex;align-items:center;gap:8px}.faltas-faixa .ff-l+.ff-l{margin-top:6px}.faltas-faixa .ff-l>.ms{color:var(--laranja)}
+.faltas-faixa .ff-l span{flex:1;min-width:0}.faltas-faixa .ff-l small{display:block;color:var(--txt2);font-size:12px;overflow-wrap:anywhere}
+.faltas-faixa .ff-pe{margin-top:6px;font-size:12px}
+.falta-prev{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--fundo);display:grid;gap:4px}
+.falta-prev .aviso-ficha{display:flex;gap:6px;align-items:flex-start;color:#b06000}.falta-prev .aviso-ficha .ms{font-size:17px}
+.falta-l{padding:6px 0;border-bottom:1px solid var(--borda)}
+/* lista de compras: onde pôr o preço do dia */
+.lc-dica-preco{display:flex;gap:8px;align-items:flex-start;margin:0 0 10px;padding:9px 12px;border-radius:10px;background:var(--roxo-cl);color:#5b1d9a;font-size:13.5px;line-height:1.4}.lc-dica-preco .ms{font-size:20px;flex:none}
+.lc-por{color:var(--roxo);display:inline-flex;align-items:center;gap:2px}.lc-por .ms{font-size:14px}
