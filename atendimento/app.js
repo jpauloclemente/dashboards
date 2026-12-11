@@ -6406,14 +6406,14 @@ function telaCardLista() {
 }
 A.lcColar = (dd, txt) => {
   assinarPrecos(); assinarCompras(); assinarListaCfg();
-  F.lcTxt = typeof txt === 'string' ? txt : ''; F.lcQuem = {}; F.lcDia = lcDiaPadrao(); // "Montar lista" das compras da semana (Parte 3.3) chega já escrita
+  F.lcTxt = ''; F.lcBase = typeof txt === 'string' ? txt : ''; F.lcQuem = {}; F.lcDia = lcDiaPadrao(); // "Montar lista" das compras da semana (Parte 3.3) chega já escrita
   abrirModal({ foco: 'lcTxt', largo: true,
     render() {
       const org = lcMontar(F.lcTxt, F.lcQuem); const tt = pcTotais(org); const hoje = ymd(new Date(agora())); const ja = lcTem(pcDoc(F.lcDia));
       const gente = [...new Set([lcEu(), 'Yuri'].concat(lcPessoas(org)))];
       let h = `<div class="entre"><h2>${ic('content_paste')} Inserir a lista</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
         <div class="chips" style="margin-bottom:10px">${[[hoje, 'Hoje'], [pcSomaDias(hoje, 1), 'Amanhã']].map(([d, r]) => `<button class="chip ${F.lcDia === d ? 'on' : ''}" data-a="dia" data-c="${d}">${r} · ${pcDM(d)}</button>`).join('')}</div>
-        <textarea id="lcTxt" class="inp lc-area" data-f="lcTxt" rows="8" placeholder="Lista compras Yuri&#10;2x couve&#10;Batata inglesa&#10;Lista compras João&#10;Azeite&#10;Tarefas Yuri&#10;Couve crispy&#10;Tarefas João&#10;Responder mensagens">${esc(F.lcTxt || '')}</textarea>
+        ${F.lcBase && !F.lcTxt ? `<div class="chips" style="margin-bottom:10px"><button class="chip" data-a="usarBase">${ic('auto_fix_high')} Preencher com a projeção da semana</button></div>` : ''}<textarea id="lcTxt" class="inp lc-area" data-f="lcTxt" rows="8" placeholder="Lista compras Yuri&#10;2x couve&#10;Batata inglesa&#10;Lista compras João&#10;Azeite&#10;Tarefas Yuri&#10;Couve crispy&#10;Tarefas João&#10;Responder mensagens">${esc(F.lcTxt || '')}</textarea>
         <p class="sub" style="margin:6px 0 0">&gt; Nome ou &gt; Mercado abrem um bloco. Sem nome, quem compra é ${esc(lcEu())}; o nome vale também para os mercados de baixo.</p>`;
       if (tt.itens || org.tarefas.length) {
         h += `<div class="secao-t">Como vai ficar · ${tt.itens} ite${tt.itens === 1 ? 'm' : 'ns'} · ~${RS(tt.total)}${tt.sem ? ' · ' + tt.sem + ' sem preço' : ''}</div>`;
@@ -6428,6 +6428,7 @@ A.lcColar = (dd, txt) => {
       return h + `<div class="linha lc-pe"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Cancelar</button>${ja ? `<button class="bt" data-a="trocar">${ic('swap_horiz')} Trocar a lista</button><button class="bt pri" data-a="juntar">${ic('playlist_add')} Juntar à lista</button>` : `<button class="bt pri" data-a="gerar">${ic('link')} Gerar o link</button>`}</div>${ja ? `<p class="sub" style="text-align:right;margin:6px 0 0">Já existe uma lista de ${pcDM(F.lcDia)}: juntar soma os itens; trocar apaga a anterior. O link continua o mesmo.</p>` : ''}`;
     },
     campo() { pintarModal(); },
+    usarBase() { F.lcTxt = F.lcBase; F.lcBase = ''; pintarModal(); },
     dia(dd) { F.lcDia = dd.c; pintarModal(); },
     quemVai(dd) { F.lcQuem[dd.k] = dd.c; pintarModal(); },
     gerar() { return this.gravar(false); },
