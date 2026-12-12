@@ -2958,11 +2958,26 @@ const levaEspera = fila => fila.filter(c => prodOk(c) && !c.naLeva);
 // O primeiro pedido entra direto na produção (número grande); o que chega depois aparece como ACRÉSCIMO, um selo +N em
 // cada número, até o toque em ADICIONAR; o item marcado ou o FEITO desconta. Aguardando pagamento e em pausa ficam fora.
 // Sem leva: com nada em produção, o que chegou entra sozinho (o primeiro pedido aparece no número, sem +N)
-let autoPainelEm = 0;
+let autoPainelEm = 0, autoPainelT = null;
 function autoPainel() {
-  if (!['cozinha', 'base'].includes(VIEW) || agora() - autoPainelEm < 1500) return;
-  const f = filaDe('cozinha'); if (levaAtual(f).length) return; const es = levaEspera(f); if (!es.length) return;
-  autoPainelEm = agora(); poeNaLeva(es).catch(() => {});
+  if (!['cozinha', 'base'].includes(VIEW)) return;
+  const todos = filaDe('cozinha'), f = naTela(todos); if (levaAtual(f).length) return; const es = levaEspera(f); if (!es.length) return;
+  if (agora() - autoPainelEm < 1500) { clearTimeout(autoPainelT); autoPainelT = setTimeout(autoPainel, 1600); return; }
+  // na TV, o que está na tela; nas outras telas (que não sabem o que cabe na TV), só o primeiro da fila
+  autoPainelEm = agora(); poeNaLeva(TV_AJUSTA ? es : es.slice(0, 1)).catch(() => {});
+}
+// v49 (JP, 12/12/2026): "não apresentar no painel o que está na próxima leva". NA_TELA = ids dos pedidos que couberam na TV
+// (null: cabem todos, ou a tela rola). O painel, as frituras, o Chegou e o ADICIONAR valem só para eles; o pedido que sobe
+// da próxima leva entra como novidade (+N) até o toque em ADICIONAR.
+let NA_TELA = null, TV_AJUSTA = false;
+const naTela = fila => NA_TELA ? fila.filter(c => NA_TELA.has(c.id)) : fila;
+function painelDaTela(tv) {
+  const fila = naTela(filaDe('cozinha')); const compacta = !!tv.querySelector('.painel.compacta');
+  [['.painel', telaPainel(fila, compacta)], ['.frituras', telaFrituras(fila, compacta)]].forEach(([s, html]) => {
+    const el = tv.querySelector(s); if (!el) return; const lado = (el.querySelector('.fr-fila') || {}).scrollLeft;
+    const cx = document.createElement('div'); cx.innerHTML = html; const novo = cx.firstElementChild; if (!novo) { el.remove(); return; }
+    novo.style.cssText = el.style.cssText; el.replaceWith(novo); const ff = novo.querySelector('.fr-fila'); if (ff && lado) ff.scrollLeft = lado;
+  });
 }
 // v40 (JP, 08/12/2026): "entender com um olhar exatamente o que foi adicionado à demanda de insumos da última olhada
 // para esta". O número grande é a DEMANDA TODA (o que está sendo feito + o que acabou de chegar). O que chegou desde a
@@ -2997,7 +3012,7 @@ function telaPainel(fila, compacta) {
 // Gravação por transação (DB.mutate): aparece na tela na hora mesmo com o canal ao vivo travado (R61)
 const mudaDoc = (c, id, patch) => DB.mutate(c, id, x => x ? Object.assign(x, patch) : undefined);
 const poeNaLeva = cs => { const t = agora(); return Promise.all(cs.map(c => mudaDoc('cards', c.id, { naLeva: true, levaEm: t }))); };
-A.levaTodos = () => { const es = levaEspera(filaDe('cozinha')); if (es.length) return poeNaLeva(es); };
+A.levaTodos = () => { const es = levaEspera(naTela(filaDe('cozinha'))); if (es.length) return poeNaLeva(es); };
 // Em pausa (v26, JP 28/11/2026): a mesa pediu tudo, mas a comida sai depois; a cozinha vê só uma linha discreta
 function telaPausados() {
   const ps = S.cards.filter(c => c.setor === 'cozinha' && c.status === 'pausado');
@@ -3109,11 +3124,13 @@ function ajustarTV() {
     tv.querySelectorAll('#fila .kc').forEach(c => { c.style.display = ''; });
   }
   if (tv && innerWidth <= innerHeight) { tv.classList.remove('apertada'); const f = tv.querySelector('#fila'); if (f) { f.classList.remove('fila-encaixe'); f.querySelectorAll('.kc').forEach(c => { c.style.gridRowEnd = ''; c.classList.remove('largo', 'largo3'); }); } delete tv.dataset.zoom; tv = null; }
-  document.body.classList.toggle('tv-ajusta', !!tv); if (!tv) { PROX = false; PROX_N = 0; return; }
+  document.body.classList.toggle('tv-ajusta', !!tv); TV_AJUSTA = !!tv; if (!tv) { PROX = false; PROX_N = 0; NA_TELA = null; return; }
   const de = document.documentElement; const cabe = () => de.scrollHeight <= innerHeight + 1 && de.scrollWidth <= innerWidth + 1;
   const fila = tv.querySelector('#fila'), desp = tv.querySelector('.desp');
-  const partes = [...tv.querySelectorAll('.fila,.tv-vazia,.pausados,.frituras,.desp')];
   const esc0 = Math.min(1, innerHeight / 720); tv.querySelectorAll('.painel,.px-topo,.px-pe').forEach(e => { e.style.zoom = esc0 < 1 ? esc0 : ''; });
+  // mede com o painel e as frituras completos (a medida não pode depender do resultado dela); no fim, ficam só os da tela
+  if (NA_TELA) { NA_TELA = null; painelDaTela(tv); }
+  const partes = [...tv.querySelectorAll('.fila,.tv-vazia,.pausados,.frituras,.desp')];
   let z = 1; let fora = [];
   // apertada: os detalhes da linha (+ ISCAS, SEM CEBOLA) seguem ao lado do nome, em vez de descer uma linha
   const tenta = (zz, ap) => { z = zz * esc0; partes.forEach(ch => { ch.style.zoom = z === 1 ? '' : z; }); tv.classList.toggle('apertada', ap); if (fila) encaixarFila(fila); return cabe(); };
@@ -3123,11 +3140,12 @@ function ajustarTV() {
     if (fila && !cabe()) {
       const cs = [...fila.children].filter(c => c.classList.contains('kc')); const pe = tv.querySelector('.px-pe');
       fila.classList.add('corta'); pe.hidden = false; pe.innerHTML = '&nbsp;';
-      const irmaos = [...fila.parentElement.children]; const alt = () => { const depois = irmaos.slice(irmaos.indexOf(fila) + 1).filter(x => !x.classList.contains('receita-tv')).reduce((s, x) => s + x.getBoundingClientRect().height, 0); return Math.max(innerHeight * .28, innerHeight - fila.getBoundingClientRect().top - scrollY - depois); };
+      const alt = () => { const irmaos = [...fila.parentElement.children]; const depois = irmaos.slice(irmaos.indexOf(fila) + 1).filter(x => !x.classList.contains('receita-tv')).reduce((s, x) => s + x.getBoundingClientRect().height, 0); return Math.max(innerHeight * .28, innerHeight - fila.getBoundingClientRect().top - scrollY - depois); };
       let h = alt(); const lim = fila.getBoundingClientRect().top + h + 1;
       const t0 = cs[0].getBoundingClientRect().top + 4; // a primeira fileira aparece sempre (card mais alto que a tela rola por dentro)
       let n = cs.findIndex(c => { const r = c.getBoundingClientRect(); return r.top > t0 && r.bottom > lim; }); if (n < 0) n = cs.length;
       fora = cs.slice(n);
+      if (fora.length) { NA_TELA = new Set(cs.slice(0, n).map(c => c.dataset.card)); painelDaTela(tv); h = alt(); }
       if (PROX && fora.length) {
         // a próxima leva no lugar da fila: o que ela pede, os cards e o botão de voltar
         cs.slice(0, n).forEach(c => { c.style.display = 'none'; }); pe.hidden = true;
