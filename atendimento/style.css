@@ -1683,3 +1683,66 @@ svg.lua{display:inline-block;vertical-align:-2px;flex:none}
 /* lista de compras: onde pôr o preço do dia */
 .lc-dica-preco{display:flex;gap:8px;align-items:flex-start;margin:0 0 10px;padding:9px 12px;border-radius:10px;background:var(--roxo-cl);color:#5b1d9a;font-size:13.5px;line-height:1.4}.lc-dica-preco .ms{font-size:20px;flex:none}
 .lc-por{color:var(--roxo);display:inline-flex;align-items:center;gap:2px}.lc-por .ms{font-size:14px}
+
+/* ================= v47 (12/12/2026) ================= */
+/* Formas de pagamento com Voucher: 3 em cima e 2 embaixo no celular; as cinco lado a lado na base */
+.formas-pg{grid-template-columns:repeat(6,1fr)}
+.formas-pg .chip{grid-column:span 2;min-height:48px;padding:7px 6px}
+.formas-pg .chip:nth-child(n+4){grid-column:span 3}
+@media(min-width:600px){.formas-pg{grid-template-columns:repeat(5,1fr)}.formas-pg .chip,.formas-pg .chip:nth-child(n+4){grid-column:auto}}
+/* QR da conta na tela do atendente */
+.qr.qr-conta{margin-top:10px;border:1px solid var(--borda);border-radius:16px}
+.qr.qr-conta img,.qr.qr-conta canvas{width:min(320px,100%)!important}
+.qr-conta-t{text-align:center;font-size:18px;font-weight:500;margin:14px 0 4px}
+/* Painel da demanda: a linha do alto tem altura fixa; chegar pedido não mexe em nada embaixo */
+.pa-cab{flex-wrap:nowrap;height:48px;gap:12px}
+.pa-tit,.pa-np{flex:none;white-space:nowrap}
+.pa-leg{margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pa-novos{flex:1;min-width:0;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:6px 14px;flex-wrap:wrap;height:40px;overflow:hidden;background:var(--laranja-cl);border-radius:10px;padding:0 10px}
+.pa-novos>*{min-height:40px}
+.pa-ch-t{max-width:none;font-size:14px}.pa-ch-t .ms{font-size:22px}
+.pa-novo{display:inline-flex;flex-wrap:nowrap;gap:6px;white-space:nowrap}
+.pa-vi{flex-direction:row;align-self:stretch;gap:6px;font-size:19px;padding:0 18px;animation:pa-pulsa 1.6s ease-in-out infinite}
+.pa-t.tem-novo .pa-n{color:var(--txt)}
+.painel.compacta .pa-cab{height:40px}.painel.compacta .pa-novos{height:34px}.painel.compacta .pa-novos>*{min-height:34px}
+@media(max-width:820px){.pa-cab,.painel.compacta .pa-cab{flex-wrap:wrap;height:auto}.pa-novos{flex:1 1 100%;height:auto;padding:4px 10px}.pa-novos>*{min-height:30px}.pa-novo{flex-wrap:wrap;white-space:normal}.pa-vi{width:100%;min-height:48px}}
+/* Cozinha item a item */
+.kc .kl.kl-it{position:relative;padding-left:36px;cursor:pointer;border-radius:8px;min-height:34px}
+.kc .kl-it .kl-ck{position:absolute;left:0;top:2px;font-size:28px;color:#80868b;text-transform:none;font-weight:400;letter-spacing:0}
+.kc .kl.sep.kl-it .kl-ck{top:8px}
+.kc .kl-it:active{background:#f1f3f4}
+.kc .kl-it.ok{color:#80868b;text-decoration:line-through}
+.kc .kl-it.ok>*{opacity:.5}
+.kc .kl-it.ok .kl-ck{opacity:1;color:var(--verde);font-variation-settings:'FILL' 1;text-decoration:none}
+.kc .kfeito small{display:block;font-size:13px;font-weight:700;letter-spacing:0;line-height:1.1;opacity:.95}
+.dc-parte{display:flex;align-items:center;gap:6px;background:var(--azul-cl);color:var(--azul-esc);border-radius:8px;padding:6px 10px;font-weight:700;font-size:15px}
+/* Fila que não coube na TV: rola no espaço dela */
+body.tv-ajusta .fila.rola,body.tv-ajusta .desp.rola{overflow-y:auto;overscroll-behavior:contain}
+.tv-mais{position:fixed;transform:translateX(-50%);z-index:20;display:inline-flex;align-items:center;gap:6px;border:0;border-radius:999px;background:#202124;color:#fff;font:700 18px Roboto,sans-serif;padding:10px 18px;min-height:44px;box-shadow:0 2px 10px rgba(0,0,0,.4);cursor:pointer;white-space:nowrap}
+/* Painel numa linha só: número grande, rótulo embaixo; sobra altura para os cards (só na TV deitada) */
+body.tv-ajusta .painel{padding:6px 12px 8px}
+body.tv-ajusta .pa-cab{height:42px;margin-bottom:8px}
+body.tv-ajusta .pa-novos{height:38px}body.tv-ajusta .pa-novos>*{min-height:38px}
+body.tv-ajusta .pa-grade{display:flex;gap:8px}
+body.tv-ajusta .pa-t{flex:1 1 0;min-width:0;max-width:230px;grid-template-columns:auto auto;justify-content:center;justify-items:center;padding:6px 4px;column-gap:6px;row-gap:2px}
+body.tv-ajusta .pa-t>.ms{grid-row:1;font-size:26px}
+body.tv-ajusta .pa-n{font-size:42px}
+body.tv-ajusta .pa-l{grid-column:1/3;font-size:14px;font-weight:500;text-align:center;line-height:1.1}
+body.tv-ajusta .pa-mais{top:-8px;right:-4px;font-size:20px;padding:5px 9px}
+body.tv-ajusta .fila.rola,body.tv-ajusta .desp.rola{box-sizing:border-box}
+body.tv-ajusta .fila.rola~.frituras .fr-fila{flex-wrap:nowrap;overflow-x:auto}
+body.tv-ajusta .desp-cab{flex-wrap:wrap}
+.pa-novos{flex-wrap:nowrap}
+/* A classe do aviso "nada pronto" vazava para a TV dividida (texto no meio e uma faixa vazia no alto) */
+.tv-split.desp-vazio{text-align:left;padding:0;color:inherit;font-size:inherit}
+/* Chegar pedido não muda a altura de nada: o que chegou já está no painel (+N e ADICIONAR) */
+body.tv-ajusta .frituras .fr-espera.recem,body.tv-ajusta .kc.recem .kleva{display:none}
+body.tv-ajusta .tv-topo{gap:8px;padding:5px 12px}
+body.tv-ajusta .tv-topo .bt-tv{padding:6px 11px;font-size:14px;gap:5px}
+body.tv-ajusta .tv-split .pa-t{grid-template-columns:auto;justify-content:start;justify-items:start;padding:6px 8px}
+body.tv-ajusta .tv-split .pa-t>.ms{display:none}
+body.tv-ajusta .tv-split .pa-l{grid-column:1;text-align:left;font-size:13px;hyphens:auto}
+body.tv-ajusta .tv-split .pa-n{font-size:38px}
+body.tv-ajusta .tv-split .pa-mais{font-size:17px;padding:4px 7px}
+body.tv-ajusta .tv-split .pa-np{display:none}
+@media(max-width:820px){.painel .pa-novos,.painel.compacta .pa-novos{flex-wrap:wrap;height:auto}body.tv-ajusta .painel .pa-novos{flex-wrap:nowrap;flex:1;height:38px}body.tv-ajusta .painel .pa-cab{flex-wrap:nowrap;height:42px}body.tv-ajusta .painel .pa-vi{width:auto;min-height:0}body.tv-ajusta .pa-novo{flex-wrap:nowrap;white-space:nowrap}}

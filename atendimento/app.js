@@ -418,6 +418,25 @@ async function dbNuvem(cfg) {
         e => { ocupar(-1); clearTimeout(t); if (!pronto) { pronto = true; falha(e); } else toast(msgErro(e)); });
     });
   }
+  // v47 (JP, 12/12/2026): "a tela ficava travada ao registrar os pagamentos; tive que fechar e abrir". O celular que apaga
+  // a tela ou troca de rede mata a conexão no meio da gravação, e a transação ficava pendurada até 1 min. Nas gravações
+  // que podem repetir sem duplicar, se a nuvem não responde em 6 s, sai outra tentativa por uma conexão nova; vale a
+  // primeira que voltar. Segue tentando por alguns minutos (a tela já mostra o que foi lançado e o aviso Salvando…).
+  const semVolta = e => /permission-denied|invalid-argument|unauthenticated/.test((e && e.code) || '');
+  function comReserva(f) {
+    return new Promise((ok, falha) => {
+      let vivas = 0, n = 0, fim = false, t = null;
+      const vai = () => {
+        n++; vivas++;
+        f().then(r => { if (fim) return; fim = true; clearTimeout(t); ok(r); }, e => {
+          vivas--; if (fim) return;
+          if (semVolta(e) || (!vivas && n >= 25)) { fim = true; clearTimeout(t); falha(e); }
+        });
+        if (n < 25) t = setTimeout(() => { if (fim) return; if (n % 4 === 1) reconectar('gravação demorando', true); vai(); }, n < 4 ? 6000 : 12000);
+      };
+      vai();
+    });
+  }
   // Sem internet: o próprio Firestore avisa (fromCache) num ouvinte do documento de configuração
   try { fs.onSnapshot(ref('config', 'main'), { includeMetadataChanges: true }, s => { const off = !!s.metadata.fromCache; if (off !== est.offline) { est.offline = off; avisarEstado(); } }, () => {}); } catch (e) {}
 
@@ -432,7 +451,8 @@ async function dbNuvem(cfg) {
     // fn(cur, ops) roda numa transação (ninguém grava por cima de ninguém). Antes de a nuvem responder, roda também
     // sobre o que o aparelho já sabe, para a tela mostrar o resultado na hora. Em ops entram as gravações em outros
     // documentos que precisam acontecer junto (tudo ou nada).
-    async mutate(c, id, fn) {
+    // v47: opt.repete = a função pode rodar de novo sem duplicar (pagamento com uid, fechar mesa): ver comReserva
+    async mutate(c, id, fn, opt) {
       id = String(id); const marcados = [];
       const loc = local(c, id);
       if (loc.ok) {
@@ -450,7 +470,7 @@ async function dbNuvem(cfg) {
       ocupar(1); let res = null, erro = null;
       const lento = setTimeout(() => toast('A internet está lenta: ainda gravando…'), 8000);
       try {
-        res = await comLogin(() => fs.runTransaction(db, async tx => {
+        const gravar = () => comLogin(() => fs.runTransaction(db, async tx => {
           const d = await tx.get(ref(c, id)); const cur = d.exists() ? d.data() : null;
           const ops = []; const nx = fn(cur ? clone(cur) : null, ops);
           if (nx === undefined) return { cur, nx: undefined, ops: [] };
@@ -466,6 +486,7 @@ async function dbNuvem(cfg) {
           });
           return { cur, nx, ops };
         }));
+        res = await (opt && opt.repete ? comReserva(gravar) : gravar());
       } catch (e) { erro = e; }
       clearTimeout(lento); ocupar(-1);
       marcados.forEach(([cc, iid]) => { PENDK[k_(cc, iid)]--; });
@@ -583,7 +604,7 @@ window.addEventListener('offline', () => { aoEstadoRede(DB ? DB.estado : REDE); 
 let escondidoEm = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { escondidoEm = agora(); return; }
-  if (escondidoEm && agora() - escondidoEm > 15000 && DB) DB.reconectar('voltou à tela');
+  if (escondidoEm && agora() - escondidoEm > 15000 && DB) DB.reconectar('voltou à tela', true); // v47: mesmo com gravação pendurada
   escondidoEm = 0;
 });
 // Sem repintura por relógio (JP, 24/11/2026: "quem utilizar precisa ter liberdade de navegação própria").
@@ -950,8 +971,7 @@ async function marcarFeito(id) {
   const t = agora(), eu = quem(), antes = c.status;
   await mudaDoc('cards', id, { status: 'feito', feitoEm: t, feitoPor: eu });
   toast((c.ref || 'Card') + ' feito', () => mudaDoc('cards', id, { status: antes, feitoEm: null }));
-  // v30 (etapa 3.1): sem leva, o FEITO de um pedido em produção junta o que acabou de chegar (+N) ao número
-  if (c.setor === 'cozinha' && c.naLeva && !levaDiv()) { const es = levaEspera(filaDe('cozinha')).filter(x => x.id !== id); if (es.length) poeNaLeva(es).catch(() => {}); }
+  // v47 (JP, 12/12/2026): o FEITO não junta mais sozinho o que chegou: quem produz toca ADICIONAR no painel
   if (c.origem === 'whatsapp' && c.setor === 'cozinha') {
     const resta = S.cards.filter(x => x.refId === c.refId && x.setor === 'cozinha' && x.id !== id && x.status !== 'feito');
     if (!resta.length) DB.mutate('delivery', c.refId, d => { if (!d) return undefined; if (d.status === 'preparo') d.status = 'pronto'; d.prontoEm = agora(); return d; });
@@ -1120,12 +1140,15 @@ function fecharModal() {
 // no iPhone) e o botão era trocado por outro no meio do toque, que se perdia. Agora: (1) pintura vinda dos dados espera o
 // dedo sair da tela e a rolagem parar; (2) só o miolo da janela se troca (a rolagem continua onde estava); (3) o QR já
 // desenhado é reaproveitado quando o PIX não mudou; (4) desenho igual não mexe em nada.
-let TOQUE_MODAL = false, TOQUE_ATE = 0, ROLOU_EM = 0, timerModal = null;
+// v47: se o iPhone não avisa que o dedo saiu (o botão tocado foi trocado no meio), o toque caduca em 3 s
+let TOQUE_MODAL = false, TOQUE_EM = 0, TOQUE_ATE = 0, ROLOU_EM = 0, timerModal = null;
 const dentroModal = e => !!(e.target && e.target.closest && e.target.closest('#modal'));
-['touchstart', 'pointerdown'].forEach(t => document.addEventListener(t, e => { if (dentroModal(e)) TOQUE_MODAL = true; }, { capture: true, passive: true }));
+['touchstart', 'pointerdown'].forEach(t => document.addEventListener(t, e => { if (dentroModal(e)) { TOQUE_MODAL = true; TOQUE_EM = agora(); } }, { capture: true, passive: true }));
 ['touchend', 'touchcancel', 'pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, () => { if (TOQUE_MODAL) { TOQUE_MODAL = false; TOQUE_ATE = agora() + 500; } }, { capture: true, passive: true }));
 document.addEventListener('scroll', e => { if (dentroModal(e)) ROLOU_EM = agora(); }, { capture: true, passive: true });
-const modalOcupado = () => TOQUE_MODAL || agora() < TOQUE_ATE || agora() - ROLOU_EM < 450;
+// v47: com o atalho da tela de início, o teclado que fecha deixa a página deslocada e o toque cai fora do botão: volta ao lugar
+document.addEventListener('focusout', () => setTimeout(() => { const a = document.activeElement; if (ROLAGEM_PRESA == null || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return; window.scrollTo(0, 0); }, 120), true);
+const modalOcupado = () => (TOQUE_MODAL && agora() - TOQUE_EM < 3000) || agora() < TOQUE_ATE || agora() - ROLOU_EM < 450;
 // soSeMudou: pintura vinda de uma mudança de dados; só troca a janela se o desenho mudou e ninguém está tocando nela
 function pintarModal(soSeMudou) {
   if (!MODAL) return;
@@ -1677,11 +1700,14 @@ A.ciMaisMenos = d => { const n = +d.c; const por = quem(); const ts = agora();
     x.qtd = para; x.ajustes = (x.ajustes || []).concat([{ de, para, por, ts }]); return x; }); };
 A.voltarMesas = () => { const m = S.mesas[S.ui.mesa]; S.ui.mesa = (m && m.grupo && S.mesas[m.grupo]) ? m.grupo : null; F.busca = ''; render(); };
 
+// v47: a cozinha marca item a item (como o bar); a mesa vê o que já ficou pronto antes do pedido inteiro
+function partesNoCard(c, u) { let n = 0, ok = 0; const fl = c.feitos || {}; (c.blocos || []).forEach((b, bi) => { if (b.item !== u) return; (b.linhas || []).forEach((l, li) => { n++; if (fl[bi + '-' + li]) ok++; }); }); return { n, ok }; }
+function prontoNoCard(c, u) { if (c.status === 'feito') return true; const r = partesNoCard(c, u); return r.n > 0 && r.ok === r.n; }
 function statusItem(it) {
   if (!it.enviado) return '';
   const cs = (it.cards || []).map(id => S.cards.find(c => c.id === id)).filter(Boolean);
   if (!cs.length) return '<span class="tag cinza">enviado</span>';
-  const pend = cs.filter(c => c.status !== 'feito');
+  const pend = cs.filter(c => !prontoNoCard(c, it.uid));
   if (!pend.length) return '<span class="tag ok">pronto ✓</span>';
   return pend.map(c => {
     if (c.status === 'espera' && c.liberaEm > agora()) return `<span class="tag cinza">bebida com o prato · <span data-ate="${c.liberaEm}">${Math.ceil((c.liberaEm - agora()) / 60000)}</span> min</span>`;
@@ -1689,7 +1715,7 @@ function statusItem(it) {
     if (c.status === 'pausado') return `<button class="tag pausa-tag" data-a="liberarPausa" data-id="${c.id}">${ic('pause_circle')} ${c.setor === 'bar' ? 'doce' : 'cozinha'} em pausa · <b>Liberar agora</b></button>`;
     const t0 = cardInicio(c); const m = minDesde(t0); const cor = c.setor === 'bar' ? corBar(m) : corCoz(m);
     const pausar = c.setor === 'cozinha' && c.status === 'fila' && !c.naLeva ? ` <button class="bt-mini" data-a="pausarCard" data-id="${c.id}" title="A mesa vai pedir depois: a cozinha segura">${ic('pause')} pausar</button>` : '';
-    return `<span class="tag" style="background:#fff;border:1px solid var(--borda)"><span class="ponto c-${cor}" data-cor="${t0}" data-esc="${c.setor === 'bar' ? 'bar' : 'coz'}" data-pref="c-"></span> ${c.setor === 'bar' ? 'bar' : 'cozinha'} <span data-min="${t0}">${m} min</span></span>${pausar}`;
+    return `<span class="tag" style="background:#fff;border:1px solid var(--borda)"><span class="ponto c-${cor}" data-cor="${t0}" data-esc="${c.setor === 'bar' ? 'bar' : 'coz'}" data-pref="c-"></span> ${c.setor === 'bar' ? 'bar' : 'cozinha'} <span data-min="${t0}">${m} min</span>${(r => r.ok ? ` · ${r.ok} de ${r.n} prontos` : '')(partesNoCard(c, it.uid))}</span>${pausar}`;
   }).join(' ');
 }
 A.liberarPausa = d => { const t = agora(), eu = quem(); return DB.mutate('cards', d.id, c => c && c.status === 'pausado' ? Object.assign(c, { status: 'fila', inicio: t, ordem: t, liberadoEm: t, liberadoPor: eu }) : undefined).then(() => toast('Liberado para a produção')); };
@@ -1771,7 +1797,7 @@ const nomeGrupo = gr => (gr.q > 1 ? gr.q + 'x ' : '') + nomeBaseGrupo(gr);
 // Situação do grupo numa linha: "2 prontos ✓" e, das que faltam, a mais recente com a contagem ("1x · bar 3 min")
 function statusGrupo(gr) {
   if (gr.q === 1) return statusItem(gr.it);
-  const pronta = i => { const cs = (i.cards || []).map(id => S.cards.find(c => c.id === id)).filter(Boolean); return cs.length && cs.every(c => c.status === 'feito'); };
+  const pronta = i => { const cs = (i.cards || []).map(id => S.cards.find(c => c.id === id)).filter(Boolean); return cs.length && cs.every(c => prontoNoCard(c, i.uid)); };
   const ok = gr.its.filter(pronta), falta = gr.its.filter(i => !pronta(i));
   return (ok.length ? `<span class="tag ok">${ok.length} ${ok.length > 1 ? 'prontas' : 'pronta'} ✓</span> ` : '') + (falta.length ? `${falta.length > 1 ? `<b class="qx">${falta.length}x</b> ` : ''}${statusItem(falta[falta.length - 1])}` : '');
 }
@@ -2282,12 +2308,18 @@ A.maisUm = d => {
   }).then(() => toast('+1 ' + novo.nome + (nCards ? ' · foi para o bar' : '')));
 };
 A.tirarItem = d => DB.mutate('mesas', d.id, m => { const it = m && m.itens.find(i => i.uid === d.u); if (!it || it.enviado) return undefined; m.itens = m.itens.filter(i => i.uid !== d.u); m.log = (m.log || []).concat(logLinha('tirou ' + it.nome + ' (antes de enviar)')); return m; });
+// Tira do card os blocos de um item e acerta as marcas por posição ("bloco-linha": feitos, saídas, garrafas servidas)
+function semBloco(c, u) {
+  const fica = []; (c.blocos || []).forEach((b, i) => { if (b.item !== u) fica.push(i); });
+  ['feitos', 'saidas', 'servidas'].forEach(k => { if (!c[k]) return; const novo = {}; Object.entries(c[k]).forEach(([p, v]) => { const [bi, li] = p.split('-'); const j = fica.indexOf(+bi); if (j >= 0) novo[j + '-' + li] = v; }); c[k] = novo; });
+  c.blocos = fica.map(i => c.blocos[i]); return c.blocos.length ? c : null;
+}
 A.cancelarItem = d => {
   const m = S.mesas[d.id]; const it = m && m.itens.find(i => i.uid === d.u); if (!it) return;
   pedirAutorizacao('Cancelar ' + it.nome + ' (' + R(precoItem(it)) + ')?', async (p, motivo) => {
     try {
       await DB.mutate('mesas', d.id, mm => { const x = mm && mm.itens.find(i => i.uid === d.u); if (!x || x.cancelado) return undefined; x.cancelado = { pediu: quem(), autorizou: p.nome, motivo, ts: agora(), valor: precoItem(x) }; mm.log = (mm.log || []).concat({ t: agora(), quem: quem(), o: 'cancelou ' + x.nome + ' (já enviado) · autorizado por ' + p.nome + ' · ' + motivo }); return mm; });
-      for (const cid of (it.cards || [])) await DB.mutate('cards', cid, c => { if (!c) return undefined; c.blocos = (c.blocos || []).filter(b => b.item !== it.uid); return c.blocos.length ? c : null; });
+      for (const cid of (it.cards || [])) await DB.mutate('cards', cid, c => { if (!c) return undefined; return semBloco(c, it.uid); });
       toast('Cancelado por ' + p.nome);
     } catch (e) { toast(msgErro(e)); }
   });
@@ -2396,13 +2428,25 @@ function contaTexto(m, n) {
 // chega na conversa dele com o WhatsApp Business da casa (um passo só para todos). O slot mostra "fulano entrou" e o
 // garçom ainda pode mandar (ou reenviar) a conta do Business da casa por um toque, ou digitar o número se o QR falhar.
 // Logo abaixo, o QR do PIX da casa com o valor certo.
-const urlMesaCli = (id, m) => `${BQ}v=mesa&m=${encodeURIComponent(id)}&k=${m.abertaEm}`;
+// v47 (Loja, 11/12/2026): "troque o botão de enviar a conta pro WhatsApp por um botão que, ao clicar, aparece o QR Code
+// pra ele acessar o descritivo da conta, assim como no QR da plaquinha". É a mesma tela da plaquinha (?v=conta), já na
+// mesa certa; o k (hora em que a mesa abriu) faz o QR parar de valer quando a conta fecha.
+const urlContaCli = (id, m) => `${BQ}v=conta&m=${encodeURIComponent(id)}&k=${m.abertaEm}`;
+// Pessoas pagando (v47): grava sem segurar o botão; um toque mais novo vale sobre o anterior que ainda está subindo
+const ND_ULT = {};
+function gravarNDiv(id, v) { const t = {}; ND_ULT[id] = t; DB.mutate('mesas', id, mm => { if (!mm || ND_ULT[id] !== t) return undefined; mm.nDiv = v; return mm; }, { repete: true }).catch(e => toast(msgErro(e))); }
 A.conta = d => {
-  const id = d.id; const m0 = S.mesas[id]; if (!m0) return; S.ui.nDiv = nDivMesa(m0); S.ui.pixV = 'com'; F.telConta = '';
+  const id = d.id; const m0 = S.mesas[id]; if (!m0) return; S.ui.nDiv = nDivMesa(m0); S.ui.pixV = 'com'; let qrConta = false;
   abrirModal({
     render() {
       const m = S.mesas[id]; if (!m) return '<div class="vazio">Mesa fechada.</div><button class="bt bloco" data-a="fecharModal">OK</button>';
-      const n = S.ui.nDiv, cls = m.clientes || [], pc = VIEW === 'base';
+      const n = S.ui.nDiv, pc = VIEW === 'base';
+      if (qrConta) return `<div class="entre"><h2>${ic('qr_code_2')} ${esc(m.label || rotuloMesa(id))}</h2><button class="bt-ic" data-a="verQrConta">${ic('close')}</button></div>
+        <div class="qr qr-conta" data-qr="${esc(urlContaCli(id, m))}"></div>
+        <p class="qr-conta-t">Aponte a câmera e veja a conta no seu celular</p>
+        <p class="sub" style="text-align:center;margin:0 0 14px">Itens, 10%, quanto falta, divisão e o PDF. É só para conferir: este QR não é do PIX.</p>
+        <button class="bt bloco grande" data-a="verQrConta">${ic('arrow_back')} Voltar para a conta</button>
+        <button class="bt pri bloco grande" style="margin-top:10px" data-a="irReceber">${ic('payments')} Registrar o pagamento</button>`;
       const cn = contaMesa(m), pago = cn.pago;
       const dv = divConta(m, n); const vals = { com: cn.falta, sem: cn.faltaSem, cada: dv.cada };
       const vPix = Math.max(0, vals[S.ui.pixV] != null ? vals[S.ui.pixV] : vals.com);
@@ -2416,35 +2460,17 @@ A.conta = d => {
         ${pago ? `<div class="total-linha"><span>Já recebido</span><span>− ${R(pago)}</span></div><div class="falta-conta"><span>FALTA</span><b>${R(cn.falta)}</b>${cn.temDez ? `<small>sem 10%: ${R(cn.faltaSem)}</small>` : ''}</div>` : ''}
         <div class="entre" style="margin:8px 0"><span>Dividir a conta por</span><span class="linha"><button class="bt-ic borda" data-a="nDiv" data-c="-1">${ic('remove')}</button><b style="font-size:20px;min-width:24px;text-align:center">${n}</b><button class="bt-ic borda" data-a="nDiv" data-c="1">${ic('add')}</button></span></div>
         ${n > 1 && cn.com > 0 ? `<div class="card" style="background:var(--azul-cl);border:0;padding:10px 12px"><b>${R(dv.per)}</b> cada${cn.temDez ? ` com 10% · ${R(dv.perSem)} sem` : ''}${pago ? `<div class="sub">já entrou ${R(pago)}${txtPartes(dv.partesPagas) ? ' (' + txtPartes(dv.partesPagas) + ')' : ''} · ${dv.falta > 0 ? 'falta <b>' + R(dv.falta) + '</b> (' + txtPartes(dv.partesFaltam) + ')' : 'tudo pago'}</div>` : ''}</div>` : ''}
-        <div class="secao-t">1 · A conta no WhatsApp do cliente</div>
-        <div class="linha"><input id="telConta" class="inp" style="flex:1;min-width:0;font-size:18px" data-f="telConta" inputmode="tel" autocomplete="off" placeholder="WhatsApp do cliente (DDD + número)" value="${esc(F.telConta || '')}" data-enter="enviarConta" data-i="-1"><button class="bt verde" data-a="enviarConta" data-i="-1">${ic('send')} ${pc ? 'Enviar' : 'Pedir'}</button></div>
-        ${cls.length ? `<div class="entraram">${cls.map((c, i) => { const fila = contaNaFila(c); return `<div class="entrou ${fila ? 'fila' : ''}"><span class="ms">${fila ? 'schedule_send' : 'check_circle'}</span><span class="nm"><b>${esc(c.nome)}</b> ${fila ? 'na fila do computador' : c.contaEm ? 'recebeu a conta' : 'entrou'}<small>${esc(c.tel)}${fila ? ' · pedida ' + hora(c.pediuEm) : c.contaEm ? ' · enviada ' + hora(c.contaEm) + (c.contaPor ? ' por ' + esc(c.contaPor) : '') : ''}</small></span>${pc ? `<button class="bt verde" data-a="enviarConta" data-i="${i}">${ic('send')} ${c.contaEm && !fila ? 'Reenviar' : 'Enviar'}</button>` : fila ? '' : `<button class="bt" data-a="enviarConta" data-i="${i}">${ic('replay')} Pedir de novo</button>`}</div>`; }).join('')}</div>` : ''}
-        <p class="sub" style="margin:6px 0 0">${ic('verified')} ${pc ? 'Abre a conversa do cliente no WhatsApp Business da casa, com a conta escrita: é só apertar Enter.' : 'Digite o número que o cliente falar: a conta sai do computador da casa, pelo WhatsApp Business (o pedido aparece no topo da base e o gerente envia com um clique). O garçom não precisa do WhatsApp da loja.'} A conta é para a mesa conferir: o pagamento é na maquininha, com o atendente.</p>
+        <div class="secao-t">1 · A conta no celular do cliente</div>
+        <button class="bt ton bloco grande" data-a="verQrConta">${ic('qr_code_2')} Mostrar o QR Code da conta</button>
         <div class="secao-t">2 · PIX da casa (na mesa, se o cliente preferir)</div>
         <div class="chips">${[['com', pago ? 'Falta' : 'Total'], ...(cn.temDez ? [['sem', pago ? 'Falta sem 10%' : 'Sem 10%']] : []), ...(n > 1 ? [['cada', 'Uma parte (1/' + n + ')']] : [])].map(([k, l]) => `<button class="chip ${S.ui.pixV === k ? 'on' : ''}" data-a="pixV" data-c="${k}">${l} · ${R(Math.max(0, vals[k]))}</button>`).join('')}</div>
         ${pix ? `<div class="qr" data-qr="${esc(pix)}"></div><p class="sub" style="text-align:center;margin:0">Se o cliente preferir pagar no PIX ali na mesa: PIX de <b>${R(vPix)}</b> · chave ${esc(chave)}. O cliente lê com o app do banco e mostra a tela de pago.</p>` : `<p class="sub">${vPix > 0 ? 'Cadastre a chave PIX em Equipe e loja.' : 'Nada a receber.'}</p>`}
         ${pc ? `<button class="bt bloco" style="margin-top:12px" data-a="pdfConta">${ic('picture_as_pdf')} Baixar PDF da conta</button>` : ''}
         <div style="margin-top:14px"><button class="bt pri bloco grande" data-a="irReceber">${ic('payments')} Registrar o pagamento</button></div>`;
     },
-    nDiv(dd) { const v = Math.max(1, S.ui.nDiv + (+dd.c)); S.ui.nDiv = v; pintarModal(); return DB.mutate('mesas', id, mm => { if (!mm) return undefined; mm.nDiv = v; return mm; }); },
+    nDiv(dd) { const v = Math.max(1, S.ui.nDiv + (+dd.c)); S.ui.nDiv = v; gravarNDiv(id, v); pintarModal(); },
     pixV(dd) { S.ui.pixV = dd.c; pintarModal(); },
-    enviarConta(dd) {
-      // v21 (JP, 26/11/2026): a conta sai sempre do computador. Na base, envia na hora; no celular do garçom, vira um
-      // pedido na fila "Contas para enviar" do topo da base (o garçom nunca precisa do WhatsApp Business da loja).
-      const m = S.mesas[id]; if (!m) return; const i = +dd.i; const cl = i >= 0 ? (m.clientes || [])[i] : null; const tel = soDig(cl ? cl.tel : F.telConta);
-      if (tel.length < 10) { toast('Digite o WhatsApp com DDD'); const el = $('#telConta'); if (el) el.focus(); return; }
-      const pc = VIEW === 'base', t = agora(), nD = S.ui.nDiv, eu = quem();
-      if (pc) abrirWaCasa(tel, contaTexto(m, nD));
-      return DB.mutate('mesas', id, mm => {
-        if (!mm) return undefined;
-        mm.nDiv = nD;
-        const marca = c => Object.assign({}, c, pc ? { contaEm: t, contaPor: eu } : { pediuEm: t, pediuPor: eu });
-        if ((mm.clientes || []).some(c => soDig(c.tel) === tel)) mm.clientes = mm.clientes.map(c => soDig(c.tel) === tel ? marca(c) : c);
-        else mm.clientes = (mm.clientes || []).concat(marca({ nome: 'Cliente', tel, ts: t, manual: true }));
-        mm.log = (mm.log || []).concat({ t, quem: eu, o: pc ? 'enviou a conta para ' + tel + ' pelo WhatsApp Business do computador' : 'pediu ao computador a conta para ' + tel });
-        return mm;
-      }).then(() => { if (!cl) F.telConta = ''; if (!pc) toast('Pedido no computador: a conta sai pelo WhatsApp da casa'); pintarModal(); });
-    },
+    verQrConta() { qrConta = !qrConta; pintarModal(); const cx = $('#modal .caixa'); if (cx) cx.scrollTop = 0; },
     pdfConta() { return pdfConta(id, '', S.ui.nDiv); },
     irReceber() { fecharModal(); A.receber({ id }); }
   });
@@ -2560,8 +2586,8 @@ function reduzirFoto(arquivo, max, q) {
     img.src = url;
   });
 }
-async function salvarComprovante(img, mesaId, m, pg) {
-  const cid = 'c' + uid();
+async function salvarComprovante(img, mesaId, m, pg, idPronto) {
+  const cid = idPronto || 'c' + uid();
   await DB.set('comprovantes', cid, { id: cid, noiteId: noiteId(), mesa: mesaId, ref: (m && (m.label || rotuloMesa(mesaId))) || mesaId, valor: pg.valor, txid: pg.txid || '', por: quem(), ts: agora(), img });
   return cid;
 }
@@ -2579,6 +2605,13 @@ A.verComp = async d => {
   abrirModal({ largo: false, render: () => doc ? `<div class="entre"><h2>${ic('receipt')} Comprovante · ${esc(doc.ref)}</h2><button class="bt-ic" data-a="voltarComp">${ic('close')}</button></div><p class="sub" style="margin-top:0">PIX de <b>${R(doc.valor)}</b> · ${hora(doc.ts)} · ${esc(doc.por)}${doc.txid ? ' · código ' + esc(doc.txid) : ''}</p><img class="comp-img" src="${doc.img}" alt="Comprovante">` : `<div class="vazio">Comprovante não encontrado.</div><button class="bt bloco" data-a="voltarComp">OK</button>`,
     voltarComp() { if (ant) { MODAL = ant; pintarModal(); } else fecharModal(); } });
 };
+// Formas de pagamento do salão. Voucher (JP, 12/12/2026): vale-refeição, vale-alimentação e outros cartões de benefício
+const FORMAS_PG = ['PIX', 'Crédito', 'Débito', 'Voucher', 'Dinheiro'];
+// v47: o pagamento grava por trás, sem segurar a tela. Antes, com a conexão caída, o primeiro ficava pendurado e o toque
+// seguinte em Recebido era ignorado sem aviso (a "tela travada"). Cada pagamento leva um uid: pode insistir na nuvem sem
+// entrar duas vezes. PG_PEND guarda os que ainda sobem: a mesa só fecha depois deles.
+const PG_PEND = {};
+function pgEmFundo(id, p) { const s = PG_PEND[id] = PG_PEND[id] || new Set(); s.add(p); const sai = () => s.delete(p); p.then(sai, sai); return p; }
 A.receber = d => {
   const id = d.id; F.valorR = ''; S.ui.forma = null; S.ui.compFoto = null;
   abrirModal({
@@ -2589,7 +2622,7 @@ A.receber = d => {
       const c = contaMesa(m), falta = r2(c.com - c.pago), n = nDivMesa(m), dv = divConta(m, n), vDiv = n > 1 ? dv.cada : Math.max(0, falta);
       const v = F.valorR !== '' ? parseFloat(String(F.valorR).replace(',', '.')) : vDiv;
       const pgs = m.pagamentos || [];
-      let h = `<div class="entre"><h2>Receber · ${esc(m.label || rotuloMesa(id))}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+      let h = `<div class="entre"><h2>Receber · ${esc(m.label || rotuloMesa(id))}</h2><span style="flex:1"></span>${pilulaRede()}<button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
         ${linhasConta(c, id, true)}
         <div class="total-linha forte"><span>Total</span><span>${R(c.com)}</span></div>
         <div class="div-receber"><div class="dr-l"><span class="dr-t">Pessoas pagando</span><span class="linha" style="flex:none;flex-wrap:nowrap"><button class="bt-ic borda" data-a="nDivR" data-c="-1" aria-label="Menos pessoas">${ic('remove')}</button><b class="dr-n">${n}</b><button class="bt-ic borda" data-a="nDivR" data-c="1" aria-label="Mais pessoas">${ic('add')}</button></span></div>
@@ -2597,7 +2630,7 @@ A.receber = d => {
         ${pgs.length ? `<div class="secao-t">Já entrou</div>` + pgs.map((p, i) => `<div class="total-linha pg-linha"><span>${ic('check_circle')} <b>${esc(p.forma)}</b> <span class="sub">${hora(p.ts)} · ${esc(p.por)}${p.troco ? ' · pagou ' + R(p.recebido) + ', troco ' + R(p.troco) : ''}</span>${p.forma === 'PIX' ? (p.comprovante ? ` <button class="tag ok" data-a="verComp" data-c="${esc(p.comprovante)}">${ic('receipt')} comprovante</button>` : ` <label class="tag aviso foto-comp-l">${ic('photo_camera')} foto do comprovante<input type="file" accept="image/*" capture="environment" data-ch="fotoCompPg" data-id="${esc(id)}" data-i="${i}" hidden></label>`) : ''}</span><span class="pg-v">${R(p.valor)} <button class="bt-ic" data-a="tirarPg" data-i="${i}" aria-label="Tirar este pagamento">${ic('close')}</button></span></div>`).join('') : ''}
         <div class="falta-receber ${Math.abs(falta) > 0.004 ? (falta > 0 ? 'falta' : 'passou') : 'ok'}"><span>${falta > 0.004 ? 'Falta' : falta < -0.004 ? 'Passou do total' : 'Tudo pago'}</span><b>${R(Math.abs(falta))}</b>${falta > 0.004 && n > 1 && c.pago ? `<small>${txtPartes(dv.partesFaltam)} de ${R(dv.per)}</small>` : ''}</div>`;
       if (falta > 0.004) {
-        h += `<div class="secao-t">Novo pagamento</div><div class="chips formas-pg">${['PIX', 'Crédito', 'Débito', 'Dinheiro'].map(f => `<button class="chip ${S.ui.forma === f ? 'on' : ''}" data-a="forma" data-c="${f}">${f}</button>`).join('')}</div>
+        h += `<div class="secao-t">Novo pagamento</div><div class="chips formas-pg">${FORMAS_PG.map(f => `<button class="chip ${S.ui.forma === f ? 'on' : ''}" data-a="forma" data-c="${f}">${f}</button>`).join('')}</div>
           <div class="linha valor-pg" style="margin-top:10px"><span class="desc-pre">R$</span><input id="valorR" class="inp" style="flex:1;min-width:0;font-size:22px" data-f="valorR" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="${R(vDiv).replace('R$', '').trim()}" value="${esc(F.valorR)}" data-enter="regPg">${n > 1 && Math.abs(vDiv - falta) > 0.004 ? `<button class="chip" data-a="parte" data-c="${falta}">tudo ${R(falta)}</button>` : ''}</div>
           <p class="sub" style="margin:4px 0 0">${F.valorR === '' ? (n > 1 ? (Math.abs(vDiv - falta) < 0.005 && c.pago ? 'Vazio = o resto exato, ' + R(vDiv) + '.' : 'Vazio = uma parte, ' + R(vDiv) + '. Digite outro valor se a pessoa pagar diferente.') : 'Vazio = tudo, ' + R(vDiv) + '. Digite o valor se for só uma parte.') : ''}</p>`;
         if (S.ui.forma === 'PIX') {
@@ -2634,10 +2667,10 @@ A.receber = d => {
     },
     forma(dd) { S.ui.forma = dd.c; S.ui.txid = null; pintarModal(); },
     parte(dd) { F.valorR = String(dd.c).replace('.', ','); pintarModal(); },
-    nDivR(dd) { const m = S.mesas[id]; if (!m) return; const v = Math.max(1, Math.min(40, nDivMesa(m) + (+dd.c))); F.valorR = ''; const pr = DB.mutate('mesas', id, mm => { if (!mm) return undefined; mm.nDiv = v; return mm; }); pintarModal(); return pr.then(() => pintarModal()); },
+    nDivR(dd) { const m = S.mesas[id]; if (!m) return; const v = Math.max(1, Math.min(40, nDivMesa(m) + (+dd.c))); F.valorR = ''; gravarNDiv(id, v); pintarModal(); },
     tirarFotoComp() { S.ui.compFoto = null; pintarModal(); },
-    async regPg() {
-      const m = S.mesas[id]; if (!m || !S.ui.forma) { if (!S.ui.forma) toast('Escolha como pagou: PIX, crédito, débito ou dinheiro'); return; }
+    regPg() {
+      const m = S.mesas[id]; if (!m || !S.ui.forma) { if (!S.ui.forma) toast('Escolha como pagou: PIX, crédito, débito, voucher ou dinheiro'); return; }
       const c = contaMesa(m), falta = r2(c.com - c.pago);
       const nD = nDivMesa(m), vDiv = nD > 1 ? divConta(m, nD).cada : falta;
       const v = r2(F.valorR !== '' ? parseFloat(String(F.valorR).replace(',', '.')) : vDiv);
@@ -2648,20 +2681,28 @@ A.receber = d => {
       const pg = troco ? { forma: 'Dinheiro', valor: falta, recebido: v, troco, por: quem(), ts: agora() } : { forma: S.ui.forma, valor: v, por: quem(), ts: agora() };
       if (troco) toast('Troco de ' + R(troco) + ' (recebido ' + R(v) + ')');
       if (S.ui.forma === 'PIX') { pg.txid = S.ui.txid; pg.qr = !!pixCopiaCola(v, S.ui.txid); pg.chave = (cfg().pix || {}).chave || ''; }
-      if (S.ui.forma === 'PIX' && S.ui.compFoto) { pg.comprovante = await salvarComprovante(S.ui.compFoto, id, m, pg); }
+      pg.uid = uid();
+      if (S.ui.forma === 'PIX' && S.ui.compFoto) { pg.comprovante = 'c' + uid(); salvarComprovante(S.ui.compFoto, id, m, pg, pg.comprovante).catch(() => toast('A foto do comprovante não subiu: tire de novo pelo pagamento')); }
       else if (S.ui.forma === 'PIX') toast('PIX sem foto do comprovante: tire a foto pelo botão ao lado do pagamento');
       const forma = S.ui.forma; F.valorR = ''; S.ui.forma = null; S.ui.txid = null; S.ui.compFoto = null;
-      const pr = DB.mutate('mesas', id, mm => { if (!mm) return undefined; mm.pagamentos = (mm.pagamentos || []).concat(pg); mm.log = (mm.log || []).concat(logLinha('recebeu ' + R(pg.valor) + ' em ' + forma + (pg.troco ? ' (pagou ' + R(pg.recebido) + ', troco ' + R(pg.troco) + ')' : '') + (pg.txid ? ' (PIX ' + pg.txid + ')' : ''))); return mm; });
-      pintarModal(); await pr; pintarModal();
+      const meu = p => p.uid === pg.uid, linha = logLinha('recebeu ' + R(pg.valor) + ' em ' + forma + (pg.troco ? ' (pagou ' + R(pg.recebido) + ', troco ' + R(pg.troco) + ')' : '') + (pg.txid ? ' (PIX ' + pg.txid + ')' : ''));
+      pgEmFundo(id, DB.mutate('mesas', id, mm => {
+        if (!mm || mm.abertaEm !== m.abertaEm || (mm.pagamentos || []).some(meu) || (mm.estornos || []).some(meu)) return undefined;
+        mm.pagamentos = (mm.pagamentos || []).concat(pg); mm.log = (mm.log || []).concat(linha); return mm;
+      }, { repete: true })).then(r => { if (!r || !((r.pagamentos || []).some(meu) || (r.estornos || []).some(meu))) toast('O pagamento de ' + R(pg.valor) + ' não entrou: a mesa já foi fechada. Confira na base.'); },
+        e => { console.error(e); toast('O pagamento de ' + R(pg.valor) + ' não gravou. Lance de novo. ' + msgErro(e)); });
+      const ae = document.activeElement; if (ae && ae.id === 'valorR') ae.blur(); // fecha o teclado: a lista e o próximo pagamento aparecem
+      pintarModal();
     },
     tirarPg(dd) {
       const p0 = ((S.mesas[id] || {}).pagamentos || [])[+dd.i]; if (!p0) return;
       pedirAutorizacao('Tirar o pagamento de ' + R(p0.valor) + ' em ' + p0.forma + '?', async (p, motivo) => {
-        await DB.mutate('mesas', id, mm => { if (!mm) return undefined; const i = (mm.pagamentos || []).findIndex(x => x.ts === p0.ts && x.valor === p0.valor); if (i < 0) return undefined; const x = mm.pagamentos.splice(i, 1)[0]; mm.estornos = (mm.estornos || []).concat(Object.assign({}, x, { tiradoPor: quem(), autorizou: p.nome, motivo, tiradoEm: agora() })); mm.log = (mm.log || []).concat({ t: agora(), quem: quem(), o: 'tirou pagamento ' + R(x.valor) + ' ' + x.forma + ' · autorizado por ' + p.nome + ' · ' + motivo }); return mm; });
+        pgEmFundo(id, DB.mutate('mesas', id, mm => { if (!mm) return undefined; const i = (mm.pagamentos || []).findIndex(x => x.ts === p0.ts && x.valor === p0.valor); if (i < 0) return undefined; const x = mm.pagamentos.splice(i, 1)[0]; mm.estornos = (mm.estornos || []).concat(Object.assign({}, x, { tiradoPor: quem(), autorizou: p.nome, motivo, tiradoEm: agora() })); mm.log = (mm.log || []).concat({ t: agora(), quem: quem(), o: 'tirou pagamento ' + R(x.valor) + ' ' + x.forma + ' · autorizado por ' + p.nome + ' · ' + motivo }); return mm; }, { repete: true })).catch(e => toast(msgErro(e)));
         A.receber({ id });
       });
     },
-    async fecharMesa() { const gr = (S.mesas[id] || {}).grupo || null; if (await fecharMesa(id)) { fecharModal(); S.ui.mesa = gr; render(); } }
+    // v47: se a nuvem demora e a pessoa já foi para outra mesa ou janela, a resposta não fecha a janela nova nem troca a tela
+    async fecharMesa() { const gr = (S.mesas[id] || {}).grupo || null, jan = MODAL; if (await fecharMesa(id)) { if (MODAL === jan) fecharModal(); if (S.ui.mesa === id) { S.ui.mesa = gr; render(); } } }
   });
 };
 CH.dez = (el, d) => { const v = el.checked; return DB.mutate('mesas', d.id, m => { if (!m) return undefined; m.dez = v; m.log = (m.log || []).concat(logLinha(v ? 'incluiu 10%' : 'tirou 10%')); return m; }); };
@@ -2683,15 +2724,22 @@ function vendaDaMesa(m, id, t) {
 // Só fecha com a soma dos pagamentos batendo; dois toques não fecham duas vezes. Devolve true quando fechou.
 async function fecharMesa(id) {
   const m0 = S.mesas[id]; if (!m0) return false;
-  const t = agora(); let venda = null, motivo = '';
-  await DB.mutate('mesas', id, (m, ops) => {
-    venda = null; motivo = '';
-    if (!m) { motivo = 'A mesa já não está aberta'; return undefined; }
+  // v47: primeiro terminam de subir os pagamentos; depois fecha, insistindo se a conexão caiu (a venda tem id fixo: não duplica)
+  const pend = PG_PEND[id]; if (pend && pend.size) { toast('Terminando de gravar o pagamento…'); await Promise.all([...pend].map(p => p.catch(() => {}))); }
+  const t = agora(); let venda = null, pronta = null, motivo = '';
+  const r = await DB.mutate('mesas', id, (m, ops) => {
+    motivo = '';
+    if (!m || m.abertaEm !== m0.abertaEm) { motivo = 'A mesa já não está aberta'; return undefined; }
     const v = vendaDaMesa(m, id, t); const pago = r2((m.pagamentos || []).reduce((s, p) => s + p.valor, 0));
     if (v.total - pago > 0.004) { motivo = 'Ainda faltam ' + R(v.total - pago) + ' para fechar'; return undefined; }
     if (pago - v.total > 0.004) { motivo = 'Os pagamentos passam do total em ' + R(pago - v.total) + ': tire o pagamento errado antes de fechar'; return undefined; }
-    ops.push({ op: 'set', c: 'vendas', id: v.id, data: v }); delJuntas(m, ops); venda = v; return null;
-  });
+    ops.push({ op: 'set', c: 'vendas', id: v.id, data: v }); delJuntas(m, ops); pronta = v; return null;
+  }, { repete: true });
+  if (r === null && !motivo) venda = pronta;
+  else if (pronta && /já não está/.test(motivo)) { // a primeira tentativa fechou e a resposta se perdeu: confere a venda
+    const g = await Promise.race([DB.get('vendas', pronta.id).catch(() => null), new Promise(ok => setTimeout(() => ok(null), 6000))]);
+    if (g && g.fechadaEm === t) venda = g;
+  }
   if (!venda) { toast(motivo || 'A mesa não fechou'); return false; }
   toast((venda.ref) + ' fechada · ' + R(venda.total) + (venda.noiteId !== noiteId() ? ' · na ' + rotNoiteId(venda.noiteId).replace('Noite de ', 'noite de ') : ''));
   if (venda.noiteId !== noiteId()) refazRank([venda.noiteId]); // Prompt 3A: mesa de uma noite que já fechou
@@ -2792,9 +2840,26 @@ function telaEstudo() {
 // ================= cozinha (TV) =================
 function somaFila(cards) {
   const s = { burguer: 0, quesadilla: 0, cogumelo: 0 };
-  cards.forEach(c => c.blocos.forEach(b => b.linhas.forEach(l => { if (l.chapa === 'burguer') s.burguer += (l.discos || 1); else if (l.chapa) s[l.chapa] += 1; })));
+  cards.forEach(c => c.blocos.forEach((b, bi) => b.linhas.forEach((l, li) => { if (linhaFeita(c, bi, li)) return; if (l.chapa === 'burguer') s.burguer += (l.discos || 1); else if (l.chapa) s[l.chapa] += 1; })));
   return s;
 }
+// v47 (JP, 12/12/2026): "check list na TV da cozinha nos pedidos: finalizar somente o que fez, não o pedido todo". Cada
+// item do card se marca com um toque (a mesma marca do bar: card.feitos); o último fecha o pedido. O item feito sai da
+// demanda e das frituras, aparece pronto na mesa e, no salão, já pode sair pelo Despachar.
+const linhaFeita = (c, bi, li) => !!(c.feitos && c.feitos[bi + '-' + li]);
+const nLinhas = c => (c.blocos || []).reduce((s, b) => s + (b.linhas || []).length, 0);
+A.cozItem = d => {
+  const c = S.cards.find(x => x.id === d.id); if (!c || c.status === 'feito') return;
+  const fl = c.feitos || {}, on = !fl[d.k], total = nLinhas(c), t = agora(), eu = quem();
+  if (on && Object.keys(fl).length + 1 >= total) return marcarFeito(d.id);
+  return DB.mutate('cards', d.id, x => {
+    if (!x || x.status === 'feito') return undefined;
+    const f = Object.assign({}, x.feitos || {});
+    if (on) f[d.k] = t; else { delete f[d.k]; if (x.saidas) { x.saidas = Object.assign({}, x.saidas); delete x.saidas[d.k]; } }
+    x.feitos = f; if (Object.keys(f).length >= nLinhas(x)) Object.assign(x, { status: 'feito', feitoEm: t, feitoPor: eu });
+    return x;
+  });
+};
 function cardCozinha(c) {
   const ag = c.status === 'aguardando'; const t0 = ag ? c.criadoEm : cardInicio(c); const m = minDesde(t0);
   const cor = ag ? 'aguardando' : corCoz(m);
@@ -2810,14 +2875,15 @@ function cardCozinha(c) {
   if (c.origem === 'ifood' && (c.previsao || c.criadoEm)) h += `<div class="kif">${ic('schedule')} pedido ${esc(c.pedidoAs || hora(c.criadoEm))}${c.previsao ? ` · <b>entrega até ${esc(c.previsao)}</b>` : ''}</div>`;
   (c.notas || []).forEach(n => { h += `<div class="knota">${ic('campaign')} ${esc(n.txt)}</div>`; });
   // Na TV, a abreviação da linha de produção (como nas fichas de montagem); sem abreviação, o nome
-  const linhaK = (l, sep) => `<div class="kl ${sep ? 'sep' : ''}">${esc(l.ab || l.nome)}${l.partir ? `<div class="kpartir">${ic('content_cut')} PARTIR AO MEIO</div>` : ''}${l.trocas.length ? '<br>' + l.trocas.filter(t => !(l.troca || []).includes(t)).map(t => `<span class="kt">${esc(t)}</span>`).join('') : ''}${(l.troca || []).length ? `<div class="kx">${l.troca.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}${l.alergia ? `<br><span class="ka">${esc(l.alergia)}</span>` : ''}</div>`;
+  const marca = !ag && nLinhas(c) > 1; const nF = Object.keys(c.feitos || {}).length;
+  const linhaK = (l, sep, bi, li) => `<div class="kl ${sep ? 'sep' : ''}${marca ? ' kl-it' : ''}${marca && linhaFeita(c, bi, li) ? ' ok' : ''}"${marca ? ` data-a="cozItem" data-id="${c.id}" data-k="${bi}-${li}" role="button" title="Tocar marca este item como feito"` : ''}>${marca ? `<span class="ms kl-ck">${linhaFeita(c, bi, li) ? 'check_circle' : 'radio_button_unchecked'}</span>` : ''}${esc(l.ab || l.nome)}${l.partir ? `<div class="kpartir">${ic('content_cut')} PARTIR AO MEIO</div>` : ''}${l.trocas.length ? '<br>' + l.trocas.filter(t => !(l.troca || []).includes(t)).map(t => `<span class="kt">${esc(t)}</span>`).join('') : ''}${(l.troca || []).length ? `<div class="kx">${l.troca.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}${l.alergia ? `<br><span class="ka">${esc(l.alergia)}</span>` : ''}</div>`;
   h += '<div class="klinhas">'; // Prompt 3B, item 1.3: as linhas juntas, para o card alto poder abrir em 2 colunas na TV
-  c.blocos.forEach(b => {
+  c.blocos.forEach((b, bi) => {
     if (b.combo) {
       let g = null;
-      h += `<div class="bloco combo"><span class="tc">${esc(b.comboAb || 'COMBO')}</span>` + b.linhas.map(l => { const sep = g !== null && l.grupo !== g; g = l.grupo; return linhaK(l, sep); }).join('') + '</div>';
+      h += `<div class="bloco combo"><span class="tc">${esc(b.comboAb || 'COMBO')}</span>` + b.linhas.map((l, li) => { const sep = g !== null && l.grupo !== g; g = l.grupo; return linhaK(l, sep, bi, li); }).join('') + '</div>';
     } else {
-      h += b.linhas.map(l => linhaK(l, false)).join('');
+      h += b.linhas.map((l, li) => linhaK(l, false, bi, li)).join('');
     }
   });
   h += '</div>';
@@ -2827,10 +2893,10 @@ function cardCozinha(c) {
   if (junto.length) h += `<div class="kjunto"><span class="kj-t">${ic('local_bar')} junto no pedido</span>${junto.map(x => `<span class="kj-i${x.ok ? ' ok' : ''}">${x.ok ? ic('check') : ''}${esc(x.l.ab || x.l.nome)}</span>`).join('')}</div>`;  if (ag) h += `<div class="aviso-pg">${ic('hourglass_top')} Aguardando pagamento<small>a base confirma e o tempo começa</small></div>`;
   else {
     if (c.pgPendente) h += `<div class="linha"><span class="tag aviso">pagamento a confirmar na base</span></div>`;
-    if (!div) { if (!c.naLeva) h += `<button class="kleva" data-a="levaTodos" title="Juntar o que chegou ao que está sendo feito">${ic('add')} JUNTAR À PRODUÇÃO</button>`; }
+    if (!div) { if (!c.naLeva) h += `<button class="kleva" data-a="levaTodos" title="Pôr o que chegou na demanda do painel">${ic('add')} ADICIONAR</button>`; }
     else if (!c.naLeva) h += `<button class="kleva" data-a="levaAdd" data-id="${c.id}" title="Puxar este pedido para a leva atual">${ic('add')} PÔR NA LEVA</button>`;
     else h += `<button class="kleva tira" data-a="levaTira" data-id="${c.id}" title="Tirar este pedido da leva (volta para a espera)">${ic('remove')} TIRAR DA LEVA</button>`;
-    h += `<button class="kfeito" data-a="feito" data-id="${c.id}">✓ FEITO</button>`;
+    h += `<button class="kfeito" data-a="feito" data-id="${c.id}">✓ FEITO${marca && nF ? `<small>falta${nLinhas(c) - nF > 1 ? 'm' : ''} ${nLinhas(c) - nF} de ${nLinhas(c)}</small>` : ''}</button>`;
   }
   // v30 (etapa 3.3): nota e item que faltou também no painel da cozinha (antes a nota só existia na base)
   h += `<div class="kmove"><button data-a="mover" data-id="${c.id}" data-c="-1" title="Adiantar">${ic('arrow_back')}</button><button data-a="notaCard" data-id="${c.id}" title="Nota ou detalhe no pedido">${ic('edit_note')}</button><button data-a="addFaltou" data-id="${c.id}" title="Acrescentar um item que faltou">${ic('playlist_add')}</button><button data-a="mover" data-id="${c.id}" data-c="1" title="Atrasar">${ic('arrow_forward')}</button></div></div>`;
@@ -2893,7 +2959,7 @@ function prodLinha(l) {
 // chega depois fica em espera, com o botão + LEVA no card e "Pôr todos na leva" na faixa. A leva acaba sozinha quando
 // todos os pedidos dela são marcados FEITO. A marca fica no card (naLeva): a TV, a base e os tablets veem a mesma leva.
 const LEVA_VAZIA = () => ({ burg: 0, gb: 0, soja: 0, protX: 0, isca: 0, iscaP: 0, bacon: 0, oniB: 0, oniP: 0, P: 0, M: 0, G: 0, meio: 0 });
-function somaLeva(cards) { const x = LEVA_VAZIA(); cards.forEach(c => (c.blocos || []).forEach(b => (b.linhas || []).forEach(l => { const r = prodLinha(l); Object.keys(r).forEach(k => { x[k] += r[k]; }); }))); return x; }
+function somaLeva(cards) { const x = LEVA_VAZIA(); cards.forEach(c => (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => { if (linhaFeita(c, bi, li)) return; const r = prodLinha(l); Object.keys(r).forEach(k => { x[k] += r[k]; }); }))); return x; }
 const prodOk = c => c.status !== 'aguardando';
 const levaAtual = fila => fila.filter(c => prodOk(c) && c.naLeva);
 const levaEspera = fila => fila.filter(c => prodOk(c) && !c.naLeva);
@@ -2945,6 +3011,10 @@ function autoPainel() {
 // última olhada acende em laranja: o selo +N, o "era 3" embaixo do número e a faixa "Chegou" com cada pedido e o que
 // ele trouxe. A última olhada é o toque em VI (ou o FEITO de um pedido): o laranja apaga e tudo vira demanda normal.
 // Por baixo segue a marca da leva (naLeva): visto = na leva; chegou = em espera (frituras e base contam igual).
+// v47 (JP, 12/12/2026): "mantém o tamanho das informações no painel, sempre nítidas; quando chegar coisa nova, em vez de
+// VI escreve ADICIONAR, a pessoa clica e adiciona as informações no painel". O número grande volta a ser só o que está em
+// produção; o que chegou fica no selo +N e na linha do alto (que tem lugar fixo: nada se mexe quando chega pedido) até o
+// toque em ADICIONAR. Com nada em produção, o que chega entra sozinho.
 const PA_T = [['burg', 'lunch_dining', 'hambúrgueres', 'burguer'], ['gb', 'grain', 'grão de bico', 'grão de bico'], ['soja', 'eco', 'soja', 'soja'], ['protX', 'add_circle', 'proteína extra', 'prot. extra'],
   ['isca', 'shimeji', 'recheios de isca', 'recheio de isca'], ['iscaP', 'shimeji', 'porções de iscas', 'porção de iscas'], ['bacon', 'bakery_dining', 'bacon de shitake', 'bacon'],
   ['oniB', 'donut_large', 'onions nos burguers', 'onion no burguer'], ['oniP', 'donut_small', 'porções de onion', 'porção de onion'],
@@ -2955,18 +3025,16 @@ function telaPainel(fila, compacta) {
   const atual = levaAtual(fila), espera = levaEspera(fila);
   if (!atual.length && !espera.length) return '';
   const a = somaPainel(atual), e = somaPainel(espera);
-  const T = PA_T.filter(([k]) => a[k] || e[k]);
-  const tile = ([k, i1, rot]) => { const v = a[k] + e[k], p = e[k];
-    return `<div class="pa-t pa-${k}${p ? ' tem-novo' : ''}">${ic(i1)}<b class="pa-n">${v}</b>${p ? `<button class="pa-mais" data-a="levaTodos" title="Chegou desde a última olhada: toque em VI">+${p}</button>` : ''}<span class="pa-l">${rot}${p ? `<small class="pa-era">era ${a[k]}</small>` : ''}</span></div>`; };
-  // a faixa do que chegou: o mais novo primeiro, cada pedido com o que ele somou à demanda
+  const tile = ([k, i1, rot]) => `<div class="pa-t pa-${k}${e[k] ? ' tem-novo' : ''}">${ic(i1)}<b class="pa-n">${a[k]}</b>${e[k] ? `<button class="pa-mais" data-a="levaTodos" title="Chegou agora: toque em ADICIONAR">+${e[k]}</button>` : ''}<span class="pa-l">${rot}</span></div>`;
+  // o que chegou, do mais novo para o mais antigo, numa linha só
   const novos = espera.slice().sort((x, y) => (cardInicio(y) || 0) - (cardInicio(x) || 0)).map(c => {
-    const d = somaPainel([c]); const ch = PA_T.filter(([k]) => d[k]).map(([k, , , curto]) => `<span class="pa-d pa-${k}">+${d[k]} ${curto}</span>`).join('');
-    const t0 = cardInicio(c) || c.criadoEm;
-    return `<div class="pa-novo"><b>${esc(String(c.ref || '').split(' · ')[0])}</b><span class="pa-ha" data-min="${t0}">${minDesde(t0)} min</span>${ch || '<span class="sub">só itens sem insumo da chapa</span>'}</div>`;
+    const d = somaPainel([c]); const ch = PA_T.filter(([k]) => d[k]).map(([k, , , curto]) => `<span class="pa-d">+${d[k]} ${curto}</span>`).join('');
+    return `<span class="pa-novo"><b>${esc(String(c.ref || '').split(' · ')[0])}</b>${ch}</span>`;
   }).join('');
-  return `<div class="painel${compacta ? ' compacta' : ''}${espera.length ? ' com-novo' : ''}"><div class="pa-cab"><span class="pa-tit">${ic('skillet')} Demanda da chapa</span><span class="sub">${atual.length + espera.length} ${atual.length + espera.length === 1 ? 'pedido' : 'pedidos'} abertos</span><span style="flex:1"></span><span class="pa-leg"><b>número</b> = tudo o que falta fazer · <span class="pa-mais mini">+N</span> = chegou desde a última olhada · FEITO desconta</span></div>
-    ${espera.length ? `<div class="pa-chegou"><div class="pa-ch-t">${ic('notifications_active')} Chegou desde a última olhada</div><div class="pa-novos">${novos}</div><button class="pa-vi" data-a="levaTodos">${ic('visibility')} VI</button></div>` : ''}
-    <div class="pa-grade">${T.map(tile).join('')}</div></div>`;
+  return `<div class="painel${compacta ? ' compacta' : ''}${espera.length ? ' com-novo' : ''}"><div class="pa-cab"><span class="pa-tit">${ic('skillet')} Demanda da chapa</span><span class="sub pa-np">${atual.length} ${atual.length === 1 ? 'pedido' : 'pedidos'}</span>
+    ${espera.length ? `<div class="pa-novos"><span class="pa-ch-t">${ic('notifications_active')} Chegou</span>${novos}</div><button class="pa-vi" data-a="levaTodos">${ic('add')} ADICIONAR${espera.length > 1 ? ' ' + espera.length : ''}</button>`
+      : '<span class="pa-leg"><b>número</b> = o que está em produção · item marcado ou FEITO desconta</span>'}</div>
+    <div class="pa-grade">${PA_T.filter(([k]) => a[k]).map(tile).join('') || '<span class="sub">Nada da chapa em produção.</span>'}</div></div>`;
 }
 // Gravação por transação (DB.mutate): aparece na tela na hora mesmo com o canal ao vivo travado (R61)
 const mudaDoc = (c, id, patch) => DB.mutate(c, id, x => x ? Object.assign(x, patch) : undefined);
@@ -3057,27 +3125,49 @@ function relogioTV() { return `<span class="tv-rel"><span class="tv-dia" data-di
 // aos poucos até caber; com zoom menor cabem mais colunas de cards. Pedido pequeno volta ao tamanho cheio sozinho.
 // Abaixo do último degrau (32%) para de reduzir e a tela rola. A fila das frituras e o despacho deixam de rolar por
 // dentro (quebram linha), para nada ficar escondido. A receita do canto mantém o tamanho.
-const TV_ZOOMS = [1, .92, .85, .78, .72, .66, .6, .55, .5, .46, .42, .38, .35, .32];
-let tvAjTimer = null;
+// v47 (JP, 12/12/2026): "encolhendo a imagem da TV quando chega pedido novo. Nunca diminuir as informações de preparo, elas
+// precisam estar sempre em evidência". O painel da demanda e o menu ficam sempre no tamanho cheio; os cards encolhem no
+// máximo até 80%. Se ainda assim não couber, a fila de cards rola dentro do espaço dela (painel e frituras seguem na
+// tela; numa tela baixa, como o celular deitado espelhado, o tamanho cheio é proporcional à altura e também não muda com a
+// quantidade de pedidos) e uma etiqueta diz quantos pedidos estão abaixo; um toque nela mostra os seguintes.
+const TV_ZOOMS = [1, .92, .85, .8];
+let tvAjTimer = null, FILA_TOPO = 0;
 function ajustarTV() {
   // Só na tela deitada (a TV, ou o celular deitado espelhado nela); em pé, na mão, a tela rola como antes
-  let tv = document.querySelector('#app .tv[data-ajusta]');
-  if (tv && innerWidth <= innerHeight) { [...tv.children].forEach(ch => { ch.style.zoom = ''; }); tv.classList.remove('apertada'); const f = tv.querySelector('#fila'); if (f) { f.classList.remove('fila-encaixe'); f.querySelectorAll('.kc').forEach(c => { c.style.gridRowEnd = ''; c.classList.remove('largo', 'largo3'); }); } delete tv.dataset.zoom; tv = null; }
+  let tv = document.querySelector('#app .tv[data-ajusta]'); const mais0 = $('.tv-mais'); if (mais0) mais0.remove();
+  const solta = el => { el.style.zoom = ''; el.style.maxHeight = ''; el.classList.remove('rola'); };
+  if (tv) tv.querySelectorAll('.fila,.tv-vazia,.pausados,.frituras,.desp,.painel,.leva').forEach(solta);
+  if (tv && innerWidth <= innerHeight) { tv.classList.remove('apertada'); const f = tv.querySelector('#fila'); if (f) { f.classList.remove('fila-encaixe'); f.querySelectorAll('.kc').forEach(c => { c.style.gridRowEnd = ''; c.classList.remove('largo', 'largo3'); }); } delete tv.dataset.zoom; tv = null; }
   document.body.classList.toggle('tv-ajusta', !!tv); if (!tv) return;
   const de = document.documentElement; const cabe = () => de.scrollHeight <= innerHeight + 1 && de.scrollWidth <= innerWidth + 1;
-  const fila = tv.querySelector('#fila');
+  const fila = tv.querySelector('#fila'), desp = tv.querySelector('.desp');
+  const partes = [...tv.querySelectorAll('.fila,.tv-vazia,.pausados,.frituras,.desp')];
+  const esc0 = Math.min(1, innerHeight / 720); const pn = tv.querySelector('.painel,.leva'); if (pn) pn.style.zoom = esc0 < 1 ? esc0 : '';
   let z = 1;
   // apertada: os detalhes da linha (+ ISCAS, SEM CEBOLA) seguem ao lado do nome, em vez de descer uma linha
-  const passos = [[1, false]].concat(TV_ZOOMS.map(x => [x, true]));
-  // o menu do alto e a receita do canto ficam sempre no tamanho cheio; só a produção (painel, cards, frituras, despacho) encolhe
-  const partes = [...tv.children].filter(ch => !ch.classList.contains('tv-topo') && !ch.classList.contains('receita-tv'));
-  const tenta = i => { const [zz, ap] = passos[i]; z = zz; partes.forEach(ch => { ch.style.zoom = z === 1 ? '' : z; }); tv.classList.toggle('apertada', ap); if (fila) encaixarFila(fila); return cabe(); };
-  // busca binária pelo maior tamanho que cabe (poucas medições: a TV da cozinha é um aparelho fraco)
-  if (!tenta(0)) { let lo = 1, hi = passos.length - 1, ok = hi; while (lo <= hi) { const m = (lo + hi) >> 1; if (tenta(m)) { ok = m; hi = m - 1; } else lo = m + 1; }
-    // o encaixe dos cards muda aos saltos: confere os dois degraus maiores antes de decidir
-    for (const i of [ok - 2, ok - 1]) if (i >= 1 && tenta(i)) { ok = i; break; }
-    tenta(ok); }
+  const tenta = (zz, ap) => { z = zz * esc0; partes.forEach(ch => { ch.style.zoom = z === 1 ? '' : z; }); tv.classList.toggle('apertada', ap); if (fila) encaixarFila(fila); return cabe(); };
+  if (!tenta(1, false) && !TV_ZOOMS.some(x => tenta(x, true))) {
+    // não coube no menor tamanho: rola por dentro. Primeiro o despacho, depois a fila, com o espaço que sobra
+    if (desp) { desp.style.maxHeight = Math.max(200, innerHeight - desp.getBoundingClientRect().top - scrollY) / z + 'px'; desp.classList.add('rola'); }
+    if (fila && !cabe()) {
+      fila.classList.add('rola');
+      const r = fila.getBoundingClientRect(), pai = fila.parentElement.getBoundingClientRect(); const depois = [...fila.parentElement.children].slice([...fila.parentElement.children].indexOf(fila) + 1).filter(x => !x.classList.contains('receita-tv')).reduce((s, x) => s + x.getBoundingClientRect().height, 0);
+      fila.style.maxHeight = Math.max(innerHeight * .28, innerHeight - r.top - scrollY - depois) / z + 'px';
+      fila.scrollTop = FILA_TOPO; fila.onscroll = () => { FILA_TOPO = fila.scrollTop; maisAbaixo(fila); }; maisAbaixo(fila);
+    }
+  }
+  if (fila && !fila.classList.contains('rola')) FILA_TOPO = 0;
   tv.dataset.zoom = Math.round(z * 100);
+}
+// "+3 pedidos abaixo": os cards que começam fora da parte visível da fila
+function maisAbaixo(fila) {
+  const r = fila.getBoundingClientRect(); const n = [...fila.children].filter(c => c.classList.contains('kc') && c.getBoundingClientRect().top > r.bottom - 60).length;
+  const fim = fila.scrollTop + fila.clientHeight >= fila.scrollHeight - 4; let el = $('.tv-mais');
+  if (fim && fila.scrollTop < 4) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('button'); el.className = 'tv-mais'; document.body.appendChild(el); }
+  el.style.top = Math.round(r.bottom - 54) + 'px'; el.style.left = Math.round(r.left + r.width / 2) + 'px';
+  el.innerHTML = fim ? ic('keyboard_double_arrow_up') + ' voltar aos primeiros' : ic('keyboard_double_arrow_down') + (n ? ` ${n} ${n > 1 ? 'pedidos' : 'pedido'} abaixo` : ' continua abaixo');
+  el.onclick = () => fila.scrollTo({ top: fim ? 0 : fila.scrollTop + fila.clientHeight * .8, behavior: 'smooth' });
 }
 // Cards encaixados: cada card ocupa só a altura que tem e o seguinte sobe para o espaço livre embaixo do mais curto
 // (a ordem da fila segue da esquerda para a direita). Antes, uma linha nova de cards começava abaixo do card mais alto.
@@ -3110,6 +3200,8 @@ function despachoLista() {
   const nid = noiteId(); const lim = agora() - 6 * 3600000; const daNoite = c => (!c.noiteId || c.noiteId === nid) && (c.feitoEm || c.criadoEm || 0) > lim; const out = [];
   const prontos = S.cards.filter(c => c.setor === 'cozinha' && c.status === 'feito' && !c.despachadoEm && daNoite(c));
   prontos.filter(c => c.origem === 'salao').forEach(c => out.push({ tipo: 'mesa', id: c.id, ref: c.ref, t: c.feitoEm || c.criadoEm, cards: [c] }));
+  // v47: item da mesa que já ficou pronto com o resto ainda na chapa: pode sair na frente (card.saidas marca o que já foi)
+  S.cards.filter(c => c.setor === 'cozinha' && c.origem === 'salao' && c.status === 'fila' && daNoite(c)).forEach(c => { const ks = Object.keys(c.feitos || {}).filter(k => !(c.saidas || {})[k]); if (ks.length) out.push({ tipo: 'mesa', parcial: true, resta: nLinhas(c) - Object.keys(c.feitos).length, id: c.id, ref: c.ref, t: Math.max(...ks.map(k => c.feitos[k])), cards: [c] }); });
   const refs = new Set(prontos.filter(c => c.origem !== 'salao').map(c => c.refId));
   // delivery só de bebida ou doce (sem prato da cozinha): entra direto, quando já está liberado
   S.cards.filter(c => c.origem !== 'salao' && c.setor === 'bar' && !c.despachadoEm && c.status !== 'aguardando' && daNoite(c) && !S.cards.some(x => x.refId === c.refId && x.setor === 'cozinha')).forEach(c => refs.add(c.refId));
@@ -3121,7 +3213,7 @@ function despachoLista() {
   });
   return out.sort((a, b) => a.t - b.t);
 }
-function linhasDesp(x) { const out = []; x.cards.forEach(c => (c.blocos || []).forEach(b => (b.linhas || []).forEach(l => out.push({ l, setor: c.setor, combo: b.combo })))); return out; }
+function linhasDesp(x) { const out = []; x.cards.forEach(c => (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => { const k = bi + '-' + li; if ((c.saidas || {})[k] || (x.parcial && !linhaFeita(c, bi, li))) return; out.push({ l, k, setor: c.setor, combo: b.combo }); }))); return out; }
 function cardDesp(x) {
   const ls = linhasDesp(x); const m = minDesde(x.t);
   // v26 (JP, 28/11/2026): na mesa, ênfase nos detalhes (partir ao meio, trocas, pão sem glúten, adicionais) para o prato
@@ -3133,7 +3225,8 @@ function cardDesp(x) {
     const temDet = ls.some(({ l }) => l.partir || (l.trocas || []).length || (l.troca || []).length || l.alergia);
     return `<div class="dc mesa"><div class="dc-h"><span class="tag salao">salão</span><b class="dc-dest">${esc(mesa)}</b>${nomes.length ? `<span class="sub">${esc(nomes.join(' · '))}</span>` : ''}<span class="dc-min" data-min="${x.t}">${m} min</span></div>
       ${temDet ? `<div class="dc-conf">${ic('fact_check')} Confira os detalhes antes de levar</div>` : ''}
-      ${notasDesp(x)}<ul class="dc-its">${ls.map(it).join('')}</ul>${acoesDesp(x)}<button class="dc-ok" data-a="despOk" data-id="${esc(x.id)}">✓ ENTREGUE NA MESA</button></div>`;
+      ${x.parcial ? `<div class="dc-parte">${ic('timelapse')} Pode sair na frente · ${x.resta === 1 ? 'falta 1 item' : 'faltam ' + x.resta + ' itens'} na cozinha</div>` : Object.keys(x.cards[0].saidas || {}).length ? `<div class="dc-parte">${ic('done_all')} O resto do pedido já foi para a mesa</div>` : ''}
+      ${notasDesp(x)}<ul class="dc-its">${ls.map(it).join('')}</ul>${x.parcial ? '' : acoesDesp(x)}<button class="dc-ok" data-a="despOk" data-id="${esc(x.id)}">✓ ENTREGUE NA MESA</button></div>`;
   }
   const coz = ls.filter(y => y.setor !== 'bar'), bar = ls.filter(y => y.setor === 'bar');
   const nomeSaco = x.tipo === 'whatsapp' ? String(x.ref || '').split(' · ')[0] : String(x.ref || '').replace(/^iFood\s*/, '');
@@ -3181,6 +3274,10 @@ A.despOk = async d => {
   // Prompt 3B, item 5 (R61): PACOTE PRONTO e ENTREGUE NA MESA gravam por transação, todos os cards juntos; saem do
   // despacho na hora, mesmo com o canal ao vivo caído (antes, batch: só sumiam quando o canal voltava)
   const t = agora(), eu = quem();
+  if (x.parcial) { // só os itens prontos: o card segue na chapa com o que falta
+    const ks = linhasDesp(x).map(y => y.k); const marca = v => DB.mutate('cards', x.id, c => { if (!c) return undefined; const s = Object.assign({}, c.saidas || {}); ks.forEach(k => { if (v) s[k] = t; else delete s[k]; }); c.saidas = s; return c; });
+    await marca(true); toast('Foi para a mesa: ' + x.ref, () => marca(false)); return;
+  }
   const patches = x.cards.map(c => ({ id: c.id, data: Object.assign({ despachadoEm: t, despachadoPor: eu }, c.status !== 'feito' ? { status: 'feito', feitoEm: t } : {}) }));
   const juntos = ps => { const [p0, ...resto] = ps; return DB.mutate('cards', p0.id, (c, ops) => { if (!c) return undefined; resto.forEach(p => ops.push({ op: 'update', c: 'cards', id: p.id, data: p.data })); return Object.assign(c, p0.data); }); };
   await juntos(patches);
@@ -3232,7 +3329,7 @@ A.notaCard = d => {
 const FRIT = [['isca', 'shimeji', 'recheio de isca', 'recheios de isca'], ['iscaP', 'shimeji', 'porção de iscas', 'porções de iscas'], ['bacon', 'bakery_dining', 'bacon de shitake', 'bacons de shitake'], ['P', 'fastfood', 'fritas P', 'fritas P'], ['M', 'fastfood', 'fritas M', 'fritas M'], ['G', 'fastfood', 'fritas G', 'fritas G'], ['oniB', 'donut_large', 'onion no burguer', 'onions nos burguers'], ['oniP', 'donut_small', 'porção de onion', 'porções de onion']];
 function friturasDoCard(c) {
   const r = {}; FRIT.forEach(([k]) => { r[k] = 0; }); r.meio = 0;
-  (c.blocos || []).forEach(b => (b.linhas || []).forEach(l => { const x = prodLinha(l); FRIT.forEach(([k]) => { r[k] += x[k] || 0; }); r.meio += x.meio || 0; }));
+  (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => { if (linhaFeita(c, bi, li)) return; const x = prodLinha(l); FRIT.forEach(([k]) => { r[k] += x[k] || 0; }); r.meio += x.meio || 0; }));
   return r;
 }
 // v26 (JP, 28/11/2026): a fritura segue a mesma leva travada da chapa. Os números contam só os pedidos da leva; o que
@@ -3245,10 +3342,10 @@ function telaFrituras(fila, compacta, solo) {
   const tot = {}; FRIT.forEach(([k]) => { tot[k] = lista.reduce((s, x) => s + x.r[k], 0); }); const meio = lista.reduce((s, x) => s + x.r.meio, 0);
   // v30 (etapa 3.1): sem leva, a fritura segue a mesma lógica do painel: número = fritando, +N = acabou de chegar
   const div = levaDiv(); if (solo && !div) setTimeout(autoPainel, 0); const totE = {}; FRIT.forEach(([k]) => { totE[k] = div ? 0 : espera.reduce((s, x) => s + x.r[k], 0); });
-  const chip = (k, v, ic1, t1, tn) => (v || totE[k]) ? `<span class="fr-t fr-${k}">${ic(ic1)}<b>${v}</b>${v === 1 ? t1 : tn}${k === 'G' && meio ? ` <small>(${meio} meio a meio)</small>` : ''}${totE[k] ? `<button class="pa-mais" data-a="levaTodos" title="Acabou de chegar: toque para juntar">+${totE[k]}</button>` : ''}</span>` : '';
+  const chip = (k, v, ic1, t1, tn) => (v || totE[k]) ? `<span class="fr-t fr-${k}">${ic(ic1)}<b>${v}</b>${v === 1 ? t1 : tn}${k === 'G' && meio ? ` <small>(${meio} meio a meio)</small>` : ''}${totE[k] ? `<button class="pa-mais" data-a="levaTodos" title="Acabou de chegar: toque para adicionar">+${totE[k]}</button>` : ''}</span>` : '';
   const semLeva = !levaAtual(fila).length && levaEspera(fila).length;
   const head = `<div class="fr-cab"><span class="fr-tit">${ic('local_fire_department')} ${div ? 'Frituras da leva' : 'Frituras'}</span>${lista.length || (!div && espera.length) ? FRIT.map(([k, i1, t1, tn]) => chip(k, tot[k], i1, t1, tn)).join('') : semLeva ? `<span class="sub">nenhuma leva em produção</span><button class="bt-tv lv-go" data-a="levaComecar">${ic('play_arrow')} Começar leva</button>` : `<span class="sub">${div ? 'nada na leva para a fritura' : 'nada para fritar agora'}</span>`}${solo ? '<span style="flex:1"></span>' + botaoLevaModo() : ''}</div>`;
-  const esperaH = espera.length ? `<div class="fr-espera${div ? '' : ' recem'}">${ic(div ? 'hourglass_top' : 'add_circle')}<b>${div ? 'Em espera' : 'Acabou de chegar'}</b>${espera.map(x => `<span class="fr-e">${esc(x.c.ref)}: ${FRIT.map(([k, , t1, tn]) => x.r[k] ? `${x.r[k]} ${x.r[k] === 1 ? t1 : tn}` : '').filter(Boolean).join(', ')}${div ? `<button class="tag espera-tag" data-a="levaAdd" data-id="${x.c.id}">+ LEVA</button>` : ''}</span>`).join('')}${div ? '' : `<button class="tag espera-tag" data-a="levaTodos">juntar</button>`}</div>` : '';
+  const esperaH = espera.length ? `<div class="fr-espera${div ? '' : ' recem'}">${ic(div ? 'hourglass_top' : 'add_circle')}<b>${div ? 'Em espera' : 'Acabou de chegar'}</b>${espera.map(x => `<span class="fr-e">${esc(x.c.ref)}: ${FRIT.map(([k, , t1, tn]) => x.r[k] ? `${x.r[k]} ${x.r[k] === 1 ? t1 : tn}` : '').filter(Boolean).join(', ')}${div ? `<button class="tag espera-tag" data-a="levaAdd" data-id="${x.c.id}">+ LEVA</button>` : ''}</span>`).join('')}${div ? '' : `<button class="tag espera-tag" data-a="levaTodos">ADICIONAR</button>`}</div>` : '';
   const fila2 = lista.map((x, n) => { const t0 = cardInicio(x.c); const m = minDesde(t0);
     return `<div class="fr-p c-borda-${corCoz(m)}" data-cor="${t0}" data-pref="c-borda-"><div class="fr-ph"><span class="fr-n">${n + 1}</span><b>${esc(x.c.ref)}</b><span class="fr-min" data-min="${t0}">${m} min</span></div>
       <div class="fr-its">${FRIT.map(([k, , t1, tn]) => x.r[k] ? `<span><b>${x.r[k]}</b> ${x.r[k] === 1 ? t1 : tn}</span>` : '').join('')}</div></div>`; }).join('');
@@ -3982,7 +4079,7 @@ A.ifConfirmar = async () => {
 
 // ================= noite: links, relatório, nova noite =================
 // Forma de pagamento curta, do jeito que JP lança as notas à mão (v22, 27/11/2026): 70 pix · 40 c.c · 50 c.d
-const formaCurta = f => ({ 'PIX': 'pix', 'Crédito': 'c.c', 'Débito': 'c.d', 'Dinheiro': 'din' })[f] || (/pix/i.test(f) ? 'pix' : /cr[eé]d|cart/i.test(f) ? 'c.c' : /d[eé]b/i.test(f) ? 'c.d' : String(f || '').toLowerCase());
+const formaCurta = f => ({ 'PIX': 'pix', 'Crédito': 'c.c', 'Débito': 'c.d', 'Dinheiro': 'din', 'Voucher': 'voucher' })[f] || (/pix/i.test(f) ? 'pix' : /cr[eé]d|cart/i.test(f) ? 'c.c' : /d[eé]b/i.test(f) ? 'c.d' : String(f || '').toLowerCase());
 function pagCurto(v) { const g = {}; (v.pagamentos || []).forEach(p => { const k = formaCurta(p.forma); g[k] = r2((g[k] || 0) + p.valor); }); return Object.entries(g).map(([k, x]) => `${brN(x)} ${k}`).join(' · '); }
 function itensAgrupados(itens) { const g = []; (itens || []).forEach(i => { const k = i.nome + '|' + i.preco + '|' + (i.descPct || 0) + '|' + (i.desc || []).join(','); const x = g.find(y => y.k === k); if (x) x.q++; else g.push({ k, q: 1, i }); }); return g; }
 // Vendas da noite para as notas (v22, JP 27/11/2026): "as mesas da noite em uma lista com o nome de cada mesa; ao
@@ -4615,8 +4712,8 @@ const difConf = (real, sist) => real == null ? '<span class="tag cinza">a confer
 // por garçom: o que cada um recebeu e o que acende alerta
 function porGarcom() {
   const gs = {};
-  const g = n => (gs[n] = gs[n] || { PIX: 0, 'Crédito': 0, 'Débito': 0, Dinheiro: 0, outros: 0, cancel: 0, cancelV: 0, semDez: 0, estornos: 0, tirados: 0, desc: 0, descV: 0 });
-  pagamentosDaNoite().forEach(p => { if (!p.por || p.canal === 'ifood') return; const x = g(p.por); if (p.forma === 'PIX' || p.forma === 'Crédito' || p.forma === 'Débito' || p.forma === 'Dinheiro') x[p.forma] = r2(x[p.forma] + p.valor); else x.outros = r2(x.outros + p.valor); });
+  const g = n => (gs[n] = gs[n] || { PIX: 0, 'Crédito': 0, 'Débito': 0, Voucher: 0, Dinheiro: 0, outros: 0, cancel: 0, cancelV: 0, semDez: 0, estornos: 0, tirados: 0, desc: 0, descV: 0 });
+  pagamentosDaNoite().forEach(p => { if (!p.por || p.canal === 'ifood') return; const x = g(p.por); if (FORMAS_PG.includes(p.forma)) x[p.forma] = r2(x[p.forma] + p.valor); else x.outros = r2(x.outros + p.valor); });
   S.vendas.forEach(v => {
     (v.cancelados || []).forEach(c => { if (typeof c !== 'object') return; const x = g(c.pediu || v.por || '?'); x.cancel++; x.cancelV = r2(x.cancelV + (c.valor || 0)); });
     if (v.semDez) (v.garcons || [v.por]).forEach(n => { g(n).semDez++; });
@@ -4625,7 +4722,7 @@ function porGarcom() {
     (v.descontos || []).forEach(x => { const y = g(x.pediu || v.por || '?'); y.desc++; y.descV = r2(y.descV + (x.valor || 0)); });
   });
   Object.values(gs).forEach(x => {
-    x.total = r2(x.PIX + x['Crédito'] + x['Débito'] + x.Dinheiro + x.outros);
+    x.total = r2(x.PIX + x['Crédito'] + x['Débito'] + x.Voucher + x.Dinheiro + x.outros);
     x.alertas = [x.cancel ? `${x.cancel} cancelamento(s) ${R(x.cancelV)}` : '', x.desc ? `${x.desc} desconto(s) −${R(x.descV)}` : '', x.estornos ? `${x.estornos} pagamento(s) tirado(s)` : '', x.semDez ? `${x.semDez} mesa(s) sem 10%` : '', x.tirados ? `${x.tirados} item(ns) tirado(s) antes de enviar` : ''].filter(Boolean);
   });
   return gs;
@@ -4643,7 +4740,7 @@ function telaConferencia() {
   const ehMaq = p => p.canal === 'salao' && (p.forma === 'Crédito' || p.forma === 'Débito');
   const pix = pgs.filter(p => /PIX/.test(p.forma));
   const soma = (arr) => r2(arr.reduce((s, p) => s + p.valor, 0));
-  const sysCred = soma(pgs.filter(p => ehMaq(p) && p.forma === 'Crédito')), sysDeb = soma(pgs.filter(p => ehMaq(p) && p.forma === 'Débito'));
+  const sysCred = soma(pgs.filter(p => ehMaq(p) && p.forma === 'Crédito')), sysDeb = soma(pgs.filter(p => ehMaq(p) && p.forma === 'Débito')), sysVou = soma(pgs.filter(p => p.canal === 'salao' && p.forma === 'Voucher'));
   const gs = porGarcom(); const oc = ocorrenciasDaNoite();
   const ini = (cfg().noite || {}).inicio || 0;
   const trocaChave = (cfg().logLoja || []).filter(l => l.t >= ini && /chave PIX/.test(l.o));
@@ -4661,7 +4758,7 @@ function telaConferencia() {
   // a JP toda divergência. Aqui fica só o resumo.
   const semFoto = pix.filter(p => !p.comprovante && p.canal === 'salao').length;
   h += caixaRel('pix', 'fact_check', 'PIX e maquininha: o fiscal confere', `${pix.length} PIX · ${R(soma(pix))}${semFoto ? ` · <span style="color:var(--laranja)">${semFoto} sem foto</span>` : ''}`,
-    `<div class="kpis" style="margin:0 0 8px"><div class="kpi"><div class="v">${pix.length}</div><div class="l">PIX · ${R(soma(pix))}</div></div><div class="kpi"><div class="v">${R(sysCred)}</div><div class="l">crédito na maquininha (sistema)</div></div><div class="kpi"><div class="v">${R(sysDeb)}</div><div class="l">débito na maquininha (sistema)</div></div></div>
+    `<div class="kpis" style="margin:0 0 8px"><div class="kpi"><div class="v">${pix.length}</div><div class="l">PIX · ${R(soma(pix))}</div></div><div class="kpi"><div class="v">${R(sysCred)}</div><div class="l">crédito na maquininha (sistema)</div></div><div class="kpi"><div class="v">${R(sysDeb)}</div><div class="l">débito na maquininha (sistema)</div></div>${sysVou ? `<div class="kpi"><div class="v">${R(sysVou)}</div><div class="l">voucher: vale-refeição e outros (sistema)</div></div>` : ''}</div>
     ${pix.length ? `<div class="rl">${pix.map(p => linhaRel({ h: p.ts ? hora(p.ts) : '', t: esc(p.ref), s: esc(p.por || '') + (p.canal !== 'salao' ? ' · ' + esc(p.canal) : ''), v: `<b>${R(p.valor)}</b>` + (p.comprovante ? ` <button class="tag ok" data-a="verComp" data-c="${esc(p.comprovante)}">${ic('receipt')} foto</button>` : p.canal === 'salao' ? ' <span class="tag aviso">sem foto</span>' : '') })).join('')}</div>` : ''}
     <p class="sub" style="margin:8px 0 0">Vão na <b>Planilha (CSV)</b> da noite: cada PIX com hora, valor e código, os totais da maquininha e o dinheiro de cada garçom, com a orientação para o fiscal conferir no extrato do Itaú e no relatório da maquininha. No fechamento, no Claude, ele aponta qualquer divergência.</p>`);
   if (oc.length) h += caixaRel('ocorr', 'gpp_maybe', 'Cancelamentos, descontos e pagamentos tirados', `<span style="color:var(--laranja)">${oc.length}</span>`,
@@ -4680,7 +4777,7 @@ A.relGarcom = d => abrirModal({ render() {
   const k = 'din:' + d.c;
   return `<div class="entre"><h2 style="margin:0">${esc(d.c)}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
     <p class="sub" style="margin:4px 0 10px">O que recebeu nesta noite (iFood não entra)</p>
-    ${['PIX', 'Crédito', 'Débito', 'Dinheiro'].map(f => linhaDet(f, R(x[f]))).join('')}${x.outros ? linhaDet('Outros', R(x.outros)) : ''}
+    ${FORMAS_PG.map(f => linhaDet(f, R(x[f]))).join('')}${x.outros ? linhaDet('Outros', R(x.outros)) : ''}
     <div class="total-linha forte"><span>Total</span><span>${R(x.total)}</span></div>
     ${x.Dinheiro ? `<div class="secao-t">Dinheiro entregue ao gerente</div><div class="linha">${inputConf(k, 'R$ entregue', 'width:150px')} ${difConf(numConf(k), x.Dinheiro)}</div><p class="sub" style="margin:6px 0 0">No sistema: ${R(x.Dinheiro)}. Digite o que foi entregue; fica gravado com quem conferiu.</p>` : ''}
     <div class="secao-t">Alertas</div>${x.alertas.map(a => `<div style="margin:4px 0"><span class="tag aviso">${esc(a)}</span></div>`).join('') || '<span class="sub">nenhum</span>'}`; } });
@@ -4719,7 +4816,7 @@ A.csv = () => {
   const linhas = [
     ['ORIENTAÇÃO AO FISCAL (Seu Trem · noite de ' + d + ')'],
     ['1. Confira cada PIX da seção "PIX da noite" no extrato do Itaú, pela hora e pelo valor. PIX que não aparece no extrato foi recebido fora da conta da casa.'],
-    ['2. Confira o crédito e o débito da seção "Maquininha" com o relatório da maquininha do dia.'],
+    ['2. Confira o crédito, o débito e o voucher da seção "Maquininha" com o relatório da maquininha do dia. Voucher (vale-refeição e outros): a taxa e o dia em que o dinheiro cai são da operadora do vale.'],
     ['3. Confira o dinheiro de cada garçom com o que foi entregue ao gerente.'],
     ['4. Consumo interno, cortesias, bonificações, descontos e perdas: lançar na aba Consumo interno pelo custo (R41), nunca pelo preço do cardápio.'],
     ['5. PIX do salão: a foto do comprovante fica na base (Conferência do caixa); PIX sem foto merece atenção redobrada no extrato.'],
@@ -4743,7 +4840,7 @@ A.csv = () => {
   linhas.push([], ['PIX DA NOITE (conferir no extrato do Itaú)'], ['hora', 'venda', 'garçom', 'valor', 'código', 'QR do sistema', 'foto do comprovante']);
   pix.forEach(p => linhas.push([p.ts ? hora(p.ts) : '', p.ref, p.por || '', n2(p.valor), p.txid || '', p.qr ? 'sim' : '', p.comprovante ? 'sim (na base)' : p.canal === 'salao' ? 'não' : '']));
   linhas.push(['', '', 'TOTAL PIX', n2(pix.reduce((s, p) => s + p.valor, 0))]);
-  linhas.push([], ['MAQUININHA (salão, conferir no relatório da maquininha)'], ['crédito no sistema', n2(maq('Crédito'))], ['débito no sistema', n2(maq('Débito'))]);
+  linhas.push([], ['MAQUININHA (salão, conferir no relatório da maquininha)'], ['crédito no sistema', n2(maq('Crédito'))], ['débito no sistema', n2(maq('Débito'))], ['voucher no sistema (vale-refeição e outros)', n2(maq('Voucher'))]);
   const din = {}; pgs.forEach(p => { if (p.forma === 'Dinheiro' && p.por) din[p.por] = r2((din[p.por] || 0) + p.valor); });
   const cfv = ((S.conf || {}).valores) || {};
   linhas.push([], ['DINHEIRO POR GARÇOM'], ['garçom', 'no sistema', 'entregue (digitado na base)']);
@@ -7736,22 +7833,25 @@ function pqOuvir(id) {
 TELAS.conta = () => {
   const topo = `<div class="cli-topo"><div class="n">${esc(NOME_CURTO)}</div><div class="frase">${esc(FRASE)}</div></div>`;
   if (S.cfg === undefined) return topo + '<div class="carregando">Carregando…</div>';
-  const n = cfg().mesas || 14; const sel = F.pqMesa || '';
+  // v47: QR mostrado pelo atendente (?v=conta&m=<mesa>&k=<abertura>): abre direto na mesa, sem escolher o número
+  const direto = PARAMS.get('m') || '', kAb = PARAMS.get('k') || '';
+  if (direto && (PQ.m === null || (PQ.m && kAb && pqId === direto && String(PQ.m.abertaEm) !== kAb))) return topo + `<div class="pag-estreita"><div class="card vazio">Este QR é de uma conta que já fechou. Peça um novo ao atendente.</div></div>`;
+  const n = cfg().mesas || 14; const sel = direto || F.pqMesa || '';
   const mesas = []; for (let i = 1; i <= n; i++) mesas.push(String(i));
-  const escolha = `<div class="card"><h2 style="margin-top:0">${ic('receipt_long')} Sua conta</h2>
+  const escolha = direto ? '' : `<div class="card"><h2 style="margin-top:0">${ic('receipt_long')} Sua conta</h2>
     <p class="sub" style="margin-top:0">Em qual mesa vocês estão?</p>
     <div class="chips mesas-chips">${mesas.map(x => `<button class="chip ${sel === x ? 'on' : ''}" data-a="pqMesa" data-c="${x}">${x}</button>`).join('')}</div>
     ${sel ? '' : '<p class="sub" style="margin-bottom:0">Toque no número da mesa e a conta aparece aqui, para conferir. O pagamento é com o atendente, na maquininha ou no PIX.</p>'}</div>`;
   if (!sel) return topo + `<div class="pag-estreita">${escolha}</div>`;
   const m = PQ.m;
-  if (m === undefined) return topo + `<div class="pag-estreita">${escolha}<div class="carregando">Buscando a conta da Mesa ${esc(sel)}…</div></div>`;
+  if (m === undefined) return topo + `<div class="pag-estreita">${escolha}<div class="carregando">Buscando a conta${direto ? '' : ' da Mesa ' + esc(sel)}…</div></div>`;
   if (!m) return topo + `<div class="pag-estreita">${escolha}<div class="card vazio">A Mesa ${esc(sel)} não tem conta aberta agora. Confira o número da mesa ou chame o atendente.</div></div>`;
   // v39 (JP, 06/12/2026): conta detalhada (pratos e bebidas separados), divisão em partes iguais ou personalizada (fica só
   // no celular do cliente) e o aviso de que o garçom já vem com a maquininha.
   const val = itensValidos(m.itens); const cn = contaMesa(m); const nD = S.ui.pqN || nDivMesa(m); const dv = divConta(m, nD);
   const rot = m.label || rotuloMesa(pqId); const pers = pqPers(m), modo = S.ui.pqModo === 'pers' ? 'pers' : 'iguais';
   let h = `<div class="pq-aviso">${ic('point_of_sale')}<span><b>Em breve o garçom vai chegar com a maquininha.</b><br>Enquanto isso, confira a conta e escolha como dividir.</span></div>
-    <div class="card pq-conta"><div class="entre"><h2 style="margin:0">${ic('receipt_long')} ${esc(rot)}</h2><button class="bt" data-a="pqTrocar">${ic('swap_horiz')} Outra mesa</button></div>
+    <div class="card pq-conta"><div class="entre"><h2 style="margin:0">${ic('receipt_long')} ${esc(rot)}</h2>${direto ? '' : `<button class="bt" data-a="pqTrocar">${ic('swap_horiz')} Outra mesa</button>`}</div>
     ${(m.nomes || []).length ? `<p class="sub" style="margin:4px 0 0">${esc(m.nomes.join(', '))}</p>` : ''}
     ${m.comandas ? `<p class="sub">${ic('info')} Esta mesa tem contas separadas por pessoa: aqui aparece só o que está na conta da mesa. Peça ao atendente a sua parte.</p>` : ''}
     <div class="pq-itens">${val.length ? htmlBlocosConta(val) : '<div class="sub">Nada lançado ainda.</div>'}</div>
@@ -8138,7 +8238,7 @@ async function iniciar() {
   else if (VIEW === 'cozinha') { assinar(['config', 'cards']); }
   else if (VIEW === 'mesa') { assinar(['config']); DB.listenDoc('mesas', PARAMS.get('m'), m => { S.mesaCli = m; renderDados(); }); }
   else if (VIEW === 'pedido' || VIEW === 'conta') {
-    assinar(['config']);
+    assinar(['config']); if (VIEW === 'conta' && PARAMS.get('m')) pqOuvir(PARAMS.get('m'));
     // etapa 4.4: o glúten de cada produto vem do resumo da ficha técnica (se a leitura falhar, vale o do cardápio)
     if (VIEW === 'pedido') { try { DB.listenDoc('fichas', 'main', d => { const m = {}; (((d && d.resumo) || {}).produtos || []).forEach(x => { m[x.cod] = x.gluten; }); GL_LINK = m; renderDados(); }); } catch (e) { console.warn('glúten', e); } }
   }
