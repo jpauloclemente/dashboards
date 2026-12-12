@@ -2866,8 +2866,7 @@ function cardCozinha(c) {
   const tagO = c.origem === 'salao' ? 'salão' : c.origem === 'ifood' ? 'iFood' : 'WhatsApp';
   const alergia = c.blocos.some(b => b.linhas.some(l => l.alergia));
   const troca = c.blocos.some(b => b.linhas.some(l => (l.troca || []).length));
-  const div = levaDiv();
-  let h = `<div class="kc ${cor} ${alergia ? 'com-alergia' : ''} ${troca ? 'com-troca' : ''} ${!ag && !c.naLeva ? (div ? 'em-espera' : 'recem') : ''}" data-card="${c.id}"${ag ? '' : ` data-cor="${t0}"`}><div class="kh"><span class="tag ${c.origem}">${tagO}</span>${c.marca === 'ladob' ? '<span class="tag ladob">Lado B</span>' : ''}<span class="ref">${esc(c.ref)}</span>${!ag && c.naLeva && div ? '<span class="tag leva-tag">LEVA</span>' : ''}${!ag && !c.naLeva && !div ? '<span class="tag novo-tag">+ NOVO</span>' : ''}<span class="tempo" data-min="${t0}">${m} min</span></div>`;
+  let h = `<div class="kc ${cor} ${alergia ? 'com-alergia' : ''} ${troca ? 'com-troca' : ''} ${!ag && !c.naLeva ? 'recem' : ''}" data-card="${c.id}"${ag ? '' : ` data-cor="${t0}"`}><div class="kh"><span class="tag ${c.origem}">${tagO}</span>${c.marca === 'ladob' ? '<span class="tag ladob">Lado B</span>' : ''}<span class="ref">${esc(c.ref)}</span>${!ag && !c.naLeva ? '<span class="tag novo-tag">+ NOVO</span>' : ''}<span class="tempo" data-min="${t0}">${m} min</span></div>`;
   if (alergia) h += `<div class="kalerta">${ic('warning')} ALERGIA A GLÚTEN</div>`;
   if (troca) h += `<div class="ktroca-t">${ic('swap_horiz')} TEM TROCA</div>`;
   if (c.nPedido) h += `<div class="npedido">${ordinal(c.nPedido)} pedido com a gente</div>`;
@@ -2893,9 +2892,7 @@ function cardCozinha(c) {
   if (junto.length) h += `<div class="kjunto"><span class="kj-t">${ic('local_bar')} junto no pedido</span>${junto.map(x => `<span class="kj-i${x.ok ? ' ok' : ''}">${x.ok ? ic('check') : ''}${esc(x.l.ab || x.l.nome)}</span>`).join('')}</div>`;  if (ag) h += `<div class="aviso-pg">${ic('hourglass_top')} Aguardando pagamento<small>a base confirma e o tempo começa</small></div>`;
   else {
     if (c.pgPendente) h += `<div class="linha"><span class="tag aviso">pagamento a confirmar na base</span></div>`;
-    if (!div) { if (!c.naLeva) h += `<button class="kleva" data-a="levaTodos" title="Pôr o que chegou na demanda do painel">${ic('add')} ADICIONAR</button>`; }
-    else if (!c.naLeva) h += `<button class="kleva" data-a="levaAdd" data-id="${c.id}" title="Puxar este pedido para a leva atual">${ic('add')} PÔR NA LEVA</button>`;
-    else h += `<button class="kleva tira" data-a="levaTira" data-id="${c.id}" title="Tirar este pedido da leva (volta para a espera)">${ic('remove')} TIRAR DA LEVA</button>`;
+    if (!c.naLeva) h += `<button class="kleva" data-a="levaTodos" title="Pôr o que chegou na demanda do painel">${ic('add')} ADICIONAR</button>`;
     h += `<button class="kfeito" data-a="feito" data-id="${c.id}">✓ FEITO${marca && nF ? `<small>falta${nLinhas(c) - nF > 1 ? 'm' : ''} ${nLinhas(c) - nF} de ${nLinhas(c)}</small>` : ''}</button>`;
   }
   // v30 (etapa 3.3): nota e item que faltou também no painel da cozinha (antes a nota só existia na base)
@@ -2915,8 +2912,7 @@ function juntoNoPedido(c) {
 }// ================= leva de produção (JP, 24/11/2026) =================
 // O painel mostra o que a leva da vez pede: proteínas de grão de bico e de soja, recheios de iscas, bacon de shitake,
 // onion rings dos burguers, porções de onion e as fritas P, M e G.
-// Leva livre (v27, JP 29/11/2026): saiu o teto de 10 burguers. Quem está na chapa põe e tira quantos pedidos quiser;
-// os números (os de cima da TV, os da faixa da leva e os da fritura) contam só o que está na leva.
+// v48 (JP, 12/12/2026): a divisão por levas saiu. A "próxima leva" é o que não coube na tela (ver ajustarTV).
 // O produto da linha: pelo código (cards novos) ou, nos cards antigos, pela abreviação ou pelo nome
 function prodDaLinha(l) {
   if (l.cod && P[l.cod]) return P[l.cod];
@@ -2952,57 +2948,19 @@ function prodLinha(l) {
   if (oniEsc || (p && !p.escolha && /oniprato/.test(p.gl || ''))) r.oniP += 1;
   return r;
 }
-// ---- leva travada (v26, JP 28/11/2026; livre desde a v27) ----
-// "Leva travada, e se chegarem pedidos novos e quem produz quiser fazer na mesma leva, a opção de adicionar à leva
-// atual; os que não estão na leva ficam em espera." Quem produz toca Começar leva: entram os pedidos da fila, na ordem,
-// até 10 burguers, e os números da leva (proteínas, iscas, onions, fritas) só mudam quando alguém mexe na leva. O que
-// chega depois fica em espera, com o botão + LEVA no card e "Pôr todos na leva" na faixa. A leva acaba sozinha quando
-// todos os pedidos dela são marcados FEITO. A marca fica no card (naLeva): a TV, a base e os tablets veem a mesma leva.
+// A marca naLeva no card diz se o pedido já entrou na demanda do painel (ADICIONAR) ou se acabou de chegar.
 const LEVA_VAZIA = () => ({ burg: 0, gb: 0, soja: 0, protX: 0, isca: 0, iscaP: 0, bacon: 0, oniB: 0, oniP: 0, P: 0, M: 0, G: 0, meio: 0 });
 function somaLeva(cards) { const x = LEVA_VAZIA(); cards.forEach(c => (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => { if (linhaFeita(c, bi, li)) return; const r = prodLinha(l); Object.keys(r).forEach(k => { x[k] += r[k]; }); }))); return x; }
 const prodOk = c => c.status !== 'aguardando';
 const levaAtual = fila => fila.filter(c => prodOk(c) && c.naLeva);
 const levaEspera = fila => fila.filter(c => prodOk(c) && !c.naLeva);
-// Começar leva puxa todos os pedidos em espera (sem teto); quem produz tira os que não quiser com TIRAR DA LEVA
-const proximaLeva = espera => espera.slice();
-function chipsLeva(a) {
-  const it = (v, t, cls, ic1) => v ? `<span class="lv ${cls || ''}">${ic1 ? ic(ic1) : ''}<b>${v}</b>${t}</span>` : '';
-  return [
-    it(a.gb, 'grão de bico', 'gb', 'grain'), it(a.soja, 'soja', 'soja', 'eco'), it(a.protX, 'proteína extra (ver card)', '', 'add_circle'),
-    it(a.isca, a.isca > 1 ? 'recheios de isca' : 'recheio de isca', 'isca', 'shimeji'),
-    it(a.bacon, a.bacon > 1 ? 'bacons de shitake' : 'bacon de shitake', 'isca', 'bakery_dining'),
-    it(a.oniB, 'onions nos burguers', 'oni', 'donut_large'), it(a.oniP, a.oniP > 1 ? 'porções de onion' : 'porção de onion', 'oni', 'donut_small'),
-    it(a.P, 'fritas P', 'fri', 'fastfood'), it(a.M, 'fritas M', 'fri', 'fastfood'), it(a.G, 'fritas G' + (a.meio ? ` <small>(${a.meio} meio a meio)</small>` : ''), 'fri', 'fastfood')
-  ].join('');
-}
-const nBurg = n => n + (n === 1 ? ' burguer' : ' burguers');
-function telaLeva(fila, compacta) {
-  const atual = levaAtual(fila), espera = levaEspera(fila); const cls = `leva${compacta ? ' compacta' : ''}`;
-  if (!atual.length && !espera.length) return '';
-  if (!atual.length) {
-    const prox = proximaLeva(espera); const a = somaLeva(prox);
-    return `<div class="${cls} sem-leva"><div class="lv-t"><span class="lv-n">Leva</span><span>nenhuma em produção</span><span style="flex:1"></span><button class="bt-tv lv-go" data-a="levaComecar">${ic('play_arrow')} Começar leva · ${prox.length} ${prox.length > 1 ? 'pedidos' : 'pedido'}</button></div>
-      <div class="lv-its prev"><span class="sub">vai entrar:</span> <b>${nBurg(a.burg)}</b> ${chipsLeva(a)}</div></div>`;
-  }
-  const a = somaLeva(atual); const e = somaLeva(espera);
-  return `<div class="${cls}"><div class="lv-t"><span class="lv-n">Leva</span><b>${a.burg}</b><span>${a.burg === 1 ? 'burguer' : 'burguers'} · ${atual.length} ${atual.length > 1 ? 'pedidos' : 'pedido'}</span></div>
-    <div class="lv-its">${chipsLeva(a) || '<span class="sub">só o que já está nos cards</span>'}</div>
-    ${espera.length ? `<div class="lv-prox">${ic('hourglass_top')}<span><b>Em espera: ${espera.length} ${espera.length > 1 ? 'pedidos' : 'pedido'}</b>${nBurg(e.burg)} · PÔR NA LEVA ou TIRAR DA LEVA no card</span><button class="bt-tv" data-a="levaTodos">${ic('add')} Pôr todos na leva</button></div>` : ''}</div>`;
-}
 // ---- painel de produção sem leva (Prompt 1B, etapa 3.1; JP, 29/11/2026) ----
-// "Ativar divisão por levas" é um botão igual em todas as telas da cozinha e vale para todas (config/main.levaDiv).
-// Desligado (o padrão): o primeiro pedido entra direto na produção (número grande); o que chega depois aparece como
-// ACRÉSCIMO, um selo +N em cada número (+2 proteínas, +3 iscas…). Um toque no +N, ou o FEITO de um pedido que estava em
-// produção, junta o +N ao número; o FEITO desconta. Por baixo é a mesma marca da leva (naLeva): em produção = na leva,
-// +N = em espera. Aguardando pagamento e em pausa ficam fora; nenhum pedido sai do painel por estar atrasado.
-// Ligado: a leva como era (quem produz marca quem entra e quem sai).
-const levaDiv = () => !!cfg().levaDiv;
-A.levaModo = () => DB.mutate('config', 'main', x => { if (!x) return undefined; x.levaDiv = !x.levaDiv; return x; });
-function botaoLevaModo() { return `<button class="bt-tv lv-modo ${levaDiv() ? 'on' : ''}" data-a="levaModo" title="${levaDiv() ? 'Voltar ao painel com +N (sem levas)' : 'Dividir a produção em levas: quem produz marca quem entra e quem sai'}">${ic(levaDiv() ? 'view_week' : 'calendar_view_week')} ${levaDiv() ? 'Divisão por levas: ligada' : 'Ativar divisão por levas'}</button>`; }
+// O primeiro pedido entra direto na produção (número grande); o que chega depois aparece como ACRÉSCIMO, um selo +N em
+// cada número, até o toque em ADICIONAR; o item marcado ou o FEITO desconta. Aguardando pagamento e em pausa ficam fora.
 // Sem leva: com nada em produção, o que chegou entra sozinho (o primeiro pedido aparece no número, sem +N)
 let autoPainelEm = 0;
 function autoPainel() {
-  if (levaDiv() || !['cozinha', 'base'].includes(VIEW) || agora() - autoPainelEm < 1500) return;
+  if (!['cozinha', 'base'].includes(VIEW) || agora() - autoPainelEm < 1500) return;
   const f = filaDe('cozinha'); if (levaAtual(f).length) return; const es = levaEspera(f); if (!es.length) return;
   autoPainelEm = agora(); poeNaLeva(es).catch(() => {});
 }
@@ -3039,10 +2997,7 @@ function telaPainel(fila, compacta) {
 // Gravação por transação (DB.mutate): aparece na tela na hora mesmo com o canal ao vivo travado (R61)
 const mudaDoc = (c, id, patch) => DB.mutate(c, id, x => x ? Object.assign(x, patch) : undefined);
 const poeNaLeva = cs => { const t = agora(); return Promise.all(cs.map(c => mudaDoc('cards', c.id, { naLeva: true, levaEm: t }))); };
-A.levaComecar = () => { const prox = proximaLeva(levaEspera(filaDe('cozinha'))); if (prox.length) return poeNaLeva(prox); };
 A.levaTodos = () => { const es = levaEspera(filaDe('cozinha')); if (es.length) return poeNaLeva(es); };
-A.levaAdd = d => mudaDoc('cards', d.id, { naLeva: true, levaEm: agora() });
-A.levaTira = d => mudaDoc('cards', d.id, { naLeva: false });
 // Em pausa (v26, JP 28/11/2026): a mesa pediu tudo, mas a comida sai depois; a cozinha vê só uma linha discreta
 function telaPausados() {
   const ps = S.cards.filter(c => c.setor === 'cozinha' && c.status === 'pausado');
@@ -3103,15 +3058,14 @@ A.verProducao = d => {
       ${ambos || d.c === 'cozinha' ? htmlProducao('cozinha') : ''}${ambos || d.c === 'bar' ? htmlProducao('bar') : ''}`; } });
 };
 function telaFilaCozinha(compacta) {
-  // v27: os números de cima contam só o que está na leva (antes, a fila toda)
-  const fila = filaDe('cozinha'); const s = somaFila(levaAtual(fila)); const div = levaDiv();
-  if (!div) setTimeout(autoPainel, 0); // v30: sem leva, o primeiro pedido entra direto na produção
-  const leva = div ? telaLeva(fila, compacta) : telaPainel(fila, compacta); const nDesp = despachoLista().length;
-  const topo = `<div class="tv-topo">${compacta ? '' : `<b style="font-size:20px">Cozinha</b>`}${div ? `<div class="soma" title="Só o que está na leva"><div class="s"><b>${s.burguer}</b>hambúrgueres na leva</div><div class="s"><b>${s.quesadilla}</b>quesadillas</div><div class="s"><b>${s.cogumelo}</b>cogumelos</div></div>` : ''}
-    ${chipProducao('cozinha')}<span class="esp" style="flex:1"></span>${botaoLevaModo()}${botaoSom()}
+  const fila = filaDe('cozinha');
+  setTimeout(autoPainel, 0); // v30: com nada em produção, o primeiro pedido entra direto
+  const painel = telaPainel(fila, compacta); const nDesp = despachoLista().length;
+  const topo = `<div class="tv-topo">${compacta ? '' : `<b style="font-size:20px">Cozinha</b>`}
+    ${chipProducao('cozinha')}<span class="esp" style="flex:1"></span>${botaoProxLeva()}${botaoSom()}
     ${botaoFalta()}<button class="bt-tv" data-a="receitasTV">${ic('menu_book')} Cardápio</button><button class="bt-tv ${DESPACHO ? 'on' : ''}" data-a="despacho">${ic('package_2')} Despachar${nDesp ? ` <span class="badge">${nDesp}</span>` : ''}</button>
     ${pilulaRede()}${relogioTV()}${compacta ? '' : `<button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button>`}</div>`;
-  const prod = `${leva}${fila.length ? `<div class="fila" id="fila">${fila.map(cardCozinha).join('')}</div>` : '<div class="tv-vazia">Fila vazia</div>'}${telaPausados()}${telaFrituras(fila, compacta)}`;
+  const prod = `${painel}${fila.length ? `<div class="px-topo" hidden></div><div class="fila" id="fila">${fila.map(cardCozinha).join('')}</div><button class="px-pe" data-a="proxLeva" hidden></button>` : '<div class="tv-vazia">Fila vazia</div>'}${telaPausados()}${telaFrituras(fila, compacta)}`;
   const rec = receitaNaTela();
   if (DESPACHO) return topo + `<div class="tv-split${nDesp ? '' : ' desp-vazio'}"><div class="tv-prod">${prod}</div>${telaDespacho()}</div>` + rec;
   return topo + prod + (compacta ? telaFeitosRecentes() : '') + rec;
@@ -3126,53 +3080,78 @@ function relogioTV() { return `<span class="tv-rel"><span class="tv-dia" data-di
 // Abaixo do último degrau (32%) para de reduzir e a tela rola. A fila das frituras e o despacho deixam de rolar por
 // dentro (quebram linha), para nada ficar escondido. A receita do canto mantém o tamanho.
 // v47 (JP, 12/12/2026): "encolhendo a imagem da TV quando chega pedido novo. Nunca diminuir as informações de preparo, elas
-// precisam estar sempre em evidência". O painel da demanda e o menu ficam sempre no tamanho cheio; os cards encolhem no
-// máximo até 80%. Se ainda assim não couber, a fila de cards rola dentro do espaço dela (painel e frituras seguem na
-// tela; numa tela baixa, como o celular deitado espelhado, o tamanho cheio é proporcional à altura e também não muda com a
-// quantidade de pedidos) e uma etiqueta diz quantos pedidos estão abaixo; um toque nela mostra os seguintes.
+// precisam estar sempre em evidência". O painel da demanda e o menu ficam sempre no tamanho cheio (numa tela baixa, como o
+// celular deitado espelhado, o cheio é proporcional à altura e não muda com a quantidade de pedidos); os cards encolhem no
+// máximo até 80%.
+// v48 (JP, 12/12/2026): "mude a dinâmica do modo leva para ser um repositório do que não cabe na tela". Só aparecem os
+// pedidos que cabem inteiros, na ordem da fila; os outros ficam na PRÓXIMA LEVA e sobem sozinhos quando os primeiros saem.
+// O botão do alto (o lugar do antigo "divisão por levas") e a barra embaixo dos cards mostram quantos são; o toque abre a
+// próxima leva no lugar da fila, com o que ela vai pedir, e outro toque volta. Cada tela calcula a sua: depende do tamanho
+// dela. Sem ninguém tocar, volta sozinha para a produção em 45 s, para a TV nunca esconder o que está sendo feito.
 const TV_ZOOMS = [1, .92, .85, .8];
-let tvAjTimer = null, FILA_TOPO = 0;
+let tvAjTimer = null, FILA_TOPO = 0, PROX = false, PROX_N = 0, proxTimer = null;
+const PROX_VOLTA = 45000;
+const nPed = n => n + (n === 1 ? ' pedido' : ' pedidos');
+function botaoProxLeva() { return `<button class="bt-tv lv-modo" data-a="proxLeva" title="Os pedidos que ainda não couberam na tela">${ic('view_week')} <span class="px-rot">Próxima leva</span> <span class="badge px-n" hidden></span></button>`; }
+function proxConta() { clearTimeout(proxTimer); if (PROX) proxTimer = setTimeout(() => { PROX = false; ajustarTV(); }, PROX_VOLTA); }
+A.proxLeva = () => {
+  if (!PROX && !PROX_N) { toast('Todos os pedidos estão na tela: não há próxima leva'); return; }
+  PROX = !PROX; FILA_TOPO = 0; proxConta(); ajustarTV();
+};
+document.addEventListener('pointerdown', () => { if (PROX) proxConta(); }, true);
 function ajustarTV() {
   // Só na tela deitada (a TV, ou o celular deitado espelhado nela); em pé, na mão, a tela rola como antes
-  let tv = document.querySelector('#app .tv[data-ajusta]'); const mais0 = $('.tv-mais'); if (mais0) mais0.remove();
-  const solta = el => { el.style.zoom = ''; el.style.maxHeight = ''; el.classList.remove('rola'); };
-  if (tv) tv.querySelectorAll('.fila,.tv-vazia,.pausados,.frituras,.desp,.painel,.leva').forEach(solta);
+  let tv = document.querySelector('#app .tv[data-ajusta]');
+  const solta = el => { el.style.zoom = ''; el.style.maxHeight = ''; el.style.height = ''; el.classList.remove('rola', 'corta'); };
+  if (tv) {
+    tv.querySelectorAll('.fila,.tv-vazia,.pausados,.frituras,.desp,.painel,.px-topo,.px-pe').forEach(solta);
+    tv.querySelectorAll('.px-topo,.px-pe').forEach(e => { e.hidden = true; });
+    tv.querySelectorAll('#fila .kc').forEach(c => { c.style.display = ''; });
+  }
   if (tv && innerWidth <= innerHeight) { tv.classList.remove('apertada'); const f = tv.querySelector('#fila'); if (f) { f.classList.remove('fila-encaixe'); f.querySelectorAll('.kc').forEach(c => { c.style.gridRowEnd = ''; c.classList.remove('largo', 'largo3'); }); } delete tv.dataset.zoom; tv = null; }
-  document.body.classList.toggle('tv-ajusta', !!tv); if (!tv) return;
+  document.body.classList.toggle('tv-ajusta', !!tv); if (!tv) { PROX = false; PROX_N = 0; return; }
   const de = document.documentElement; const cabe = () => de.scrollHeight <= innerHeight + 1 && de.scrollWidth <= innerWidth + 1;
   const fila = tv.querySelector('#fila'), desp = tv.querySelector('.desp');
   const partes = [...tv.querySelectorAll('.fila,.tv-vazia,.pausados,.frituras,.desp')];
-  const esc0 = Math.min(1, innerHeight / 720); const pn = tv.querySelector('.painel,.leva'); if (pn) pn.style.zoom = esc0 < 1 ? esc0 : '';
-  let z = 1;
+  const esc0 = Math.min(1, innerHeight / 720); tv.querySelectorAll('.painel,.px-topo,.px-pe').forEach(e => { e.style.zoom = esc0 < 1 ? esc0 : ''; });
+  let z = 1; let fora = [];
   // apertada: os detalhes da linha (+ ISCAS, SEM CEBOLA) seguem ao lado do nome, em vez de descer uma linha
   const tenta = (zz, ap) => { z = zz * esc0; partes.forEach(ch => { ch.style.zoom = z === 1 ? '' : z; }); tv.classList.toggle('apertada', ap); if (fila) encaixarFila(fila); return cabe(); };
   if (!tenta(1, false) && !TV_ZOOMS.some(x => tenta(x, true))) {
-    // não coube no menor tamanho: rola por dentro. Primeiro o despacho, depois a fila, com o espaço que sobra
+    // não coube no menor tamanho: o despacho rola por dentro; da fila, fica o que cabe inteiro
     if (desp) { desp.style.maxHeight = Math.max(200, innerHeight - desp.getBoundingClientRect().top - scrollY) / z + 'px'; desp.classList.add('rola'); }
     if (fila && !cabe()) {
-      fila.classList.add('rola');
-      const r = fila.getBoundingClientRect(), pai = fila.parentElement.getBoundingClientRect(); const depois = [...fila.parentElement.children].slice([...fila.parentElement.children].indexOf(fila) + 1).filter(x => !x.classList.contains('receita-tv')).reduce((s, x) => s + x.getBoundingClientRect().height, 0);
-      fila.style.maxHeight = Math.max(innerHeight * .28, innerHeight - r.top - scrollY - depois) / z + 'px';
-      fila.scrollTop = FILA_TOPO; fila.onscroll = () => { FILA_TOPO = fila.scrollTop; maisAbaixo(fila); }; maisAbaixo(fila);
+      const cs = [...fila.children].filter(c => c.classList.contains('kc')); const pe = tv.querySelector('.px-pe');
+      fila.classList.add('corta'); pe.hidden = false; pe.innerHTML = '&nbsp;';
+      const irmaos = [...fila.parentElement.children]; const alt = () => { const depois = irmaos.slice(irmaos.indexOf(fila) + 1).filter(x => !x.classList.contains('receita-tv')).reduce((s, x) => s + x.getBoundingClientRect().height, 0); return Math.max(innerHeight * .28, innerHeight - fila.getBoundingClientRect().top - scrollY - depois); };
+      let h = alt(); const lim = fila.getBoundingClientRect().top + h + 1;
+      const t0 = cs[0].getBoundingClientRect().top + 4; // a primeira fileira aparece sempre (card mais alto que a tela rola por dentro)
+      let n = cs.findIndex(c => { const r = c.getBoundingClientRect(); return r.top > t0 && r.bottom > lim; }); if (n < 0) n = cs.length;
+      fora = cs.slice(n);
+      if (PROX && fora.length) {
+        // a próxima leva no lugar da fila: o que ela pede, os cards e o botão de voltar
+        cs.slice(0, n).forEach(c => { c.style.display = 'none'; }); pe.hidden = true;
+        const ids = fora.map(c => c.dataset.card); const cards = S.cards.filter(c => ids.includes(c.id) && prodOk(c)); const s = somaPainel(cards);
+        const topo = tv.querySelector('.px-topo'); topo.hidden = false;
+        topo.innerHTML = `<b class="px-t">${ic('view_week')} Próxima leva · ${nPed(fora.length)}</b><span class="px-its">${PA_T.filter(([k]) => s[k]).map(([k, i1, rot, curto]) => `<span>${ic(i1)}<b>${s[k]}</b> ${s[k] === 1 ? curto : rot}</span>`).join('')}</span><button class="bt-tv" data-a="proxLeva">${ic('undo')} Voltar à produção</button>`;
+        encaixarFila(fila); h = alt();
+      } else {
+        fora.forEach(c => { c.style.display = 'none'; });
+        if (fora.length) pe.innerHTML = `${ic('view_week')}<b>${nPed(fora.length)} na próxima leva</b><span class="px-ref">${fora.map(c => esc((c.querySelector('.ref') || {}).textContent || '')).join(' · ')}</span><span class="px-ver">Ver ${ic('chevron_right')}</span>`; else pe.hidden = true;
+      }
+      if (fora.length) fila.style.height = h / z + 'px'; fila.style.maxHeight = h / z + 'px';
+      if (fila.scrollHeight > fila.clientHeight + 20) { fila.classList.add('rola'); if (PROX) fila.scrollTop = FILA_TOPO; }
+      fila.onscroll = () => { FILA_TOPO = fila.scrollTop; };
     }
   }
-  if (fila && !fila.classList.contains('rola')) FILA_TOPO = 0;
+  PROX_N = fora.length; if (!PROX_N) { PROX = false; FILA_TOPO = 0; }
+  const bt = tv.querySelector('.lv-modo'); if (bt) { bt.classList.toggle('on', PROX); bt.querySelector('.px-rot').textContent = PROX ? 'Voltar à produção' : 'Próxima leva'; const b = bt.querySelector('.px-n'); b.hidden = PROX || !PROX_N; b.textContent = PROX_N; }
   tv.dataset.zoom = Math.round(z * 100);
-}
-// "+3 pedidos abaixo": os cards que começam fora da parte visível da fila
-function maisAbaixo(fila) {
-  const r = fila.getBoundingClientRect(); const n = [...fila.children].filter(c => c.classList.contains('kc') && c.getBoundingClientRect().top > r.bottom - 60).length;
-  const fim = fila.scrollTop + fila.clientHeight >= fila.scrollHeight - 4; let el = $('.tv-mais');
-  if (fim && fila.scrollTop < 4) { if (el) el.remove(); return; }
-  if (!el) { el = document.createElement('button'); el.className = 'tv-mais'; document.body.appendChild(el); }
-  el.style.top = Math.round(r.bottom - 54) + 'px'; el.style.left = Math.round(r.left + r.width / 2) + 'px';
-  el.innerHTML = fim ? ic('keyboard_double_arrow_up') + ' voltar aos primeiros' : ic('keyboard_double_arrow_down') + (n ? ` ${n} ${n > 1 ? 'pedidos' : 'pedido'} abaixo` : ' continua abaixo');
-  el.onclick = () => fila.scrollTo({ top: fim ? 0 : fila.scrollTop + fila.clientHeight * .8, behavior: 'smooth' });
 }
 // Cards encaixados: cada card ocupa só a altura que tem e o seguinte sobe para o espaço livre embaixo do mais curto
 // (a ordem da fila segue da esquerda para a direita). Antes, uma linha nova de cards começava abaixo do card mais alto.
 function encaixarFila(fila) {
-  const cs = [...fila.children].filter(e => e.classList.contains('kc'));
+  const cs = [...fila.children].filter(e => e.classList.contains('kc') && e.style.display !== 'none');
   fila.classList.remove('fila-encaixe'); cs.forEach(c => { c.style.gridRowEnd = ''; c.classList.remove('largo', 'largo3'); });
   if (!cs.length) return;
   const esc = (fila.getBoundingClientRect().width / (fila.offsetWidth || 1)) || 1; // zoom efetivo, em qualquer navegador
@@ -3332,20 +3311,17 @@ function friturasDoCard(c) {
   (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => { if (linhaFeita(c, bi, li)) return; const x = prodLinha(l); FRIT.forEach(([k]) => { r[k] += x[k] || 0; }); r.meio += x.meio || 0; }));
   return r;
 }
-// v26 (JP, 28/11/2026): a fritura segue a mesma leva travada da chapa. Os números contam só os pedidos da leva; o que
-// chegou depois aparece em espera, embaixo, com + LEVA para puxar para a leva atual.
+// A fritura segue a demanda do painel: número = fritando; o que acabou de chegar vem no +N até o toque em ADICIONAR.
 function telaFrituras(fila, compacta, solo) {
   const comFrit = c => ({ c, r: friturasDoCard(c) });
   const temFrit = x => FRIT.some(([k]) => x.r[k]);
   const lista = levaAtual(fila).map(comFrit).filter(temFrit);
   const espera = levaEspera(fila).map(comFrit).filter(temFrit);
   const tot = {}; FRIT.forEach(([k]) => { tot[k] = lista.reduce((s, x) => s + x.r[k], 0); }); const meio = lista.reduce((s, x) => s + x.r.meio, 0);
-  // v30 (etapa 3.1): sem leva, a fritura segue a mesma lógica do painel: número = fritando, +N = acabou de chegar
-  const div = levaDiv(); if (solo && !div) setTimeout(autoPainel, 0); const totE = {}; FRIT.forEach(([k]) => { totE[k] = div ? 0 : espera.reduce((s, x) => s + x.r[k], 0); });
+  if (solo) setTimeout(autoPainel, 0); const totE = {}; FRIT.forEach(([k]) => { totE[k] = espera.reduce((s, x) => s + x.r[k], 0); });
   const chip = (k, v, ic1, t1, tn) => (v || totE[k]) ? `<span class="fr-t fr-${k}">${ic(ic1)}<b>${v}</b>${v === 1 ? t1 : tn}${k === 'G' && meio ? ` <small>(${meio} meio a meio)</small>` : ''}${totE[k] ? `<button class="pa-mais" data-a="levaTodos" title="Acabou de chegar: toque para adicionar">+${totE[k]}</button>` : ''}</span>` : '';
-  const semLeva = !levaAtual(fila).length && levaEspera(fila).length;
-  const head = `<div class="fr-cab"><span class="fr-tit">${ic('local_fire_department')} ${div ? 'Frituras da leva' : 'Frituras'}</span>${lista.length || (!div && espera.length) ? FRIT.map(([k, i1, t1, tn]) => chip(k, tot[k], i1, t1, tn)).join('') : semLeva ? `<span class="sub">nenhuma leva em produção</span><button class="bt-tv lv-go" data-a="levaComecar">${ic('play_arrow')} Começar leva</button>` : `<span class="sub">${div ? 'nada na leva para a fritura' : 'nada para fritar agora'}</span>`}${solo ? '<span style="flex:1"></span>' + botaoLevaModo() : ''}</div>`;
-  const esperaH = espera.length ? `<div class="fr-espera${div ? '' : ' recem'}">${ic(div ? 'hourglass_top' : 'add_circle')}<b>${div ? 'Em espera' : 'Acabou de chegar'}</b>${espera.map(x => `<span class="fr-e">${esc(x.c.ref)}: ${FRIT.map(([k, , t1, tn]) => x.r[k] ? `${x.r[k]} ${x.r[k] === 1 ? t1 : tn}` : '').filter(Boolean).join(', ')}${div ? `<button class="tag espera-tag" data-a="levaAdd" data-id="${x.c.id}">+ LEVA</button>` : ''}</span>`).join('')}${div ? '' : `<button class="tag espera-tag" data-a="levaTodos">ADICIONAR</button>`}</div>` : '';
+  const head = `<div class="fr-cab"><span class="fr-tit">${ic('local_fire_department')} Frituras</span>${lista.length || espera.length ? FRIT.map(([k, i1, t1, tn]) => chip(k, tot[k], i1, t1, tn)).join('') : '<span class="sub">nada para fritar agora</span>'}</div>`;
+  const esperaH = espera.length ? `<div class="fr-espera recem">${ic('add_circle')}<b>Acabou de chegar</b>${espera.map(x => `<span class="fr-e">${esc(x.c.ref)}: ${FRIT.map(([k, , t1, tn]) => x.r[k] ? `${x.r[k]} ${x.r[k] === 1 ? t1 : tn}` : '').filter(Boolean).join(', ')}</span>`).join('')}<button class="tag espera-tag" data-a="levaTodos">ADICIONAR</button></div>` : '';
   const fila2 = lista.map((x, n) => { const t0 = cardInicio(x.c); const m = minDesde(t0);
     return `<div class="fr-p c-borda-${corCoz(m)}" data-cor="${t0}" data-pref="c-borda-"><div class="fr-ph"><span class="fr-n">${n + 1}</span><b>${esc(x.c.ref)}</b><span class="fr-min" data-min="${t0}">${m} min</span></div>
       <div class="fr-its">${FRIT.map(([k, , t1, tn]) => x.r[k] ? `<span><b>${x.r[k]}</b> ${x.r[k] === 1 ? t1 : tn}</span>` : '').join('')}</div></div>`; }).join('');
@@ -7601,7 +7577,7 @@ const JORNADA = [
     ['som', 'Som do bip ligado e tela sempre acesa na TV da cozinha'],
     ['abertura', 'Abertura do front ou do back, conforme a função do dia: conferir o material físico e executar']] },
   { ic: 'room_service', cor: '#e8710a', t: 'Servir e registrar', s: 'nada se produz nem se cobra fora do sistema', pq: 'Tudo o que sai, sai pela tela: assim o relatório da noite serve para as notas, o caixa e o ranking.', itens: [
-    ['leva', 'Cozinha conduzindo por leva: Começar leva e puxar os pedidos novos com + LEVA', { aba: 'cozinha', rot: 'Cozinha' }],
+    ['leva', 'Cozinha na ordem da tela: ADICIONAR o que chega, marcar item a item e espiar a Próxima leva (o que ainda não coube na TV)', { aba: 'cozinha', rot: 'Cozinha' }],
     ['segurar', 'Drink agora, comida depois: "segurar" no prato e "Liberar agora" quando a mesa pedir', { aba: 'mesas', rot: 'Mesas' }],
     ['pixfoto', 'Todo PIX da mesa com a foto do comprovante (botão embaixo do QR)'],
     ['divide', 'Conta dividida pelo Receber: a parte da vez já vem pronta; duas formas, cada uma com o seu valor'],
@@ -7643,7 +7619,7 @@ function dicaJornada(k) {
   if (k === 'noite') return n.inicio ? 'noite atual: ' + dataBR(n.inicio) + ' às ' + hora(n.inicio) : 'nenhuma noite aberta';
   if (k === 'mesas') { const ab = jorMesasAbertas(); return ab ? ab + ' aberta(s) agora' : 'nenhuma aberta'; }
   if (k === 'consumo') { const c = consumoValidos().length; return c ? c + ' lançamento(s) nesta noite' : ''; }
-  if (k === 'leva') { const nl = levaAtual(filaDe('cozinha')).length; return nl ? nl + ' pedido(s) na leva agora' : ''; }
+  if (k === 'leva') { const nl = levaAtual(filaDe('cozinha')).length; return nl ? nl + ' pedido(s) em produção agora' : ''; }
   if (k === 'garcom') return (cfg().pessoas || []).filter(p => p.papel === 'garcom').length + ' gerente(s) de mesas na equipe';
   if (k === 'compras') { const t = jorListaHoje(); return t ? `${t.pegos} de ${t.itens} itens pegos na lista de hoje` : 'sem lista para hoje'; }
   if (k === 'proj') { const p = jorProjHoje(); if (!p) return ''; if (p.foraDoCiclo) return 'hoje está fora do ciclo de quarta a segunda'; if (p.fechado) return 'a casa fecha hoje: projeção zero'; return `hoje: ${p.soja} de soja · ${p.gb} de grão de bico (média + 15%)${p.usados ? ' · com fator do calendário' : ''}`; }
