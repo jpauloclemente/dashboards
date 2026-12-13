@@ -210,8 +210,11 @@ function itensValidos(itens) { return (itens || []).filter(i => !i.cancelado); }
 function subtotal(itens) { return r2(itensValidos(itens).reduce((s, i) => s + precoItem(i), 0)); }
 function descItem(it) {
   const linhas = [];
+  // v50: combo inteiro para viagem sai numa linha só, sem repetir em cada parte
+  const tudoV = (it.partes || []).length > 1 && it.partes.every(p => p.viagem);
+  if (tudoV) linhas.push('tudo para viagem');
   (it.partes || []).forEach(p => {
-    const extra = [p.partir ? 'partido ao meio' : '', ...(p.adds || []).map(a => '+ ' + a.nome), p.det, p.obs, ...trocasParte(p), p.alergia].filter(Boolean);
+    const extra = [p.viagem && !tudoV ? 'para viagem' : '', p.partir ? 'partido ao meio' : '', ...(p.adds || []).map(a => '+ ' + a.nome), p.det, p.obs, ...trocasParte(p), p.alergia].filter(Boolean);
     if (it.combo || (it.partes.length > 1)) linhas.push(p.nome + (extra.length ? ' (' + extra.join(', ') + ')' : ''));
     else if (extra.length) linhas.push(extra.join(', '));
   });
@@ -219,7 +222,11 @@ function descItem(it) {
   return linhas;
 }
 // Trocas do cliente (v21, JP 26/11/2026): "sem alface", "com tomate no lugar". Ficam na parte do item e vão em destaque na TV.
-function trocasParte(p) { return [...(p.sem || []).map(s => 'sem ' + s), p.troca].filter(Boolean); }
+// v50 (JP, 13/12/2026): além dos ingredientes tocados (sem), o que não vai por escrito (naoVai) e o que vai no lugar (lugar).
+function trocasParte(p) {
+  const nv = String(p.naoVai || '').trim(), lg = String(p.lugar || '').trim();
+  return [...(p.sem || []).map(s => 'sem ' + s), nv ? (/^sem\b/i.test(nv) ? nv : 'sem ' + nv) : '', lg ? (/^(com|trocar|p[oô]r)\b/i.test(lg) ? lg : 'com ' + lg) + (/no lugar\W*$/i.test(lg) ? '' : ' no lugar') : '', p.troca].filter(Boolean);
+}
 function temTroca(it) { return (it.partes || []).some(p => trocasParte(p).length); }
 function ehBebida(it) { return (it.partes || []).every(p => p.setor === 'bar'); }
 function temSetor(it, s) { return (it.partes || []).some(p => p.setor === s); }
@@ -953,7 +960,7 @@ function blocosDe(itens, setor, filtro) {
     if (!ps.length) return null;
     return {
       item: it.uid, combo: it.combo ? it.nome : null, comboAb: it.combo ? (it.comboAb || '') : '',
-      linhas: ps.map(p => ({ nome: p.nome, ab: p.ab || '', alergia: p.alergia || '', troca: trocasParte(p), trocas: [...(p.adds || []).map(a => '+ ' + a.nome), detTV(p), p.obs].filter(Boolean), grupo: p.grupo || 0, chapa: p.chapa || null, discos: p.discos || 0, cod: p.cod || null, fritas: p.fritas || null, esc: p.esc || p.det || '', adds: (p.adds || []).map(a => a.cod), partir: !!p.partir, bebida: !!p.bebida }))
+      linhas: ps.map(p => ({ nome: p.nome, ab: p.ab || '', alergia: p.alergia || '', troca: trocasParte(p), trocas: [...(p.adds || []).map(a => '+ ' + a.nome), detTV(p), p.obs].filter(Boolean), grupo: p.grupo || 0, chapa: p.chapa || null, discos: p.discos || 0, cod: p.cod || null, fritas: p.fritas || null, esc: p.esc || p.det || '', adds: (p.adds || []).map(a => a.cod), partir: !!p.partir, viagem: !!p.viagem, bebida: !!p.bebida }))
     };
   }).filter(Boolean);
 }
@@ -1042,7 +1049,7 @@ function partesCombo(c, MI) {
   ];
 }
 function novoMI(p) {
-  const MI = { p, sel: [], combo: null, doce: null, bebTipo: null, sabor: '', obs: '', escolha: null, preco: null, ops: {}, mix: [], cbCod: null, cbOps: {}, cbMix: [], cbObs: '', cbObsF: '', semGluten: false, delivery: false, avulsos: [], meia: false, extras: [], fixObs: {} };
+  const MI = { p, sel: [], combo: null, doce: null, bebTipo: null, sabor: '', obs: '', escolha: null, preco: null, ops: {}, mix: [], cbCod: null, cbOps: {}, cbMix: [], cbObs: '', cbObsF: '', semGluten: false, viagem: false, delivery: false, avulsos: [], meia: false, extras: [], fixObs: {} };
   (p.grupos || []).forEach((g, i) => { if (/tamanho/i.test(g.t)) MI.ops[i] = 0; });
   const n = p.tipo === 'comboMesa' ? p.partes.length : 1;
   for (let i = 0; i < n; i++) MI.sel.push({ burg: p.tipo === 'burguer' ? p.cod : null, quesa: null, adds: [], obs: '' });
@@ -1110,6 +1117,7 @@ function montarItem(MI) {
     partes.push(pt);
   }
   if (MI.semGluten) aplicarGluten(partes);
+  if (MI.viagem) partes.forEach(pt => { pt.viagem = true; }); // v50: a cozinha e o bar já embalam
   return { uid: uid(), cod: p.cod, nome, base: r2(base), acresc, combo, comboAb, partes, tipo: p.tipo, sel: false, comPrato: false, enviado: false, cards: [], por: quem(), ts: agora() };
 }
 
@@ -1215,7 +1223,8 @@ function modalItem(p, onAdd, opts) {
   MI.delivery = !!opts.delivery; // o link do cliente leva sempre o preço do cardápio físico (JP, 30/11/2026)
   if (opts.q) preencherOps(p, MI, opts.q);
   // bebida com sabor (soda, suco, drinks): quantas e a escolha de cada uma (etapa 4.2)
-  const porUn = bebidaPorUnidade(p); MI.qtd = porUn ? Math.max(1, opts.qtd || 1) : 1; MI.feitos = []; MI.feitosMI = [];
+  const porUn = !opts.umSo && bebidaPorUnidade(p); if (opts.umSo && p.precoLivre) MI.preco = p.precoLivre[0];
+  MI.qtd = porUn ? Math.max(1, opts.qtd || 1) : 1; MI.feitos = []; MI.feitosMI = [];
   abrirModal({
     MI, foco: p.pedeSabor ? 'saborMI' : null,
     render() {
@@ -1301,7 +1310,7 @@ function modalItem(p, onAdd, opts) {
         }
         h += htmlEscolhasBebida(p, MI.ops, MI.mix, 'mi');
         if (p.pedeSabor) h += `<div class="passo"><div class="pt">${ic('local_bar')} ${esc(p.pedeSabor)}</div><input id="saborMI" class="inp" data-f="saborMI" value="${esc(MI.sabor)}" data-enter="miOk" placeholder="${esc(p.pedeSabor)} (opcional)"></div>`;
-        if (p.precoLivre) { const ps = []; for (let v = p.precoLivre[0]; v <= p.precoLivre[1]; v++) ps.push(v); h += `<div class="sub" style="margin:10px 0 6px">Preço</div><div class="chips">${ps.map(v => `<button class="chip ${MI.preco === v ? 'on' : ''}" data-a="miPreco" data-c="${v}">${Rc(v)}</button>`).join('')}</div>`; }
+        if (p.precoLivre && !opts.umSo) { const ps = []; for (let v = p.precoLivre[0]; v <= p.precoLivre[1]; v++) ps.push(v); h += `<div class="sub" style="margin:10px 0 6px">Preço</div><div class="chips">${ps.map(v => `<button class="chip ${MI.preco === v ? 'on' : ''}" data-a="miPreco" data-c="${v}">${Rc(v)}</button>`).join('')}</div>`; }
         h += `<input id="obsBeb" class="inp" style="margin-top:8px" data-f="obsBeb" value="${esc(MI.obs)}" data-enter="miOk" placeholder="Observação (opcional, ex.: sem gelo)">`;
         const abNow = descBebida(p, MI.ops, MI.mix).ab;
         if (abNow && !opts.cliente) h += `<p class="sub" style="margin-top:8px">No painel do bar: <b>${esc(abNow)}</b></p>`;
@@ -1310,6 +1319,8 @@ function modalItem(p, onAdd, opts) {
         if (p.tipo === 'aperitivo') h += `${opts.cliente ? '' : `<div class="passo"><div class="pt">${ic('contrast')} Tamanho</div><div class="chips"><button class="chip ${MI.meia ? '' : 'on'}" data-a="miMeia" data-c="0">Porção inteira <span class="sub">${Rc(p.preco)}</span></button><button class="chip ${MI.meia ? 'on' : ''}" data-a="miMeia" data-c="1">Meia porção <span class="sub">${Rc(r2(p.preco / 2))}</span></button></div></div>`}<div class="passo"><div class="pt">${ic('add_circle')} Do jeito do cliente</div>${chipsAdds(0, !!p.espeto, false)}</div>`;
         else h += `<input id="obsMI0" class="inp" placeholder="Observação (opcional)" data-f="obsMI0" data-mi="0" value="${esc(MI.sel[0].obs)}" data-enter="miOk">`;
       }
+      // v50 (JP, 13/12/2026): "para viagem" no salão: a cozinha prepara e já embala (no delivery tudo já vai embalado)
+      if (!opts.cliente && !opts.delivery && !opts.umSo && glutenNoItem(p)) h += `<div class="passo"><button class="chip ${MI.viagem ? 'on' : ''}" data-a="miViagem">${ic(MI.viagem ? 'check_box' : 'check_box_outline_blank')} Para viagem <span class="sub">a cozinha já embala</span></button></div>`;
       // Checkpoint da alergia a glúten (garçom e base): a troca vai em destaque forte para a linha de produção
       if (!opts.cliente && glutenNoItem(p)) {
         let av = '';
@@ -1342,6 +1353,7 @@ function modalItem(p, onAdd, opts) {
     miCbBeb(d) { escolherBebCombo(MI, +d.c); pintarModal(); },
     miCbOp(d) { const b = P[MI.cbCod]; MI.cbOps[+d.g] = +d.c; if (!ehMix(((b && b.grupos) || [])[+d.g] && b.grupos[+d.g].ops[+d.c])) MI.cbMix = []; pintarModal(); },
     miCbMix(d) { const i = +d.c; MI.cbMix = MI.cbMix.includes(i) ? MI.cbMix.filter(x => x !== i) : MI.cbMix.concat(i); pintarModal(); },
+    miViagem() { MI.viagem = !MI.viagem; pintarModal(); },
     miGl() { MI.semGluten = !MI.semGluten; pintarModal(); },
     miPartir(d) { const s = MI.sel[+d.i]; s.partir = !s.partir; pintarModal(); },
     miExtra() { MI.extras.push({ burg: null, adds: [], obs: '', partir: false }); pintarModal(); },
@@ -1363,7 +1375,7 @@ function modalItem(p, onAdd, opts) {
       const it = montarItem(MI); const av = MI.avulsos.slice(); fecharModal();
       if (!av.length) return onAdd(it);
       // os avulsos entram como itens próprios, logo depois do burguer
-      return Promise.resolve(onAdd(it)).then(async () => { for (const c of av) { const m = novoMI(P[c]); m.delivery = MI.delivery; await onAdd(montarItem(m)); } });
+      return Promise.resolve(onAdd(it)).then(async () => { for (const c of av) { const m = novoMI(P[c]); m.delivery = MI.delivery; m.viagem = MI.viagem; await onAdd(montarItem(m)); } });
     },
     campo(k, v, el) {
       if (k === 'saborMI') MI.sabor = v;
@@ -1624,6 +1636,7 @@ function telaConsumo() {
   if (f.tipo) h += `<div class="sub" style="margin-top:6px">${esc((CI_TIPOS.find(x => x[0] === f.tipo) || [])[1] || '')}</div>`;
   // 4. para quem
   h += `<div class="secao-t">Para quem${f.tipo === 'Perda' ? ' <span style="text-transform:none;letter-spacing:0;font-weight:400">(na perda, opcional)</span>' : ''}</div><div class="chips">${CI_PARA.map(t => `<button class="chip ${f.para === t ? 'on' : ''}" data-a="ciPara" data-c="${t}">${t}</button>`).join('')}</div>
+    ${f.para && f.para !== 'Cliente' && (cfg().pessoas || []).length ? `<div class="chips" style="margin-top:8px">${cfg().pessoas.filter(x => x && x.nome && (f.para !== 'Sócio' || SOCIOS.includes(x.papel))).map(x => { const n = String(x.nome).split(' ').slice(0, 2).join(' '); return `<button class="chip ${F.ciNome === n ? 'on' : ''}" data-a="ciNomeDe" data-c="${esc(n)}">${esc(n)}</button>`; }).join('')}</div>` : ''}
     <input id="ciNome" class="inp" style="margin-top:8px" data-f="ciNome" placeholder="Nome (opcional, ex.: Yuri, Júlia, mesa 4)" value="${esc(F.ciNome || '')}" autocomplete="off">`;
   // 5. motivo e pedido
   h += `<div class="secao-t">Motivo curto</div><input id="ciMotivo" class="inp" data-f="ciMotivo" placeholder="Ex.: refeição da equipe, caiu no chão, aniversário do cliente" value="${esc(F.ciMotivo || '')}" autocomplete="off" data-enter="ciLancar">`;
@@ -1642,7 +1655,13 @@ function telaConsumo() {
   return h;
 }
 A.ciPrimeiro = () => { const r = buscar(F.ciBusca); if (r[0]) A.ciItem({ c: r[0].cod }); else if ((F.ciBusca || '').trim()) A.ciLivre(); };
-A.ciItem = d => { const p = P[+d.c]; S.ui.ci.item = { cod: p.cod, nome: p.nome, ab: p.ab || '' }; F.ciBusca = ''; render(); };
+// v50 (fiscal, 13/12/2026): bebida com sabor (Coca e Guaraná têm custos diferentes) e item com opção perguntam qual
+A.ciItem = d => {
+  const p = P[+d.c]; const q = F.ciBusca; const poe = (nome, ab) => { S.ui.ci.item = { cod: p.cod, nome, ab: ab || '' }; F.ciBusca = ''; render(); };
+  if (!((p.tipo === 'bebida' && (p.grupos || []).length) || (p.tipo === 'simples' && p.escolha))) return poe(p.nome, p.ab);
+  modalItem(p, it => { const pt = it.partes[0] || {}; poe(p.tipo === 'bebida' ? it.nome : p.nome + (pt.esc ? ' · ' + pt.esc : ''), pt.ab || p.ab); }, { q, umSo: true, botao: 'Escolher' });
+};
+A.ciNomeDe = d => { F.ciNome = F.ciNome === d.c ? '' : d.c; render(); };
 A.ciLivre = () => { const n = (F.ciBusca || '').trim(); if (!n) return; S.ui.ci.item = { cod: null, nome: n[0].toUpperCase() + n.slice(1), ab: '' }; F.ciBusca = ''; render(); };
 A.ciTirarItem = () => { S.ui.ci.item = null; render(); setTimeout(() => { const b = $('#ciBusca'); b && b.focus(); }, 0); };
 A.ciQtd = d => { S.ui.ci.qtd = Math.max(1, Math.min(99, S.ui.ci.qtd + (+d.c))); render(); };
@@ -1825,7 +1844,7 @@ function telaMesa(id) {
         <div class="corpo"><div class="nm toca" data-a="trocasItem" data-id="${id}" data-u="${it.uid}" title="Trocas: sem isso, com aquilo no lugar">${esc(it.nome)}${temTroca(it) ? ' <span class="tag troca-tag">troca</span>' : ''}</div>${descItem(it).map(l => `<div class="troca">${esc(l)}</div>`).join('')}${tagDesconto(it, id)}
         ${temSetor(it, 'bar') && !it.segurar && !ehOutro(it) ? `<label class="sub" style="display:flex;align-items:center;gap:6px;margin-top:4px"><input type="checkbox" data-ch="comPrato" data-id="${id}" data-u="${it.uid}" ${it.comPrato ? 'checked' : ''}> bebida vai com o prato (${cfg().minPrato || 15} min)</label>` : ''}
         ${temSetor(it, 'cozinha') ? `<label class="sub segurar ${it.segurar ? 'on' : ''}" style="display:flex;align-items:center;gap:6px;margin-top:4px"><input type="checkbox" data-ch="segurar" data-id="${id}" data-u="${it.uid}" ${it.segurar ? 'checked' : ''}> ${ic('pause_circle')} segurar: a mesa pede depois${temSetor(it, 'bar') ? ' (a bebida vai agora)' : ''}</label>` : ''}
-        ${ehBebida(it) && !ehOutro(it) ? `<button class="bt-mini" style="margin-top:4px" data-a="trocasItem" data-id="${id}" data-u="${it.uid}">${ic('edit_note')} ${trocasParte(it.partes[0] || {}).length ? 'mudar o detalhe' : 'detalhe para o bar'}</button>` : ''}</div>
+        ${ehBebida(it) && !ehOutro(it) ? `<button class="bt-mini" style="margin-top:4px" data-a="trocasItem" data-id="${id}" data-u="${it.uid}">${ic('edit_note')} ${trocasParte(it.partes[0] || {}).length ? 'mudar o detalhe' : 'detalhe para o bar'}</button>` : `<button class="bt-mini" style="margin-top:4px" data-a="trocasItem" data-id="${id}" data-u="${it.uid}">${ic('tune')} ajustar: viagem, partir, sem isso…</button>`}</div>
         ${precoHtml(it, id)}<button class="bt-ic" data-a="tirarItem" data-id="${id}" data-u="${it.uid}">${ic('close')}</button></div>`).join('') + '</div>';
     h += `<div class="barra-acao"><button class="bt pri grande" style="flex:1" data-a="enviarMesa" data-id="${id}">${ic('send')} Enviar ${pend.length} ${pend.length > 1 ? 'itens' : 'item'}</button></div>
       <p class="sub" style="margin-top:-4px">${esc(previaEnvio(pend))}</p>`;
@@ -1841,7 +1860,7 @@ function telaMesa(id) {
       ${gr.q > 1 ? `<div class="pr toca" data-a="descontoItem" data-id="${id}" data-u="${it.uid}" title="Desconto em uma unidade (código de gerente ou sócio)">${R(gr.total)}<br><span class="sub pr-cada">${R(precoItem(it))} cada</span></div>` : precoHtml(it, id)}${ehBebida(it) ? `<button class="bt-ic mais-um" data-a="maisUm" data-id="${id}" data-u="${it.uid}" title="Mais uma igual: vai direto para o bar">${ic('add')}</button>` : ''}<button class="bt-ic" data-a="cancelarItem" data-id="${id}" data-u="${it.uid}" title="${gr.q > 1 ? 'Cancelar uma' : 'Cancelar'} (pede código do gerente)">${ic(gr.q > 1 ? 'remove' : 'delete')}</button></div>`; }).join('') + '</div>').join('');
   }
   if (!val.length) h += `<div class="vazio">${ic('restaurant_menu')}<br>Digite o código ou o nome do prato acima.<br><span class="sub">Anotou no papel? Lance tudo em sequência e toque Enviar uma vez.</span></div>`;
-  else h += `<p class="sub" style="margin-top:6px">${ic('swap_horiz')} Toque no <b>nome</b> do prato para trocas (sem isso, com aquilo no lugar), antes de enviar. ${ic('sell')} Toque no <b>preço</b> para desconto: d50 tira 50%, c5,40 tira R$ 5,40 (código de gerente ou sócio).</p>`;
+  else h += `<p class="sub" style="margin-top:6px">${ic('tune')} Toque no <b>nome</b> do prato para ajustar antes de enviar: para viagem, partir ao meio, meia porção, sem isso e com aquilo no lugar. ${ic('sell')} Toque no <b>preço</b> para desconto: d50 tira 50%, c5,40 tira R$ 5,40 (código de gerente ou sócio).</p>`;
   const cn = contaMesa(m); const pago = cn.pago;
   h += `<div class="card" style="margin-top:16px"><div class="total-linha"><span>Subtotal</span><b>${R(cn.tot)}</b></div>
     ${cn.desc ? `<div class="total-linha desc-conta toca" data-a="descontoConta" data-id="${id}" title="Mudar ou tirar o desconto"><span>${ic('sell')} Desconto na conta${cn.dc.pct && cn.dc.fixo == null ? ' (' + pctTxt(cn.dc.pct) + ')' : ''}${cn.dc.noDez === false ? ' <span class="sub">· 10% sobre o cheio</span>' : ''}</span><span>− ${R(cn.desc)}</span></div>` : ''}
@@ -2193,42 +2212,60 @@ function ingredientesDe(pt) {
     return r.linhas.filter(x => x.ins && x.ins.tipo !== 'Embalagem').map(x => x.ins.nome).filter(n => { const k = norm(n); if (vis.has(k)) return false; vis.add(k); return true; });
   } catch (e) { return []; }
 }
+// v50 (JP, 13/12/2026): "clicar no nome do produto antes de enviar e, na caixa que abre, selecionar se é partido ao meio,
+// meia porção, para viagem, com ingrediente a menos (o que não vai e o que vai no lugar)". A meia porção muda o preço.
+const podePartir = p => p.chapa === 'burguer';
+const podeMeia = it => { const p = P[it.cod]; return !!(p && p.tipo === 'aperitivo' && (it.partes || []).length === 1); };
+function porMeia(it, on) {
+  const p = P[it.cod], pt = it.partes[0]; if (!podeMeia(it) || !!pt.meia === !!on) return;
+  it.base = on ? r2(p.preco / 2) : p.preco; it.nome = p.nome + (on ? ' (meia porção)' : '');
+  pt.det = String(pt.det || '').split(' · ').filter(x => x && x !== 'MEIA PORÇÃO').concat(on ? 'MEIA PORÇÃO' : []).join(' · ');
+  if (on) { pt.meia = true; if (p.fritas) pt.fritas = { G: 'M', M: 'P', P: 'P' }[p.fritas] || p.fritas; } else { delete pt.meia; delete pt.fritas; }
+}
 A.trocasItem = d => {
   const id = d.id, u = d.u; const m0 = S.mesas[id]; const it0 = m0 && m0.itens.find(i => i.uid === u); if (!it0 || it0.cancelado) return;
   assinarFicha();
   const sem = (it0.partes || []).map(p => (p.sem || []).slice());
-  (it0.partes || []).forEach((p, k) => { F['trc' + k] = p.troca || ''; });
+  const partir = (it0.partes || []).map(p => !!p.partir); let viagem = !!(it0.partes || []).length && it0.partes.every(p => p.viagem), meia = !!((it0.partes || [])[0] || {}).meia;
+  (it0.partes || []).forEach((p, k) => { F['trc' + k] = p.troca || ''; F['nvi' + k] = p.naoVai || ''; F['lug' + k] = p.lugar || ''; });
   abrirModal({
-    foco: it0.enviado ? null : 'trc0',
+    foco: it0.enviado || !ehBebida(it0) ? null : 'trc0',
     render() {
       const m = S.mesas[id]; const it = m && m.itens.find(i => i.uid === u); if (!it) return '<div class="vazio">Item não está mais na mesa.</div><button class="bt bloco" data-a="fecharModal">OK</button>';
       const ro = !!it.enviado; const varias = (it.partes || []).length > 1;
       const beb = ehBebida(it);
-      let h = `<div class="entre"><h2>${beb ? 'Detalhe para o bar' : 'Trocas'}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
-        <p class="sub" style="margin:0 0 10px">${esc(it.nome)}${ro ? '' : ' · toque no que sai e escreva o que vai no lugar'}</p>`;
-      if (ro) h += `<div class="card" style="background:var(--amarelo-cl, #fef7e0);border:0;padding:10px 12px;margin-bottom:10px">${ic('info')} Este item já foi para a cozinha. Para mudar agora, avise a chapa; se precisar, cancele e lance de novo.</div>`;
+      let h = `<div class="entre"><h2>${beb ? 'Detalhe para o bar' : 'Ajustes do item'}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+        <p class="sub" style="margin:0 0 10px">${esc(it.nome)}${ro ? '' : beb ? '' : ' · vale para este item; vai em destaque para a cozinha'}</p>`;
+      if (ro) h += `<div class="card" style="background:var(--amarelo-cl, #fef7e0);border:0;padding:10px 12px;margin-bottom:10px">${ic('info')} Este item já foi para a cozinha. Para mudar agora, mande um recado neste produto; se mudar o preço, cancele e lance de novo.</div>${S.cards.some(c => c.setor === 'cozinha' && c.status !== 'feito' && c.blocos.some(b => b.item === u)) ? `<button class="bt ton bloco" style="margin-bottom:10px" data-a="recado">${ic('edit_note')} Mandar recado para a cozinha</button>` : ''}`;
+      else h += `<div class="chips aj-chips"><button class="chip ${viagem ? 'on' : ''}" data-a="ajViagem">${ic(viagem ? 'check_box' : 'check_box_outline_blank')} Para viagem</button>${podeMeia(it) ? `<button class="chip ${meia ? 'on' : ''}" data-a="ajMeia">${ic(meia ? 'check_box' : 'check_box_outline_blank')} Meia porção <span class="sub">${Rc(r2(P[it.cod].preco / 2))}</span></button>` : ''}${!varias && podePartir(it.partes[0] || {}) ? `<button class="chip ${partir[0] ? 'on' : ''}" data-a="ajPartir" data-k="0">${ic(partir[0] ? 'check_box' : 'check_box_outline_blank')} Partir ao meio</button>` : ''}</div>`;
       (it.partes || []).forEach((p, k) => {
         const ings = ingredientesDe(p); const desc = p.cod && P[p.cod] && P[p.cod].desc;
         h += `<div class="troca-parte">${varias ? `<div class="secao-t" style="margin-top:6px">${esc(p.nome)}</div>` : ''}`;
-        if (ro) { const t = trocasParte(p); h += t.length ? `<div class="kx kx-m">${t.map(x => `<span>${esc(x)}</span>`).join('')}</div>` : '<p class="sub">Sem troca.</p>'; h += '</div>'; return; }
+        if (ro) { const t = [p.viagem ? 'para viagem' : '', p.partir ? 'partir ao meio' : '', p.meia ? 'meia porção' : ''].filter(Boolean).concat(trocasParte(p)); h += t.length ? `<div class="kx kx-m">${t.map(x => `<span>${esc(x)}</span>`).join('')}</div>` : '<p class="sub">Sem ajuste.</p>'; h += '</div>'; return; }
+        if (varias && podePartir(p)) h += `<div class="chips" style="margin-bottom:8px"><button class="chip ${partir[k] ? 'on' : ''}" data-a="ajPartir" data-k="${k}">${ic(partir[k] ? 'check_box' : 'check_box_outline_blank')} Partir ao meio</button></div>`;
         if (ings.length) h += `<div class="chips">${ings.map(n => { const on = sem[k].includes(n); return `<button class="chip ing ${on ? 'sem' : ''}" data-a="togIng" data-k="${k}" data-c="${esc(n)}">${on ? ic('block') + ' sem ' : ''}${esc(n)}</button>`; }).join('')}</div>`;
         else if (beb) h += `<p class="sub" style="margin:0 0 6px">Escreva como o cliente quer: aparece em destaque laranja para quem faz no bar.</p>`;
-        else h += `<p class="sub" style="margin:0 0 6px">${desc ? esc(desc) + '<br>' : ''}Sem ingredientes na ficha técnica: escreva a troca abaixo.</p>`;
-        h += `<input id="trc${k}" class="inp" style="margin-top:8px" data-f="trc${k}" autocomplete="off" placeholder="${beb ? 'Ex.: pouco açúcar, sem gelo' : ings.length ? 'O que vai no lugar? Ex.: com tomate no lugar' : 'Ex.: sem alface, com tomate no lugar'}" value="${esc(F['trc' + k] || '')}" data-enter="okT"></div>`;
+        else h += `<p class="sub" style="margin:0 0 6px">${desc ? esc(desc) + '' : ''}</p>`;
+        if (p.setor === 'cozinha') h += `<div class="aj-dupla"><label>${ic('block')} O que não vai<input id="nvi${k}" class="inp" data-f="nvi${k}" autocomplete="off" placeholder="Ex.: picles" value="${esc(F['nvi' + k] || '')}" data-enter="okT"></label><label>${ic('swap_horiz')} O que vai no lugar<input id="lug${k}" class="inp" data-f="lug${k}" autocomplete="off" placeholder="Ex.: rúcula" value="${esc(F['lug' + k] || '')}" data-enter="okT"></label></div>`;
+        h += `<input id="trc${k}" class="inp" style="margin-top:8px" data-f="trc${k}" autocomplete="off" placeholder="${beb ? 'Ex.: pouco açúcar, sem gelo' : 'Outro detalhe (ex.: bem passado, molho à parte)'}" value="${esc(F['trc' + k] || '')}" data-enter="okT"></div>`;
       });
       h += ro ? `<button class="bt bloco" style="margin-top:12px" data-a="fecharModal">OK</button>`
-        : `<div class="linha" style="margin-top:12px"><button class="bt" data-a="fecharModal">Voltar</button><button class="bt txt" data-a="limparT">Sem troca</button><span style="flex:1"></span><button class="bt pri" data-a="okT">${ic('swap_horiz')} Salvar troca</button></div>`;
+        : `<div class="linha" style="margin-top:12px"><button class="bt" data-a="fecharModal">Voltar</button><button class="bt txt" data-a="limparT">Limpar</button><span style="flex:1"></span><button class="bt pri" data-a="okT">${ic('check')} Salvar</button></div>`;
       return h;
     },
     togIng(dd) { const k = +dd.k, n = dd.c; const a = sem[k]; const i = a.indexOf(n); if (i >= 0) a.splice(i, 1); else a.push(n); pintarModal(); },
-    limparT() { sem.forEach(a => a.splice(0)); (it0.partes || []).forEach((p, k) => { F['trc' + k] = ''; }); pintarModal(); },
+    ajViagem() { viagem = !viagem; pintarModal(); }, ajMeia() { meia = !meia; pintarModal(); }, ajPartir(dd) { partir[+dd.k] = !partir[+dd.k]; pintarModal(); },
+    recado() { const c = S.cards.find(x => x.setor === 'cozinha' && x.status !== 'feito' && x.blocos.some(b => b.item === u)); if (!c) { toast('A cozinha já terminou este item'); return; } return A.notaCard({ id: c.id, u }); },
+    limparT() { sem.forEach(a => a.splice(0)); viagem = false; meia = false; partir.fill(false); (it0.partes || []).forEach((p, k) => { F['trc' + k] = F['nvi' + k] = F['lug' + k] = ''; }); pintarModal(); },
     async okT() {
-      const novos = sem.map((a, k) => ({ sem: a.slice(), troca: String(F['trc' + k] || '').trim() }));
+      const novos = sem.map((a, k) => ({ sem: a.slice(), troca: String(F['trc' + k] || '').trim(), naoVai: String(F['nvi' + k] || '').trim(), lugar: String(F['lug' + k] || '').trim(), partir: !!partir[k] }));
+      const vg = viagem, me = meia;
       let txt = ''; fecharModal();
       const r = await DB.mutate('mesas', id, mm => {
         const it = mm && mm.itens.find(i => i.uid === u); if (!it || it.enviado) return undefined;
-        (it.partes || []).forEach((p, k) => { const n = novos[k] || { sem: [], troca: '' }; if (n.sem.length) p.sem = n.sem; else delete p.sem; if (n.troca) p.troca = n.troca; else delete p.troca; });
-        const t = (it.partes || []).map(trocasParte).flat(); txt = t.length ? 'troca em ' + it.nome + ': ' + t.join(', ') : 'tirou a troca de ' + it.nome;
+        (it.partes || []).forEach((p, k) => { const n = novos[k] || { sem: [], troca: '' }; if (n.sem.length) p.sem = n.sem; else delete p.sem; ['troca', 'naoVai', 'lugar'].forEach(c => { if (n[c]) p[c] = n[c]; else delete p[c]; }); if (n.partir && podePartir(p)) p.partir = true; else delete p.partir; if (vg) p.viagem = true; else delete p.viagem; });
+        if (podeMeia(it)) porMeia(it, me);
+        const t = [vg ? 'para viagem' : '', me ? 'meia porção' : '', (it.partes || []).some(p => p.partir) ? 'partir ao meio' : ''].filter(Boolean).concat((it.partes || []).map(trocasParte).flat()); txt = t.length ? 'ajuste em ' + it.nome + ': ' + t.join(', ') : 'tirou os ajustes de ' + it.nome;
         mm.log = (mm.log || []).concat(logLinha(txt)); return mm;
       });
       if (!r || !txt) toast('O item já foi enviado: avise a cozinha'); else toast(txt[0].toUpperCase() + txt.slice(1));
@@ -2602,7 +2639,7 @@ CH.fotoCompPg = async (el, d) => {
 A.verComp = async d => {
   const doc = await DB.get('comprovantes', d.c).catch(() => null);
   const ant = MODAL;
-  abrirModal({ largo: false, render: () => doc ? `<div class="entre"><h2>${ic('receipt')} Comprovante · ${esc(doc.ref)}</h2><button class="bt-ic" data-a="voltarComp">${ic('close')}</button></div><p class="sub" style="margin-top:0">PIX de <b>${R(doc.valor)}</b> · ${hora(doc.ts)} · ${esc(doc.por)}${doc.txid ? ' · código ' + esc(doc.txid) : ''}</p><img class="comp-img" src="${doc.img}" alt="Comprovante">` : `<div class="vazio">Comprovante não encontrado.</div><button class="bt bloco" data-a="voltarComp">OK</button>`,
+  abrirModal({ largo: false, render: () => doc ? `<div class="entre"><h2>${ic('receipt')} Comprovante · ${esc(doc.ref)}</h2><button class="bt-ic" data-a="voltarComp">${ic('close')}</button></div><p class="sub" style="margin-top:0">${doc.tipo ? esc(doc.tipo) : 'PIX'} de <b>${R(doc.valor)}</b> · ${hora(doc.ts)} · ${esc(doc.por)}${doc.txid ? ' · código ' + esc(doc.txid) : ''}</p><img class="comp-img" src="${doc.img}" alt="Comprovante">` : `<div class="vazio">Comprovante não encontrado.</div><button class="bt bloco" data-a="voltarComp">OK</button>`,
     voltarComp() { if (ant) { MODAL = ant; pintarModal(); } else fecharModal(); } });
 };
 // Formas de pagamento do salão. Voucher (JP, 12/12/2026): vale-refeição, vale-alimentação e outros cartões de benefício
@@ -2763,7 +2800,7 @@ function telaBebidas() {
     const t0 = cardInicio(c); const m = minDesde(t0); const veio = c.status === 'espera'; const fl = c.feitos || {};
     const nL = c.blocos.reduce((s, b) => s + b.linhas.length, 0);
     return `<div class="bc ${corBar(m)}" data-cor="${t0}" data-esc="bar"><div class="entre"><span><span class="tag ${c.origem}">${c.origem === 'salao' ? 'salão' : c.origem}</span> <b>${esc(c.ref)}</b></span><b data-min="${t0}">${m} min</b></div>
-      ${c.blocos.map((b, bi) => b.linhas.map((l, li) => { const k = bi + '-' + li; const ok = !!fl[k]; const det = [...new Set(l.trocas.concat(l.troca || []))]; return `<button class="bl bl-it ${ok ? 'feito' : ''}" ${nL > 1 ? `data-a="barItem" data-id="${c.id}" data-k="${k}"` : 'disabled'}>${nL > 1 ? `<span class="ms bl-ck">${ok ? 'check_circle' : 'radio_button_unchecked'}</span>` : ''}<span class="bl-tx">${esc(l.ab || l.nome)}${det.length ? `<span class="bx">${ic('edit_note')} ${esc(det.join(' · '))}</span>` : ''}</span></button>`; }).join('')).join('')}
+      ${c.blocos.map((b, bi) => b.linhas.map((l, li) => { const k = bi + '-' + li; const ok = !!fl[k]; const det = [...new Set((l.viagem && c.origem === 'salao' ? ['para viagem'] : []).concat(l.trocas, l.troca || []))]; return `<button class="bl bl-it ${ok ? 'feito' : ''}" ${nL > 1 ? `data-a="barItem" data-id="${c.id}" data-k="${k}"` : 'disabled'}>${nL > 1 ? `<span class="ms bl-ck">${ok ? 'check_circle' : 'radio_button_unchecked'}</span>` : ''}<span class="bl-tx">${esc(l.ab || l.nome)}${det.length ? `<span class="bx">${ic('edit_note')} ${esc(det.join(' · '))}</span>` : ''}</span></button>`; }).join('')).join('')}
       ${servirDoCard(c).map(x => htmlServir(x)).join('')}${c.pgPendente ? '<span class="tag aviso">pagamento a confirmar</span>' : ''}
       <div class="linha"><button class="bt verde" style="flex:1" data-a="feito" data-id="${c.id}">${ic('check')} Feito</button>${veio ? `<button class="bt" data-a="voltaEspera" data-id="${c.id}">${ic('undo')} Voltar p/ espera</button>` : ''}</div></div>`;
   }).join('') + '</div>';
@@ -2860,6 +2897,8 @@ A.cozItem = d => {
     return x;
   });
 };
+// v50 (JP, 12/12/2026): a nota pode ser de um produto do pedido (u = item, li = linha dele); sem u, vale para o pedido todo
+const notasLinha = (c, bi, li) => (c.notas || []).filter(n => n.u && ((c.blocos || [])[bi] || {}).item === n.u && (n.li || 0) === li);
 function cardCozinha(c) {
   const ag = c.status === 'aguardando'; const t0 = ag ? c.criadoEm : cardInicio(c); const m = minDesde(t0);
   const cor = ag ? 'aguardando' : corCoz(m);
@@ -2872,10 +2911,13 @@ function cardCozinha(c) {
   if (c.nPedido) h += `<div class="npedido">${ordinal(c.nPedido)} pedido com a gente</div>`;
   if (c.origem !== 'salao') h += `<div class="kentrega ${tipoEntrega(c.entrega) || 'indef'}">${ic(icEntrega(c.entrega))} ${c.origem === 'ifood' && !c.entrega ? 'Entrega iFood' : rotEntrega(c.entrega)}${c.codMoto && tipoEntrega(c.entrega) === 'moto' ? ` · ${esc(c.codMoto)}` : ''}</div>`;
   if (c.origem === 'ifood' && (c.previsao || c.criadoEm)) h += `<div class="kif">${ic('schedule')} pedido ${esc(c.pedidoAs || hora(c.criadoEm))}${c.previsao ? ` · <b>entrega até ${esc(c.previsao)}</b>` : ''}</div>`;
-  (c.notas || []).forEach(n => { h += `<div class="knota">${ic('campaign')} ${esc(n.txt)}</div>`; });
+  (c.notas || []).filter(n => !n.u).forEach(n => { h += `<div class="knota">${ic('campaign')} ${esc(n.txt)}</div>`; });
+  // v50 (JP, 13/12/2026): para viagem. O pedido todo: uma faixa no alto; só alguns itens: a etiqueta na linha
+  const lv = c.blocos.flatMap(b => b.linhas); const tudoV = lv.length > 0 && lv.every(l => l.viagem);
+  if (tudoV) h += `<div class="kviagem">${ic('takeout_dining')} PARA VIAGEM · EMBALAR</div>`;
   // Na TV, a abreviação da linha de produção (como nas fichas de montagem); sem abreviação, o nome
   const marca = !ag && nLinhas(c) > 1; const nF = Object.keys(c.feitos || {}).length;
-  const linhaK = (l, sep, bi, li) => `<div class="kl ${sep ? 'sep' : ''}${marca ? ' kl-it' : ''}${marca && linhaFeita(c, bi, li) ? ' ok' : ''}"${marca ? ` data-a="cozItem" data-id="${c.id}" data-k="${bi}-${li}" role="button" title="Tocar marca este item como feito"` : ''}>${marca ? `<span class="ms kl-ck">${linhaFeita(c, bi, li) ? 'check_circle' : 'radio_button_unchecked'}</span>` : ''}${esc(l.ab || l.nome)}${l.partir ? `<div class="kpartir">${ic('content_cut')} PARTIR AO MEIO</div>` : ''}${l.trocas.length ? '<br>' + l.trocas.filter(t => !(l.troca || []).includes(t)).map(t => `<span class="kt">${esc(t)}</span>`).join('') : ''}${(l.troca || []).length ? `<div class="kx">${l.troca.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}${l.alergia ? `<br><span class="ka">${esc(l.alergia)}</span>` : ''}</div>`;
+  const linhaK = (l, sep, bi, li) => `<div class="kl ${sep ? 'sep' : ''}${marca ? ' kl-it' : ''}${marca && linhaFeita(c, bi, li) ? ' ok' : ''}"${marca ? ` data-a="cozItem" data-id="${c.id}" data-k="${bi}-${li}" role="button" title="Tocar marca este item como feito"` : ''}>${marca ? `<span class="ms kl-ck">${linhaFeita(c, bi, li) ? 'check_circle' : 'radio_button_unchecked'}</span>` : ''}${esc(l.ab || l.nome)}${l.viagem && !tudoV ? `<div class="kviagem">${ic('takeout_dining')} PARA VIAGEM</div>` : ''}${notasLinha(c, bi, li).map(n => `<div class="knota knota-it">${ic('campaign')} ${esc(n.txt)}</div>`).join('')}${l.partir ? `<div class="kpartir">${ic('content_cut')} PARTIR AO MEIO</div>` : ''}${l.trocas.length ? '<br>' + l.trocas.filter(t => !(l.troca || []).includes(t)).map(t => `<span class="kt">${esc(t)}</span>`).join('') : ''}${(l.troca || []).length ? `<div class="kx">${l.troca.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}${l.alergia ? `<br><span class="ka">${esc(l.alergia)}</span>` : ''}</div>`;
   h += '<div class="klinhas">'; // Prompt 3B, item 1.3: as linhas juntas, para o card alto poder abrir em 2 colunas na TV
   c.blocos.forEach((b, bi) => {
     if (b.combo) {
@@ -2920,10 +2962,11 @@ function prodDaLinha(l) {
   return C.fixos.find(p => (ab && norm(p.ab) === ab && (p.tipo === 'burguer') === (l.chapa === 'burguer')) || norm(p.nome) === nm) || null;
 }
 function prodLinha(l) {
-  const r = { burg: 0, gb: 0, soja: 0, protX: 0, isca: 0, iscaP: 0, bacon: 0, oniB: 0, oniP: 0, P: 0, M: 0, G: 0, meio: 0 };
+  const r = { burg: 0, gb: 0, soja: 0, protX: 0, isca: 0, iscaP: 0, bacon: 0, baconP: 0, oniB: 0, oniP: 0, P: 0, M: 0, G: 0, meio: 0 };
   const p = prodDaLinha(l); const adds = l.adds || [];
   // Frituras (v20): bacon de shitake (no burguer, na porção ou adicional) e iscas da porção ou do espeto
-  r.bacon = adds.filter(c => c === 63).length + (p && p.tipo !== 'adicional' && /bacon de shitake/i.test(p.desc || '') ? 1 : 0);
+  // v50 (JP, 12/12/2026): o bacon de shitake do hambúrguer (bacon) separado do que vai na porção (baconP)
+  r[l.chapa === 'burguer' ? 'bacon' : 'baconP'] = adds.filter(c => c === 63).length + (p && p.tipo !== 'adicional' && /bacon de shitake/i.test(p.desc || '') ? 1 : 0);
   const iscasAdd = adds.filter(c => c === 74).length; // v22: adicional de iscas de shimeji
   if (iscasAdd && l.chapa !== 'burguer') r.iscaP += iscasAdd;
   if (l.chapa !== 'burguer' && ((p && /\bisca\b/.test(p.gl || '')) || /^E1\b/.test(l.ab || ''))) r.iscaP = 1;
@@ -2949,7 +2992,7 @@ function prodLinha(l) {
   return r;
 }
 // A marca naLeva no card diz se o pedido já entrou na demanda do painel (ADICIONAR) ou se acabou de chegar.
-const LEVA_VAZIA = () => ({ burg: 0, gb: 0, soja: 0, protX: 0, isca: 0, iscaP: 0, bacon: 0, oniB: 0, oniP: 0, P: 0, M: 0, G: 0, meio: 0 });
+const LEVA_VAZIA = () => ({ burg: 0, gb: 0, soja: 0, protX: 0, isca: 0, iscaP: 0, bacon: 0, baconP: 0, oniB: 0, oniP: 0, P: 0, M: 0, G: 0, meio: 0 });
 function somaLeva(cards) { const x = LEVA_VAZIA(); cards.forEach(c => (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => { if (linhaFeita(c, bi, li)) return; const r = prodLinha(l); Object.keys(r).forEach(k => { x[k] += r[k]; }); }))); return x; }
 const prodOk = c => c.status !== 'aguardando';
 const levaAtual = fila => fila.filter(c => prodOk(c) && c.naLeva);
@@ -2989,7 +3032,7 @@ function painelDaTela(tv) {
 // produção; o que chegou fica no selo +N e na linha do alto (que tem lugar fixo: nada se mexe quando chega pedido) até o
 // toque em ADICIONAR. Com nada em produção, o que chega entra sozinho.
 const PA_T = [['burg', 'lunch_dining', 'hambúrgueres', 'burguer'], ['gb', 'grain', 'grão de bico', 'grão de bico'], ['soja', 'eco', 'soja', 'soja'], ['protX', 'add_circle', 'proteína extra', 'prot. extra'],
-  ['isca', 'shimeji', 'recheios de isca', 'recheio de isca'], ['iscaP', 'shimeji', 'porções de iscas', 'porção de iscas'], ['bacon', 'bakery_dining', 'bacon de shitake', 'bacon'],
+  ['isca', 'shimeji', 'iscas nos burguers', 'isca no burguer'], ['iscaP', 'shimeji', 'porções de iscas', 'porção de iscas'], ['bacon', 'bakery_dining', 'shitake nos burguers', 'shitake no burguer'], ['baconP', 'bakery_dining', 'shitake na porção', 'shitake na porção'],
   ['oniB', 'donut_large', 'onions nos burguers', 'onion no burguer'], ['oniP', 'donut_small', 'porções de onion', 'porção de onion'],
   ['P', 'fastfood', 'fritas P', 'fritas P'], ['M', 'fastfood', 'fritas M', 'fritas M'], ['G', 'fastfood', 'fritas G', 'fritas G'],
   ['quesa', 'layers', 'quesadillas', 'quesadilla'], ['cogu', 'nature', 'cogumelos', 'cogumelo']];
@@ -2998,6 +3041,7 @@ function telaPainel(fila, compacta) {
   const atual = levaAtual(fila), espera = levaEspera(fila);
   if (!atual.length && !espera.length) return '';
   const a = somaPainel(atual), e = somaPainel(espera);
+  // v50 (JP, 12/12/2026): toda caixa mostra o +N do que chegou, também a que ainda está em 0 (ex.: +2 grão de bico)
   const tile = ([k, i1, rot]) => `<div class="pa-t pa-${k}${e[k] ? ' tem-novo' : ''}">${ic(i1)}<b class="pa-n">${a[k]}</b>${e[k] ? `<button class="pa-mais" data-a="levaTodos" title="Chegou agora: toque em ADICIONAR">+${e[k]}</button>` : ''}<span class="pa-l">${rot}</span></div>`;
   // o que chegou, do mais novo para o mais antigo, numa linha só
   const novos = espera.slice().sort((x, y) => (cardInicio(y) || 0) - (cardInicio(x) || 0)).map(c => {
@@ -3007,7 +3051,7 @@ function telaPainel(fila, compacta) {
   return `<div class="painel${compacta ? ' compacta' : ''}${espera.length ? ' com-novo' : ''}"><div class="pa-cab"><span class="pa-tit">${ic('skillet')} Demanda da chapa</span><span class="sub pa-np">${atual.length} ${atual.length === 1 ? 'pedido' : 'pedidos'}</span>
     ${espera.length ? `<div class="pa-novos"><span class="pa-ch-t">${ic('notifications_active')} Chegou</span>${novos}</div><button class="pa-vi" data-a="levaTodos">${ic('add')} ADICIONAR${espera.length > 1 ? ' ' + espera.length : ''}</button>`
       : '<span class="pa-leg"><b>número</b> = o que está em produção · item marcado ou FEITO desconta</span>'}</div>
-    <div class="pa-grade">${PA_T.filter(([k]) => a[k]).map(tile).join('') || '<span class="sub">Nada da chapa em produção.</span>'}</div></div>`;
+    <div class="pa-grade">${PA_T.filter(([k]) => a[k] || e[k]).map(tile).join('') || '<span class="sub">Nada da chapa em produção.</span>'}</div></div>`;
 }
 // Gravação por transação (DB.mutate): aparece na tela na hora mesmo com o canal ao vivo travado (R61)
 const mudaDoc = (c, id, patch) => DB.mutate(c, id, x => x ? Object.assign(x, patch) : undefined);
@@ -3210,16 +3254,17 @@ function despachoLista() {
   });
   return out.sort((a, b) => a.t - b.t);
 }
-function linhasDesp(x) { const out = []; x.cards.forEach(c => (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => { const k = bi + '-' + li; if ((c.saidas || {})[k] || (x.parcial && !linhaFeita(c, bi, li))) return; out.push({ l, k, setor: c.setor, combo: b.combo }); }))); return out; }
+// v50: cada linha leva as notas do próprio produto
+function linhasDesp(x) { const out = []; x.cards.forEach(c => (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => { const k = bi + '-' + li; if ((c.saidas || {})[k] || (x.parcial && !linhaFeita(c, bi, li))) return; out.push({ l, k, setor: c.setor, combo: b.combo, notas: notasLinha(c, bi, li) }); }))); return out; }
 function cardDesp(x) {
   const ls = linhasDesp(x); const m = minDesde(x.t);
   // v26 (JP, 28/11/2026): na mesa, ênfase nos detalhes (partir ao meio, trocas, pão sem glúten, adicionais) para o prato
   // ir perfeito; no delivery, o pedido completo com bebidas e doces em destaque, para nada ficar fora do pacote.
-  const detalhes = l => `${l.partir ? ` <span class="dp">${ic('content_cut')} PARTIR AO MEIO</span>` : ''}${(l.trocas || []).length ? ` <span class="dt ${x.tipo === 'mesa' ? 'forte' : ''}">${esc(l.trocas.join(', '))}</span>` : ''}${(l.troca || []).length ? ` <span class="dx">${esc(l.troca.join(', '))}</span>` : ''}${l.alergia ? ` <span class="da">${esc(l.alergia)}</span>` : ''}`;
-  const it = ({ l, setor }) => `<li><span class="ms">${setor === 'bar' ? 'local_bar' : 'restaurant'}</span><span>${esc(l.nome)}${detalhes(l)}</span></li>`;
+  const detalhes = (l, notas) => `${l.viagem && x.tipo === 'mesa' ? ` <span class="dv">${ic('takeout_dining')} PARA VIAGEM</span>` : ''}${(notas || []).map(n => ` <span class="dn">${ic('campaign')} ${esc(n.txt)}</span>`).join('')}${l.partir ? ` <span class="dp">${ic('content_cut')} PARTIR AO MEIO</span>` : ''}${(l.trocas || []).length ? ` <span class="dt ${x.tipo === 'mesa' ? 'forte' : ''}">${esc(l.trocas.join(', '))}</span>` : ''}${(l.troca || []).length ? ` <span class="dx">${esc(l.troca.join(', '))}</span>` : ''}${l.alergia ? ` <span class="da">${esc(l.alergia)}</span>` : ''}`;
+  const it = ({ l, setor, notas }) => `<li><span class="ms">${setor === 'bar' ? 'local_bar' : 'restaurant'}</span><span>${esc(l.nome)}${detalhes(l, notas)}</span></li>`;
   if (x.tipo === 'mesa') {
     const [mesa, ...nomes] = String(x.ref || '').split(' · ');
-    const temDet = ls.some(({ l }) => l.partir || (l.trocas || []).length || (l.troca || []).length || l.alergia);
+    const temDet = ls.some(({ l, notas }) => l.viagem || notas.length || l.partir || (l.trocas || []).length || (l.troca || []).length || l.alergia);
     return `<div class="dc mesa"><div class="dc-h"><span class="tag salao">salão</span><b class="dc-dest">${esc(mesa)}</b>${nomes.length ? `<span class="sub">${esc(nomes.join(' · '))}</span>` : ''}<span class="dc-min" data-min="${x.t}">${m} min</span></div>
       ${temDet ? `<div class="dc-conf">${ic('fact_check')} Confira os detalhes antes de levar</div>` : ''}
       ${x.parcial ? `<div class="dc-parte">${ic('timelapse')} Pode sair na frente · ${x.resta === 1 ? 'falta 1 item' : 'faltam ' + x.resta + ' itens'} na cozinha</div>` : Object.keys(x.cards[0].saidas || {}).length ? `<div class="dc-parte">${ic('done_all')} O resto do pedido já foi para a mesa</div>` : ''}
@@ -3237,7 +3282,7 @@ function cardDesp(x) {
     ${acoesDesp(x)}<button class="dc-ok" data-a="despOk" data-id="${esc(x.id)}">✓ PACOTE PRONTO</button></div>`;
 }
 // v30 (etapas 3.2 e 3.3): notas dos cards no despacho e os botões de corrigir (nota, item que faltou, voltar à cozinha)
-const notasDesp = x => x.cards.flatMap(c => c.notas || []).map(n => `<div class="knota dc-nota">${ic('campaign')} ${esc(n.txt)}</div>`).join('');
+const notasDesp = x => x.cards.flatMap(c => (c.notas || []).filter(n => !n.u)).map(n => `<div class="knota dc-nota">${ic('campaign')} ${esc(n.txt)}</div>`).join('');
 function acoesDesp(x) { const c0 = x.cards.find(c => c.setor === 'cozinha') || x.cards[0]; if (!c0) return '';
   return `<div class="dc-acoes"><button class="bt-tv" data-a="notaCard" data-id="${c0.id}">${ic('edit_note')} Nota</button><button class="bt-tv" data-a="addFaltou" data-id="${c0.id}">${ic('playlist_add')} Item que faltou</button><button class="bt-tv" data-a="despVolta" data-id="${esc(x.id)}" title="Foi para o despacho sem querer">${ic('undo')} Voltar à cozinha</button></div>`; }
 function htmlSaidos() { const l = saidosRecentes(); if (!l.length) return '';
@@ -3309,24 +3354,31 @@ A.fecharReceita = () => { RECEITA_TV = null; LS.set('st-receita-tv', null); rend
 // ================= nota da base no card da cozinha (v22, JP 26/11/2026) =================
 // "Interferir no painel da cozinha pela base": na aba Cozinha da base, cada card ganha o botão Nota; o texto aparece
 // no card da TV em destaque azul. Dá para tirar a nota depois.
+// v50 (JP, 12/12/2026): "a informação sem picles com rúcula era pro FUT: me deixa selecionar qual produto quero alterar"
 A.notaCard = d => {
-  F.notaTxt = '';
+  F.notaTxt = ''; let alvo = d.u ? d.u + '|0' : '';
+  const linhasDe = c => (c.blocos || []).flatMap(b => (b.linhas || []).map((l, li) => ({ k: b.item + '|' + li, u: b.item, li, nome: l.ab || l.nome }))).filter(x => x.u);
   abrirModal({ foco: 'notaTxt', render: () => { const c = S.cards.find(x => x.id === d.id); if (!c) return '<div class="vazio">O card saiu da fila.</div><button class="bt bloco" data-a="fecharModal">OK</button>';
       return `<div class="entre"><h2>${ic('campaign')} Nota para a cozinha · ${esc(c.ref)}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
-        <p class="sub">O texto aparece no card da TV, em destaque.</p>
-        ${(c.notas || []).map((n, i) => `<div class="entre knota-l"><span>${esc(n.txt)} <span class="sub">${esc(n.quem)} · ${hora(n.t)}</span></span><button class="bt-ic" data-a="tiraNota" data-i="${i}">${ic('delete')}</button></div>`).join('')}
+        ${(ls => ls.length > 1 ? `<div class="secao-t" style="margin-top:4px">Para qual produto?</div><div class="chips"><button class="chip ${alvo ? '' : 'on'}" data-a="notaAlvo" data-c="">Pedido todo</button>${ls.map(x => `<button class="chip ${alvo === x.k ? 'on' : ''}" data-a="notaAlvo" data-c="${esc(x.k)}">${esc(x.nome)}</button>`).join('')}</div>` : '')(linhasDe(c))}
+        <p class="sub">O texto aparece no card da TV, em destaque${alvo ? ', embaixo do produto' : ''}.</p>
+        ${(c.notas || []).map((n, i) => `<div class="entre knota-l"><span>${n.prod ? `<b>${esc(n.prod)}:</b> ` : ''}${esc(n.txt)} <span class="sub">${esc(n.quem)} · ${hora(n.t)}</span></span><button class="bt-ic" data-a="tiraNota" data-i="${i}">${ic('delete')}</button></div>`).join('')}
         <textarea id="notaTxt" class="inp" data-f="notaTxt" rows="3" placeholder="Ex.: caprichar no molho, sai junto com a mesa 3, cliente com pressa">${esc(F.notaTxt || '')}</textarea>
         <div class="linha" style="margin-top:10px"><span style="flex:1"></span><button class="bt" data-a="fecharModal">Fechar</button><button class="bt pri" data-a="ok">${ic('send')} Mandar para a TV</button></div>`; },
-    async ok() { const t = String(F.notaTxt || '').trim(); if (!t) { toast('Escreva a nota'); return; } F.notaTxt = ''; const n = { txt: t, quem: quem(), t: agora() }; await DB.mutate('cards', d.id, c => { if (!c) return undefined; c.notas = (c.notas || []).concat(n); return c; }); fecharModal(); toast('Nota na TV'); },
+    notaAlvo(dd) { alvo = dd.c || ''; pintarModal(); },
+    async ok() { const t = String(F.notaTxt || '').trim(); if (!t) { toast('Escreva a nota'); return; } F.notaTxt = ''; const n = { txt: t, quem: quem(), t: agora() };
+      const x = alvo && linhasDe(S.cards.find(y => y.id === d.id) || {}).find(y => y.k === alvo); if (x) Object.assign(n, { u: x.u, li: x.li, prod: x.nome }); await DB.mutate('cards', d.id, c => { if (!c) return undefined; c.notas = (c.notas || []).concat(n); return c; }); fecharModal(); toast('Nota na TV'); },
     async tiraNota(dd) { const i = +dd.i; await DB.mutate('cards', d.id, c => { if (!c) return undefined; c.notas = (c.notas || []).filter((x, k) => k !== i); return c; }); pintarModal(); } });
 };
 // ================= frituras em aberto (v20, JP 26/11/2026) =================
 // No rodapé da cozinha: tudo o que a fritura ainda precisa entregar, na ordem da fila, com o tempo de cada pedido.
 // Quem chega sabe o que falta; quem frita vê a fila. Some sozinho quando o prato é marcado FEITO.
-const FRIT = [['isca', 'shimeji', 'recheio de isca', 'recheios de isca'], ['iscaP', 'shimeji', 'porção de iscas', 'porções de iscas'], ['bacon', 'bakery_dining', 'bacon de shitake', 'bacons de shitake'], ['P', 'fastfood', 'fritas P', 'fritas P'], ['M', 'fastfood', 'fritas M', 'fritas M'], ['G', 'fastfood', 'fritas G', 'fritas G'], ['oniB', 'donut_large', 'onion no burguer', 'onions nos burguers'], ['oniP', 'donut_small', 'porção de onion', 'porções de onion']];
+// v50 (JP, 12/12/2026): "porção de shitake para hambúrguer ou para porção?": cada fritura diz para onde vai e, no pedido, de qual
+// produto é (XT, TÔSU).
+const FRIT = [['isca', 'shimeji', 'isca p/ burguer', 'iscas p/ burguer'], ['iscaP', 'shimeji', 'porção de iscas', 'porções de iscas'], ['bacon', 'bakery_dining', 'shitake p/ burguer', 'shitake p/ burguer'], ['baconP', 'bakery_dining', 'shitake p/ porção', 'shitake p/ porção'], ['P', 'fastfood', 'fritas P', 'fritas P'], ['M', 'fastfood', 'fritas M', 'fritas M'], ['G', 'fastfood', 'fritas G', 'fritas G'], ['oniB', 'donut_large', 'onion p/ burguer', 'onions p/ burguer'], ['oniP', 'donut_small', 'porção de onion', 'porções de onion']];
 function friturasDoCard(c) {
-  const r = {}; FRIT.forEach(([k]) => { r[k] = 0; }); r.meio = 0;
-  (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => { if (linhaFeita(c, bi, li)) return; const x = prodLinha(l); FRIT.forEach(([k]) => { r[k] += x[k] || 0; }); r.meio += x.meio || 0; }));
+  const r = {}; FRIT.forEach(([k]) => { r[k] = 0; }); r.meio = 0; r.de = {};
+  (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => { if (linhaFeita(c, bi, li)) return; const x = prodLinha(l); FRIT.forEach(([k]) => { if (!x[k]) return; r[k] += x[k]; const d = r.de[k] = r.de[k] || {}; const n = l.ab || l.nome; d[n] = (d[n] || 0) + 1; }); r.meio += x.meio || 0; }));
   return r;
 }
 // A fritura segue a demanda do painel: número = fritando; o que acabou de chegar vem no +N até o toque em ADICIONAR.
@@ -3342,7 +3394,7 @@ function telaFrituras(fila, compacta, solo) {
   const esperaH = espera.length ? `<div class="fr-espera recem">${ic('add_circle')}<b>Acabou de chegar</b>${espera.map(x => `<span class="fr-e">${esc(x.c.ref)}: ${FRIT.map(([k, , t1, tn]) => x.r[k] ? `${x.r[k]} ${x.r[k] === 1 ? t1 : tn}` : '').filter(Boolean).join(', ')}</span>`).join('')}<button class="tag espera-tag" data-a="levaTodos">ADICIONAR</button></div>` : '';
   const fila2 = lista.map((x, n) => { const t0 = cardInicio(x.c); const m = minDesde(t0);
     return `<div class="fr-p c-borda-${corCoz(m)}" data-cor="${t0}" data-pref="c-borda-"><div class="fr-ph"><span class="fr-n">${n + 1}</span><b>${esc(x.c.ref)}</b><span class="fr-min" data-min="${t0}">${m} min</span></div>
-      <div class="fr-its">${FRIT.map(([k, , t1, tn]) => x.r[k] ? `<span><b>${x.r[k]}</b> ${x.r[k] === 1 ? t1 : tn}</span>` : '').join('')}</div></div>`; }).join('');
+      <div class="fr-its">${FRIT.map(([k, , t1, tn]) => x.r[k] ? `<span><b>${x.r[k]}</b> ${x.r[k] === 1 ? t1 : tn}${['isca', 'bacon', 'baconP', 'oniB'].includes(k) ? ` <small class="fr-de">${esc(Object.entries(x.r.de[k] || {}).map(([n, q]) => (q > 1 ? q + '× ' : '') + n).join(', '))}</small>` : ''}</span>` : '').join('')}</div></div>`; }).join('');
   return `<div class="frituras${compacta ? ' compacta' : ''}${solo ? ' solo' : ''}">${head}${lista.length ? `<div class="fr-fila" data-rola="frituras">${fila2}</div>` : ''}${esperaH}</div>`;
 }
 function telaFeitosRecentes() {
@@ -4101,7 +4153,7 @@ A.verVenda = d => {
         <div class="total-linha forte"><span>Total da NFC-e</span><span>${R(v.total)}</span></div>
         <div class="secao-t">Como pagou</div>
         ${(v.pagamentos || []).map(p => `<div class="pg-nfce"><span class="pg-f"><b>${esc(p.forma)}</b><small>${esc(formaCurta(p.forma))}</small></span><span class="pg-h">${p.ts ? hora(p.ts) : ''}${p.por ? `<small>${esc(p.por)}</small>` : ''}${p.comprovante ? ` <button class="tag ok" data-a="verComp" data-c="${esc(p.comprovante)}">${ic('receipt')} comprovante</button>` : ''}</span><b class="pg-v">${R(p.valor)}</b></div>`).join('') || '<div class="sub">Sem pagamento registrado.</div>'}
-        ${v.cancelado ? '' : `<button class="bt bloco grande ${nt ? 'verde' : 'pri'}" style="margin-top:12px" data-a="notaFeita">${ic(nt ? 'task_alt' : 'receipt_long')} ${nt ? 'Nota lançada' : 'Marcar a nota como lançada'}</button>${nt ? `<p class="sub" style="text-align:center;margin:6px 0 0">marcada por ${esc(nt.por)} às ${hora(nt.em)} · toque de novo para desmarcar</p>` : ''}`}
+        ${v.cancelado ? '' : `<button class="bt bloco grande ${nt ? 'verde' : 'pri'}" style="margin-top:12px" data-a="notaFeita">${ic(nt ? 'task_alt' : 'receipt_long')} ${nt ? 'Nota lançada' : 'Marcar a nota como lançada'}</button>${nt ? `<p class="sub" style="text-align:center;margin:6px 0 0">marcada por ${esc(nt.por)} às ${hora(nt.em)} · toque de novo para desmarcar</p>` : ''}<div class="linha" style="margin-top:8px"><span class="sub" style="flex:1">Nº da NFC-e (opcional)</span><input id="nnf-${esc(v.id)}" class="inp" style="width:130px" inputmode="numeric" autocomplete="off" data-f="nnf-${esc(v.id)}" data-ch="notaNum" data-id="${esc(v.id)}" placeholder="número" value="${esc(F['nnf-' + v.id] != null ? F['nnf-' + v.id] : ((nt || {}).num || ''))}"></div>`}
         <div class="linha" style="margin-top:12px"><button class="bt" data-a="vizinha" data-c="-1" ${i > 0 ? '' : 'disabled'}>${ic('chevron_left')} Anterior</button><span style="flex:1;text-align:center" class="sub">${i + 1} de ${lista.length}</span><button class="bt" data-a="vizinha" data-c="1" ${i < lista.length - 1 ? '' : 'disabled'}>Próxima ${ic('chevron_right')}</button></div>`;
     },
     vizinha(dd) { const l = S.vendas; const i = l.findIndex(x => x.id === cur) + (+dd.c); if (l[i]) { cur = l[i].id; pintarModal(); } },
@@ -4143,6 +4195,7 @@ function telaNoite() {
       <select class="inp" style="width:auto;max-width:100%" data-ch="verNoite">${(noiteAberta() ? [n.id] : ['sem-noite']).concat((cfg().noites || []).map(x => x.id)).filter((id, i, a) => id && a.indexOf(id) === i).map(id => `<option ${id === S.ui.noiteVer ? 'selected' : ''} value="${id}">${esc(rotNoiteId(id))}${noiteAberta() && id === n.id ? ' · atual' : ''}</option>`).join('')}</select></div>
       <div class="linha" style="margin-top:8px"><button class="bt" data-a="imprimir">${ic('print')} Imprimir / PDF</button><button class="bt" data-a="csv">${ic('download')} Planilha (CSV)</button><button class="bt" data-a="fiscalExportar" title="Toda terça: a semana de quarta a segunda">${ic('outbox')} Semana para o fiscal</button><button class="bt" data-a="rkDiaAnos">${ic('stacked_line_chart')} Este dia nos anos</button><button class="bt-link" style="margin-left:auto" data-a="relTodas">${REL_CX.every(k => (S.ui.relCx || {})[k]) ? 'fechar todas' : 'abrir todas'}</button></div></div>
     <div class="rel-lista">
+    ${telaFecho()}
     ${caixaRel('numeros', 'monitoring', 'Números da noite', `${R(tot)} · ${nl.total} venda${nl.total === 1 ? '' : 's'}`, `<div class="kpis" style="margin:0"><div class="kpi"><div class="v">${R(tot)}</div><div class="l">Total para NFC-e (com 10%)</div></div><div class="kpi"><div class="v">${nl.total}</div><div class="l">Vendas fechadas</div></div><div class="kpi"><div class="v">${R(dez)}</div><div class="l">10% incluído</div></div>${descs.length ? `<div class="kpi" style="border-color:var(--laranja)"><div class="v" style="color:var(--laranja)">−${R(totDesc)}</div><div class="l">${descs.length} desconto${descs.length > 1 ? 's' : ''} nas contas (pelo cardápio)</div></div>` : ''}
       ${Object.entries(canais).map(([k, v]) => `<div class="kpi"><div class="v">${R(v)}</div><div class="l">${k === 'salao' ? 'Salão' : k === 'ifood' ? 'iFood (pelo cardápio)' : 'WhatsApp'}</div></div>`).join('')}
       ${Object.entries(formas).map(([k, v]) => `<div class="kpi"><div class="v">${R(v)}</div><div class="l">${esc(k)}</div></div>`).join('')}</div>
@@ -4161,7 +4214,7 @@ function telaNoite() {
 // --- caixas do relatório (ETAPA 3, JP 29/11/2026): título sempre à vista, conteúdo no toque. O que está aberto mora em
 // S.ui.relCx (a tela repinta a cada venda nova e a caixa aberta continua aberta). O corpo vai sempre no HTML, escondido,
 // para o Imprimir / PDF sair com tudo.
-const REL_CX = ['numeros', 'vendas', 'mes', 'ranking', 'comparativo', 'ia', 'consumo', 'garcons', 'pix', 'ocorr', 'regras'];
+const REL_CX = ['fecho', 'numeros', 'vendas', 'mes', 'ranking', 'comparativo', 'ia', 'consumo', 'garcons', 'pix', 'ocorr', 'regras'];
 function caixaRel(k, icone, titulo, resumo, corpo, cls) {
   const ab = !!(S.ui.relCx || {})[k];
   return `<section class="rel-cx ${ab ? 'aberta' : ''} ${cls || ''}"><button class="rel-cx-t" data-a="relCx" data-c="${k}" aria-expanded="${ab}"><span class="ms rel-cx-ic">${icone}</span><span class="rel-cx-nome">${titulo}</span>${resumo ? `<span class="rel-cx-res">${resumo}</span>` : ''}<span class="ms rel-cx-seta">expand_more</span></button><div class="rel-cx-corpo">${corpo}</div></section>`;
@@ -4700,8 +4753,8 @@ function pagamentosDaNoite() {
 function chavePg(p) { return p.venda + ':' + p.i; }
 function descontosDaNoite() { const out = []; S.vendas.forEach(v => (v.descontos || []).forEach(x => out.push(Object.assign({ ref: v.ref, nomes: v.nomes || [] }, x)))); return out.sort((a, b) => (a.ts || 0) - (b.ts || 0)); }
 // helpers da conferência (fora da tela para a janela de cada garçom usar os mesmos)
-function numConf(k) { const cf = S.conf || {}; const v = parseFloat(String((cf.valores || {})[k] == null ? '' : cf.valores[k]).replace(',', '.')); return isNaN(v) ? null : v; }
-function inputConf(k, ph, st) { const cf = S.conf || {}; const fk = 'cv-' + k.replace(/[^\w]/g, '_'); const v = F[fk] != null ? F[fk] : ((cf.valores || {})[k] || ''); return `<input id="${fk}" class="inp" style="${st}" inputmode="decimal" placeholder="${esc(ph)}" data-f="${fk}" data-ch="confV" data-k="${esc(k)}" value="${esc(v)}">`; }
+function numConf(k) { const cf = S.conf || {}; return valBR((cf.valores || {})[k]); }
+function inputConf(k, ph, st) { const cf = S.conf || {}; const fk = 'cv-' + noiteRel() + '-' + k.replace(/[^\w]/g, '_'); const v = F[fk] != null ? F[fk] : ((cf.valores || {})[k] || ''); return `<input id="${fk}" class="inp" style="${st}" inputmode="decimal" placeholder="${esc(ph)}" data-f="${fk}" data-ch="confV" data-k="${esc(k)}" value="${esc(v)}">`; }
 const difConf = (real, sist) => real == null ? '<span class="tag cinza">a conferir</span>' : Math.abs(real - sist) < 0.01 ? '<span class="tag ok">bateu ✓</span>' : `<span class="tag" style="background:var(--vermelho-cl);color:var(--vermelho)">diferença ${R(real - sist)}</span>`;
 // por garçom: o que cada um recebeu e o que acende alerta
 function porGarcom() {
@@ -4807,7 +4860,7 @@ A.imprimir = () => window.print();
 A.csv = () => {
   const id = S.ui.noiteVer || noiteId(); const d = dataBR(inicioDaNoite(id)); const n2 = v => (+v || 0).toFixed(2).replace('.', ',');
   const pgs = pagamentosDaNoite(); const pix = pgs.filter(p => /PIX/.test(p.forma)); const maq = f => r2(pgs.filter(p => p.canal === 'salao' && p.forma === f).reduce((s, p) => s + p.valor, 0));
-  const linhas = [
+  const linhas = csvResumo(id, d, n2).concat([
     ['ORIENTAÇÃO AO FISCAL (Seu Trem · noite de ' + d + ')'],
     ['1. Confira cada PIX da seção "PIX da noite" no extrato do Itaú, pela hora e pelo valor. PIX que não aparece no extrato foi recebido fora da conta da casa.'],
     ['2. Confira o crédito, o débito e o voucher da seção "Maquininha" com o relatório da maquininha do dia. Voucher (vale-refeição e outros): a taxa e o dia em que o dinheiro cai são da operadora do vale.'],
@@ -4817,9 +4870,10 @@ A.csv = () => {
     ['6. No fechamento (no Claude), aponte a JP toda divergência encontrada, com valor e hora.'],
     ['7. Lista de compras: confira cada mercado contra a nota (previsto e gasto real) e atenda à seção "O que o sistema precisa receber do fiscal", no fim deste arquivo.'],
     [],
-    ['VENDAS'], ['noite', 'hora', 'canal', 'marca', 'venda', 'pessoas', 'itens', 'subtotal', '10%', 'frete', 'total_nfce', 'como pagou', 'pagamentos (detalhe)']
-  ];
-  S.vendas.forEach(v => linhas.push([v.noiteId, hora(v.fechadaEm), v.canal, v.marca, v.ref, (v.nomes || []).join(', '), itensAgrupados(v.itens).map(g => g.q + 'x ' + g.i.nome + ' ' + n2(g.i.preco) + (g.i.descPct ? ' (desconto ' + (g.i.descFixo != null ? 'R$ ' + n2(g.i.descFixo) : pctTxt(g.i.descPct)) + ' de ' + n2(g.i.cheio) + ')' : '')).join(' | '), n2(v.subtotal), n2(v.dez), n2(v.frete), n2(v.total), v.cancelado ? 'cancelada' : pagCurto(v), (v.pagamentos || []).map(p => p.forma + ' ' + n2(p.valor) + (p.ts ? ' ' + hora(p.ts) : '') + (p.por ? ' (' + p.por + ')' : '')).join(' | ')]));
+    ['VENDAS'], ['noite', 'hora', 'canal', 'marca', 'venda', 'pessoas', 'itens', 'subtotal', '10%', 'frete', 'total_nfce', 'como pagou', 'pagamentos (detalhe)', 'NFC-e lançada', 'nº da NFC-e']
+  ]);
+  const nts = (S.conf || {}).notas || {};
+  S.vendas.forEach(v => linhas.push([v.noiteId, hora(v.fechadaEm), v.canal, v.marca, v.ref, (v.nomes || []).join(', '), itensAgrupados(v.itens).map(g => g.q + 'x ' + g.i.nome + ' ' + n2(g.i.preco) + (g.i.descPct ? ' (desconto ' + (g.i.descFixo != null ? 'R$ ' + n2(g.i.descFixo) : pctTxt(g.i.descPct)) + ' de ' + n2(g.i.cheio) + ')' : '')).join(' | '), n2(v.subtotal), n2(v.dez), n2(v.frete), n2(v.total), v.cancelado ? 'cancelada' : pagCurto(v), (v.pagamentos || []).map(p => p.forma + ' ' + n2(p.valor) + (p.ts ? ' ' + hora(p.ts) : '') + (p.por ? ' (' + p.por + ')' : '')).join(' | '), v.cancelado ? '' : nts[v.id] ? 'sim' : 'não', (nts[v.id] || {}).num || '']));
   const ci = (S.consumo || []).filter(c => !c.apagado); const dsc = descontosDaNoite();
   linhas.push([], ['CONSUMO INTERNO, CORTESIAS, BONIFICAÇÕES, DESCONTOS E PERDAS (não é venda; custo no fiscal)'], ['data', 'item', 'quantidade', 'para quem', 'tipo', 'observação']);
   ci.forEach(c => linhas.push([d, c.item, String(c.qtd), paraQuem(c), c.tipo, obsConsumo(c)]));
@@ -4841,6 +4895,7 @@ A.csv = () => {
   Object.entries(din).forEach(([k, v]) => linhas.push([k, n2(v), cfv['din:' + k] || 'não digitado']));
   if (!Object.keys(din).length) linhas.push(['nenhum pagamento em dinheiro']);
   linhas.push(...lcLinhasFiscal(inicioDaNoite(id)));
+  linhas.push(...csvFecho(n2)); // v50: as seções novas vêm depois das que já existiam
   const csv = '﻿' + linhas.map(l => l.map(x => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"').join(';')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'Relatorio da noite ' + (S.ui.noiteVer || noiteId()) + '.csv'; a.click();
 };
@@ -5013,8 +5068,9 @@ function vendaDoPedido(p, nid) {
 async function executarVirada(M, pe) {
   const { modo, O } = M; const t = agora();
   const N = modo === 'iniciar' ? Object.assign(novaNoiteObj(), { dia: M.dN, por: pe.nome }) : modo === 'resolver' ? M.N : null;
-  if (N && modo === 'iniciar') N.id = M.dN + '-' + N.id.slice(-4);
+  if (N && modo === 'iniciar') { N.id = M.dN + '-' + N.id.slice(-4); const u = (cfg().noites || [])[0]; N.seqIni = !O && u && u.seqFim != null ? u.seqFim : +cfg().seqPedido || 0; }
   const ops = []; const nids = new Set(); let nAr = 0, nFica = 0;
+  await guardarPedidos(M, N); // v50: o relatório mostra a sequência inteira dos pedidos, mesmo os que saem da trilha
   // 1. mesas: a escolha vai para a mesa (e para as juntas); a venda sai na noite marcada quando a mesa fechar
   for (const r of M.mesas) {
     const alvo = N && M.esc['m:' + r.id] ? N.id : (ehNoiteReal(r.noiteId) ? r.noiteId : (O ? O.id : noiteDeArquivo(M, null, r.abertaEm)));
@@ -5049,12 +5105,14 @@ async function executarVirada(M, pe) {
   // 5. a noite que fecha: ranking (com as vendas já no lugar) e a lista das noites; a nova vira a atual
   if (O) { const vsO = await lerComPrazo('vendas', ['noiteId', O.id]); if (vsO) DB.set('ranking', O.id, rankDoc(O.id, vsO)).catch(e => console.warn('ranking', e)); } // sem leitura, o rankEmDia monta depois
   if (modo !== 'resolver') {
-    const fim = { id: O && O.id, inicio: O && O.inicio, dia: O ? diaDaNoite(O) : '', fim: t, fechouPor: pe.nome, prod };
+    const fim = { id: O && O.id, inicio: O && O.inicio, dia: O ? diaDaNoite(O) : '', fim: t, fechouPor: pe.nome, prod, seqIni: O && O.seqIni != null ? O.seqIni : null, seqFim: +cfg().seqPedido || 0 };
     await DB.mutate('config', 'main', c => { if (!c) return undefined; if (fim.id && c.noite && c.noite.id === fim.id) c.noites = [fim].concat((c.noites || []).filter(x => x.id !== fim.id)).slice(0, 60); c.noite = N || null; return c; });
   }
   S.ui.noiteVer = N ? N.id : (O ? O.id : S.ui.noiteVer); assinarVendas(S.ui.noiteVer); assinarConsumo(S.ui.noiteVer); salvarUI();
   refazRank([...nids].filter(id => id !== (O && O.id) && id !== (N && N.id)));
   const extra = (nFica ? ` · ${nFica} na noite de hoje` : '') + (nAr ? ` · ${nAr} pedido(s) arquivado(s)` : '');
+  // v50: fechou a noite, abre a conferência do caixa (só aqui o sistema pergunta alguma coisa)
+  if (modo === 'fechar') { S.ui.aba = 'noite'; S.ui.relCx = { fecho: true }; salvarUI(); setTimeout(() => { const e = $('.rel-cx.fecho'); if (e) e.scrollIntoView({ block: 'start' }); }, 700); }
   toast(modo === 'iniciar' ? `Noite de ${rotDia(M.dN)} iniciada por ${pe.nome}${extra}. Mande o link novo aos garçons.` : modo === 'fechar' ? `Noite de ${rotDia(diaDaNoite(O))} fechada por ${pe.nome}${extra}.` : `Pedidos resolvidos${extra}.`);
   render();
 }
@@ -5067,6 +5125,202 @@ A.fecharNoite = async () => { if (!noiteAberta()) { toast('Nenhuma noite aberta.
 A.resolverPedidos = async () => { if (!noiteAberta()) return; modalVirada(await dadosVirada('resolver')); };
 A.novaNoite = () => A.iniciarNoite(); // nome antigo (v30)
 
+// ================= fechar o caixa (v50, prompt do fiscal de 13/12/2026) =================
+// "O relatório da noite fecha o caixa sozinho." Uma caixa só, no alto do relatório, que abre sozinha ao Fechar noite:
+// pedidos do WhatsApp em sequência (quanto entrou, em que conta, de quem), maquininha, gaveta, saídas e compras. Nada
+// disso aparece durante o atendimento. Tudo grava na conferência da noite (conferencias/<noite>):
+// wa = { número: recebido, conta, hora, pagador, motivo } · movs = saídas e compras · pedidos = registro guardado na virada.
+const CONTAS_CX = ['Itaú', 'Nubank', 'InfinitePay'];
+const MOT_DIF = ['Entrega', 'Gorjeta', 'Item a mais', 'Pagou a menos', 'Outro'];
+const TIPOS_MOV = [['retirada', 'Retirada da gaveta'], ['compra', 'Dinheiro para compras'], ['gasto', 'Gasto do plantão'], ['estorno', 'Estorno ao cliente'], ['troco', 'Troco por PIX']];
+const rotMov = t => (TIPOS_MOV.find(x => x[0] === t) || [0, t])[1];
+const noiteRel = () => S.ui.noiteVer || noiteId();
+const sinalR = v => (v > 0 ? '+' : '−') + ' ' + R(Math.abs(v));
+// número digitado: 89 · 89,90 · 89.90 · 1.260,70 · 1.260
+function valBR(v) {
+  let t = String(v == null ? '' : v).replace(/[^\d.,-]/g, ''); if (!t) return null;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+  const n = parseFloat(t); return isNaN(n) ? null : r2(n);
+}
+// um pedido da trilha resumido: o que o relatório precisa, mesmo depois que ele sai da trilha
+function resumoPed(d) {
+  const pg = d.pg || {}, pago = !!pg.confirmado; let sit, motivo = '';
+  if (d.status === 'cancelado') { sit = 'cancelado'; motivo = [d.motivoCancel, d.canceladoPor ? 'autorizou ' + d.canceladoPor : ''].filter(Boolean).join(' · '); }
+  else if (d.status === 'mesa') { sit = 'virou mesa'; motivo = 'consumo no local' + (d.mesa ? ': ' + rotuloMesa(d.mesa) : ''); }
+  else if (['despachado', 'fim'].includes(d.status)) { sit = 'despachado'; if (!pago) motivo = 'saiu sem o Pago marcado'; }
+  else sit = pago ? 'pago, não despachado' : 'sem pagamento';
+  return { num: +d.num, ts: d.ts || null, cliente: (d.cliente || {}).nome || '', itens: itensValidos(d.itens || []).map(i => i.nome).join(' | '), valor: subtotal(d.itens || []), frete: d.frete || 0, sit, motivo, pagoEm: pago ? pg.em || null : null, pagoPor: pago ? pg.por || '' : '' };
+}
+// antes de qualquer pedido sair da trilha (virada), a noite dele guarda número, cliente, valor e situação
+async function guardarPedidos(M, N) {
+  const reg = {}; const ids = new Set(M.silencio.concat(M.peds.map(p => p.id)));
+  S.delivery.filter(d => ids.has(d.id) && +d.num > 0).forEach(d => {
+    const segue = !!M.esc['p:' + d.id]; if (segue && !ehNoiteReal(d.noiteId)) return;
+    const nid = ehNoiteReal(d.noiteId) ? d.noiteId : noiteDeArquivo(M, d.noiteId, d.ts); if (nid === 'sem-noite' || (N && nid === N.id && segue)) return;
+    const x = resumoPed(d); if (segue) { x.sit = 'seguiu aberto'; x.motivo = 'passou para a noite seguinte'; }
+    (reg[nid] = reg[nid] || {})[x.num] = x;
+  });
+  for (const nid of Object.keys(reg)) await DB.mutate('conferencias', nid, c => { c = c || { noiteId: nid, valores: {}, pix: {} }; c.pedidos = Object.assign({}, c.pedidos, reg[nid]); return c; });
+}
+// todos os números da noite, em ordem: o registro guardado, as mesas que nasceram de um pedido, a trilha e as vendas
+function pedidosDaNoite() {
+  const id = noiteRel(), m = {};
+  const poe = x => { if (!(x.num > 0)) return; const a = m[x.num] = m[x.num] || {}; Object.keys(x).forEach(k => { if (x[k] != null && (x[k] !== '' || a[k] == null)) a[k] = x[k]; }); };
+  Object.values((S.conf || {}).pedidos || {}).forEach(poe);
+  const daMesa = (log, ref, nomes, aberta) => (log || []).forEach(l => {
+    const q = /recebeu o pedido #(\d+) do WhatsApp[^,]*(, já pago: R\$\s*([\d.,]+))?/.exec(l.o || ''); if (!q) return; const a = m[q[1]] || {};
+    poe({ num: +q[1], ts: a.ts || l.t, cliente: a.cliente || (nomes || [])[0], sit: 'virou mesa', motivo: 'consumo no local: ' + ref + (aberta ? ' (ainda aberta)' : ''), pagoMesa: q[3] ? valBR(q[3]) : null });
+  });
+  S.vendas.filter(v => v.canal === 'salao').forEach(v => daMesa(v.log, v.ref, v.nomes));
+  if (id === noiteId()) Object.values(S.mesas).forEach(x => daMesa(x.log, x.label || rotuloMesa(x.id), x.nomes, true));
+  S.delivery.filter(d => d.noiteId === id).forEach(d => { const x = resumoPed(d); if (x.sit === 'virou mesa' && (m[x.num] || {}).motivo) x.motivo = ''; poe(x); });
+  S.vendas.filter(v => v.canal === 'whatsapp').forEach(v => {
+    const q = /^Pedido (\d+)\s*·?\s*(.*)$/.exec(v.ref || ''); if (!q) return; const num = +q[1], pg = (v.pagamentos || [])[0] || {};
+    const cs = v.cancelados || [], c0 = cs[0] || {}, soma = r2(cs.reduce((s, c) => s + (c.valor || 0), 0));
+    if (v.naoPago) poe({ num, ts: v.abertaEm, cliente: q[2].replace(' (NÃO PAGO)', ''), sit: 'sem pagamento', motivo: 'arquivado ao virar a noite', itens: cs.map(c => c.nome).join(' | '), valor: soma });
+    else if (v.cancelado) poe({ num, ts: v.abertaEm, cliente: q[2].replace(' (CANCELADO)', ''), sit: 'cancelado', motivo: [c0.motivo, c0.autorizou ? 'autorizou ' + c0.autorizou : ''].filter(Boolean).join(' · '), itens: cs.map(c => c.nome).join(' | '), valor: soma });
+    else poe({ num, ts: v.abertaEm, cliente: q[2], itens: (v.itens || []).map(i => i.nome).join(' | '), sit: v.semDespacho ? 'pago, não despachado' : 'despachado', motivo: v.semDespacho ? 'arquivado ao virar a noite' : '', valor: v.subtotal, frete: v.frete || 0, pagoEm: pg.ts, pagoPor: pg.por, venda: v.id });
+  });
+  // número pulado vira aviso: do primeiro ao último da noite (a faixa fica guardada na noite desde a v50)
+  const ns = Object.keys(m).map(Number), o = objNoite(id) || {}, aberta = id === noiteId() && noiteAberta();
+  const a = o.seqIni != null ? o.seqIni + 1 : ns.length ? Math.min(...ns) : null;
+  const z = o.seqFim != null && a != null ? Math.max(o.seqFim, ...ns) : o.seqIni != null && aberta ? +cfg().seqPedido || 0 : ns.length ? Math.max(...ns) : null;
+  if (a != null && z != null && z - a < 300) for (let n = a; n <= z; n++) if (!m[n]) m[n] = { num: n, sit: 'sem registro', motivo: 'o número foi gerado e o pedido não está nesta noite: procure a conversa no WhatsApp' };
+  return Object.values(m).sort((x, y) => x.num - y.num).map(x => {
+    const w = ((S.conf || {}).wa || {})[x.num] || {}; const semPg = ['cancelado', 'sem pagamento', 'sem registro', 'seguiu aberto'].includes(x.sit);
+    const cobra = !semPg && (x.sit !== 'virou mesa' || !!x.pagoMesa || !!x.pagoEm);
+    const totalC = x.sit === 'virou mesa' && x.pagoMesa ? x.pagoMesa : r2((x.valor || 0) + (x.frete || 0)); const rec = valBR(w.recebido);
+    return Object.assign(x, { w, cobra, totalC, rec, dif: rec == null ? null : r2(rec - totalC) });
+  });
+}
+const movsDaNoite = () => ((S.conf || {}).movs || []).filter(x => !x.apagado);
+const somaPg = forma => r2(pagamentosDaNoite().filter(p => p.canal === 'salao' && p.forma === forma).reduce((s, p) => s + p.valor, 0));
+// gaveta: tinha ao abrir + entrou em dinheiro − saiu + voltou das compras = deveria ter
+function gavetaDaNoite() {
+  const abriu = numConf('gav:abriu'), contado = numConf('gav:contado'), entrou = somaPg('Dinheiro');
+  const ms = movsDaNoite().filter(x => x.conta === 'Gaveta'); const saiu = r2(ms.reduce((s, x) => s + (x.valor || 0), 0)), voltou = r2(ms.reduce((s, x) => s + (valBR(x.voltou) || 0), 0));
+  const esperado = abriu == null ? null : r2(abriu + entrou - saiu + voltou);
+  return { abriu, contado, entrou, saiu, voltou, esperado, dif: esperado == null || contado == null ? null : r2(contado - esperado), usa: !!(entrou || saiu || abriu != null || contado != null) };
+}
+const maquininha = () => ['Crédito', 'Débito', 'Voucher'].map(k => { const sis = somaPg(k), rede = numConf('maq:' + k); return { k, sis, rede, dif: rede == null ? null : r2(rede - sis) }; });
+// o que ficou em aberto: a mesma lista na tela e no alto do CSV
+function abertosDaNoite(ps) {
+  const out = []; const nums = l => l.map(p => '#' + p.num).join(', '); const soma = l => R(r2(l.reduce((s, p) => s + p.totalC, 0)));
+  const poe = (l, t, f) => { if (l.length) out.push(t + ': ' + (f ? f(l) : nums(l))); };
+  if (noiteAberta() && noiteRel() === noiteId()) out.push('A noite ainda está aberta: os números podem mudar');
+  poe(ps.filter(p => p.sit === 'pago, não despachado' && !p.venda), 'Pago e ainda fora das vendas (toque em Despachado ou feche a noite)', l => nums(l) + ' · ' + soma(l));
+  poe(ps.filter(p => p.sit === 'sem registro'), 'Número sem pedido gravado');
+  poe(ps.filter(p => p.sit === 'despachado' && !p.pagoEm), 'Despachado sem o Pago marcado');
+  poe(ps.filter(p => p.cobra && p.rec == null), 'WhatsApp, falta dizer quanto entrou');
+  poe(ps.filter(p => p.cobra && p.rec && !p.w.conta), 'WhatsApp, falta dizer em que conta caiu');
+  poe(ps.filter(p => p.cobra && p.rec === 0), 'WhatsApp, o dinheiro não entrou', l => nums(l) + ' · ' + soma(l));
+  poe(ps.filter(p => p.cobra && p.rec && Math.abs(p.dif) >= 0.01 && !p.w.motivo), 'WhatsApp, valor diferente sem motivo', l => l.map(p => '#' + p.num + ' (' + sinalR(p.dif) + ')').join(', '));
+  maquininha().forEach(x => { if (x.rede == null) { if (x.sis) out.push('Maquininha, falta digitar o total da Rede: ' + x.k.toLowerCase()); } else if (Math.abs(x.dif) >= 0.01) out.push('Maquininha, ' + x.k.toLowerCase() + ': Rede ' + R(x.rede) + ', sistema ' + R(x.sis) + ', diferença ' + sinalR(x.dif)); });
+  const g = gavetaDaNoite();
+  if (g.usa) { if (g.abriu == null || g.contado == null) out.push('Gaveta, falta digitar: ' + [g.abriu == null ? 'quanto tinha ao abrir' : '', g.contado == null ? 'quanto ficou' : ''].filter(Boolean).join(' e ')); else if (Math.abs(g.dif) >= 0.01) out.push('Gaveta, diferença ' + sinalR(g.dif)); }
+  poe(movsDaNoite().filter(x => x.tipo === 'compra' && (valBR(x.gastou) == null || !x.foto)), 'Compras, falta a notinha ou o valor gasto', l => l.map(x => (x.quem || '?') + ' ' + R(x.valor)).join(', '));
+  const nl = notasLancadas(S.vendas); if (nl.total > nl.feitas) out.push('NFC-e por lançar: ' + (nl.total - nl.feitas) + ' de ' + nl.total);
+  poe(pagamentosDaNoite().filter(p => /PIX/.test(p.forma) && p.canal === 'salao' && !p.comprovante), 'PIX do salão sem foto', l => l.map(p => p.ref + ' ' + R(p.valor)).join(', '));
+  return out;
+}
+function campoWa(n, k, ph, extra) { const fk = 'wa-' + noiteRel() + '-' + n + '-' + k; const v = F[fk] != null ? F[fk] : ((((S.conf || {}).wa || {})[n] || {})[k] || ''); return `<input id="${fk}" class="inp" data-f="${fk}" data-ch="waV" data-n="${n}" data-k="${k}" autocomplete="off" placeholder="${esc(ph)}" value="${esc(v)}" ${extra || ''}>`; }
+function campoMov(x, k, ph) { const fk = 'mv-' + x.id + '-' + k; return `<input id="${fk}" class="inp" style="width:110px" inputmode="decimal" data-f="${fk}" data-ch="movV" data-id="${x.id}" data-k="${k}" autocomplete="off" placeholder="${esc(ph)}" value="${esc(F[fk] != null ? F[fk] : (x[k] || ''))}">`; }
+const difTag = d => d == null ? '<span class="tag cinza">a conferir</span>' : Math.abs(d) < 0.01 ? '<span class="tag ok">bateu ✓</span>' : `<span class="tag" style="background:var(--vermelho-cl);color:var(--vermelho)">${sinalR(d)}</span>`;
+function htmlPedWa(p) {
+  const cor = p.sit === 'despachado' ? 'ok' : p.sit === 'virou mesa' ? 'cinza' : 'aviso';
+  let h = `<div class="fx-p"><div class="entre"><span style="min-width:0"><b>#${p.num}</b> ${esc(p.cliente || '')} <span class="tag ${cor}">${esc(p.sit)}</span></span><b>${p.valor != null || p.pagoMesa ? R(p.totalC) : '—'}</b></div>`;
+  const sub = [p.motivo, p.frete ? 'itens ' + R(p.valor) + ' + frete ' + R(p.frete) : ''].filter(Boolean).join(' · '); if (sub) h += `<div class="sub">${esc(sub)}</div>`;
+  if (p.cobra) {
+    h += `<div class="linha">${campoWa(p.num, 'recebido', 'Entrou R$', 'inputmode="decimal" style="width:130px"')}${p.rec == null ? `<button class="bt ton" data-a="waIgual" data-c="${p.num}" data-v="${p.totalC}">${ic('check')} ${R(p.totalC)}</button><button class="bt" data-a="waIgual" data-c="${p.num}" data-v="0">Não entrou</button>` : difTag(p.dif)}</div>`;
+    if (p.rec && Math.abs(p.dif) >= 0.01) h += `<div class="chips"><span class="sub">Por quê?</span>${MOT_DIF.map(x => `<button class="chip ${p.w.motivo === x ? 'on' : ''}" data-a="waPoe" data-c="${p.num}" data-k="motivo" data-v="${x}">${x}</button>`).join('')}</div>`;
+    if (p.rec) h += `<div class="chips"><span class="sub">Caiu em</span>${CONTAS_CX.map(x => `<button class="chip ${p.w.conta === x ? 'on' : ''}" data-a="waPoe" data-c="${p.num}" data-k="conta" data-v="${x}">${x}</button>`).join('')}</div><div class="linha">${campoWa(p.num, 'hora', 'Hora', 'style="width:130px"')}${campoWa(p.num, 'pagador', 'Quem pagou', 'style="flex:1 1 150px;min-width:0"')}</div>`;
+  }
+  return h + '</div>';
+}
+function telaFecho() {
+  assinarFicha(); // o custo do consumo interno vai no CSV
+  const ps = pedidosDaNoite(), ab = abertosDaNoite(ps), g = gavetaDaNoite(), mv = movsDaNoite();
+  let h = ab.length ? `<div class="fx-ab"><b>Ficou em aberto</b>${ab.map(x => `<div>· ${esc(x)}</div>`).join('')}</div>` : `<div class="fx-ab ok">${ic('task_alt')} <b>Tudo conferido.</b> Baixe a Planilha (CSV) e mande ao fiscal.</div>`;
+  h += `<div class="fx-t">${ic('chat')} Pedidos do WhatsApp, um a um</div>${ps.map(htmlPedWa).join('') || '<p class="sub">Nenhum pedido do WhatsApp nesta noite.</p>'}`;
+  h += `<div class="fx-t">${ic('credit_card')} Maquininha</div><p class="sub" style="margin:0 0 4px">Digite o total do dia que a Rede mostra. Se sobra no crédito o que falta no débito, uma venda passou na função trocada.</p>`;
+  h += maquininha().map(x => `<div class="fx-g"><span><b>${x.k}</b><br><span class="sub">no sistema: ${R(x.sis)}</span></span>${inputConf('maq:' + x.k, 'na Rede', 'width:100%')}${difTag(x.dif)}</div>`).join('');
+  const l = (t, v) => `<div class="total-linha"><span>${t}</span><b>${v}</b></div>`;
+  h += `<div class="fx-t">${ic('payments')} Gaveta</div><div class="fx-g"><b>Tinha ao abrir</b>${inputConf('gav:abriu', 'R$', 'width:100%')}<span></span></div>${l('Entrou em dinheiro', R(g.entrou))}${l('Saiu', '− ' + R(g.saiu))}${g.voltou ? l('Voltou das compras', R(g.voltou)) : ''}${l('Deveria ter', g.esperado == null ? '—' : R(g.esperado))}<div class="fx-g"><b>Ficou (contado)</b>${inputConf('gav:contado', 'R$', 'width:100%')}${difTag(g.dif)}</div>`;
+  h += `<div class="entre" style="margin-top:18px"><div class="fx-t" style="margin:0">${ic('output')} Saídas e compras</div><button class="bt ton" data-a="movNovo">${ic('add')} Lançar</button></div><p class="sub" style="margin:4px 0 0">Retirada, gasto, estorno, troco por PIX e dinheiro para compras. Se quiser, lance durante a noite.</p>`;
+  h += mv.map(x => `<div class="fx-p"><div class="entre"><span style="min-width:0"><b>${esc(rotMov(x.tipo))}</b> ${esc(x.quem || '')}<br><span class="sub">${hora(x.ts)} · ${esc(x.conta)}${x.motivo ? ' · ' + esc(x.motivo) : ''}</span></span><span class="linha" style="margin:0;flex-wrap:nowrap"><b>${R(x.valor)}</b><button class="bt-ic" data-a="movTira" data-id="${x.id}" title="Apagar">${ic('delete')}</button></span></div>
+    <div class="linha">${x.tipo === 'compra' ? campoMov(x, 'gastou', 'Gastou') + campoMov(x, 'voltou', 'Voltou') : ''}${x.foto ? `<button class="tag ok" data-a="verComp" data-c="${esc(x.foto)}">${ic('receipt')} nota</button>` : `<label class="bt">${ic('photo_camera')} Foto da nota<input type="file" accept="image/*" data-ch="movFoto" data-id="${x.id}" style="display:none"></label>`}</div></div>`).join('');
+  return caixaRel('fecho', 'point_of_sale', 'Fechar o caixa', ab.length ? `<span style="color:var(--laranja)">${ab.length} em aberto</span>` : '<span class="tag ok">conferido</span>', h, 'fecho');
+}
+const gravaWa = (n, k, v) => salvarConf(c => { c.wa = Object.assign({}, c.wa); c.wa[n] = Object.assign({}, c.wa[n], { [k]: v }); });
+CH.waV = (el, d) => gravaWa(d.n, d.k, el.value.trim());
+A.waIgual = d => { F['wa-' + noiteRel() + '-' + d.c + '-recebido'] = null; return gravaWa(d.c, 'recebido', brN(+d.v)); };
+A.waPoe = d => { const a = (((S.conf || {}).wa || {})[d.c] || {})[d.k]; return gravaWa(d.c, d.k, a === d.v ? '' : d.v); };
+CH.notaNum = (el, d) => { const num = soDig(el.value), p = quem(), t = agora(); return salvarConf(c => { c.notas = Object.assign({}, c.notas); if (!c.notas[d.id] && !num) return; c.notas[d.id] = Object.assign({ por: p, em: t }, c.notas[d.id], { num }); }); };
+const mudaMov = (id, o) => salvarConf(c => { c.movs = (c.movs || []).map(x => x.id === id ? Object.assign({}, x, o) : x); });
+CH.movV = (el, d) => mudaMov(d.id, { [d.k]: el.value.trim() });
+async function fotoMov(x, arq) { const img = await reduzirFoto(arq); const cid = 'c' + uid(); await DB.set('comprovantes', cid, { id: cid, noiteId: noiteRel(), mesa: '', tipo: rotMov(x.tipo), ref: x.quem || rotMov(x.tipo), valor: x.valor, txid: '', por: quem(), ts: agora(), img }); return cid; }
+CH.movFoto = async (el, d) => {
+  const arq = el.files && el.files[0], x = movsDaNoite().find(y => y.id === d.id); if (!arq || !x) return;
+  toast('Guardando a foto…'); try { await mudaMov(d.id, { foto: await fotoMov(x, arq) }); toast('Foto da nota guardada'); } catch (e) { toast('A foto não foi: ' + msgErro(e)); }
+};
+A.movTira = d => { const x = movsDaNoite().find(y => y.id === d.id); if (x && confirm('Apagar ' + rotMov(x.tipo) + ' de ' + R(x.valor) + '?')) return mudaMov(d.id, { apagado: { por: quem(), em: agora() } }); };
+A.movNovo = () => {
+  const N = { tipo: null, conta: null, arq: null }; F.mvValor = ''; F.mvQuem = ''; F.mvMotivo = '';
+  abrirModal({ N,
+    render() {
+      const nomes = (cfg().pessoas || []).filter(x => x && x.nome).map(x => String(x.nome).split(' ').slice(0, 2).join(' ')).filter((n, i, a) => a.indexOf(n) === i);
+      return `<div class="entre"><h2 style="margin:0">Lançar saída</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+        <div class="chips" style="margin-top:10px">${TIPOS_MOV.map(([k, l]) => `<button class="chip ${N.tipo === k ? 'on' : ''}" data-a="mvTipo" data-c="${k}">${l}</button>`).join('')}</div>
+        <div class="secao-t">Valor</div><input id="mvValor" class="inp" data-f="mvValor" inputmode="decimal" autocomplete="off" placeholder="R$" value="${esc(F.mvValor)}">
+        <div class="secao-t">De onde saiu</div><div class="chips">${['Gaveta'].concat(CONTAS_CX).map(k => `<button class="chip ${N.conta === k ? 'on' : ''}" data-a="mvConta" data-c="${k}">${k}</button>`).join('')}</div>
+        <div class="secao-t">Com quem ficou ou para quem foi</div><div class="chips">${nomes.map(n => `<button class="chip ${F.mvQuem === n ? 'on' : ''}" data-a="mvNome" data-c="${esc(n)}">${esc(n)}</button>`).join('')}</div><input id="mvQuem" class="inp" style="margin-top:8px" data-f="mvQuem" autocomplete="off" placeholder="Nome" value="${esc(F.mvQuem)}">
+        <div class="secao-t">Motivo</div><input id="mvMotivo" class="inp" data-f="mvMotivo" autocomplete="off" placeholder="Ex.: gelo, troco da Mesa 2, pão" value="${esc(F.mvMotivo)}">
+        <div class="entre" style="margin-top:14px"><label class="bt">${ic(N.arq ? 'check' : 'photo_camera')} ${N.arq ? 'Foto pronta' : 'Foto da nota'}<input type="file" accept="image/*" data-ch="mvArq" style="display:none"></label><button class="bt pri" data-a="mvOk">${ic('check')} Lançar</button></div>`;
+    },
+    mvTipo(d) { N.tipo = d.c; if (d.c === 'retirada') N.conta = 'Gaveta'; pintarModal(); }, mvConta(d) { N.conta = d.c; pintarModal(); }, mvNome(d) { F.mvQuem = F.mvQuem === d.c ? '' : d.c; pintarModal(); },
+    async mvOk() {
+      const v = valBR(F.mvValor); const falta = [!N.tipo && 'o tipo', !(v > 0) && 'o valor', !N.conta && 'de onde saiu'].filter(Boolean);
+      if (falta.length) { toast('Falta ' + falta.join(', ')); return; } if (N.indo) return; N.indo = true;
+      const x = { id: 'mv' + uid(), ts: agora(), por: quem(), tipo: N.tipo, valor: v, conta: N.conta, quem: String(F.mvQuem || '').trim(), motivo: String(F.mvMotivo || '').trim() };
+      if (N.arq) { try { x.foto = await fotoMov(x, N.arq); } catch (e) { toast('A foto não foi: ' + msgErro(e)); } }
+      fecharModal(); await salvarConf(c => { c.movs = (c.movs || []).filter(y => y.id !== x.id).concat(x); }); toast('Lançado: ' + rotMov(x.tipo) + ' · ' + R(v));
+    }
+  });
+};
+CH.mvArq = el => { if (MODAL && MODAL.N) { MODAL.N.arq = el.files && el.files[0]; pintarModal(); } };
+// custo de um lançamento do consumo interno pela ficha técnica (só com a ficha completa)
+function custoConsumo(c) { if (!c.cod) return null; try { const x = calcFicha(c.cod); return x && x.completa && x.custo > 0 ? x.custo : null; } catch (e) { return null; } }
+// próximo dia útil depois do dia da noite (não conta feriado): quando a Rede costuma depositar
+function proxDiaUtil(dia) { if (!dia) return ''; let d = addDias(dia, 1); while ([0, 6].includes(new Date(d + 'T12:00:00').getDay())) d = addDias(d, 1); return diaBR(d); }
+function csvResumo(id, d, n2) {
+  const ps = pedidosDaNoite(), soma = l => r2(l.reduce((s, x) => s + x, 0)), aberta = noiteAberta() && id === noiteId(), util = proxDiaUtil(diaDaNoite(objNoite(id)) || diaComercial(inicioDaNoite(id)));
+  const L = [['RESUMO DA NOITE DE ' + d + (aberta ? ' (PARCIAL: a noite ainda está aberta)' : '')], ['baixado às ' + hora(agora()) + ' de ' + dataBR(agora())], [], ['total por canal', 'valor']];
+  [['salao', 'salão'], ['ifood', 'iFood (preço do cardápio)'], ['whatsapp', 'WhatsApp (itens, sem frete)']].forEach(([k, t]) => L.push([t, n2(soma(S.vendas.filter(v => v.canal === k).map(v => v.total || 0)))]));
+  L.push(['TOTAL', n2(soma(S.vendas.map(v => v.total || 0)))], [], ['total por forma de pagamento', 'valor']);
+  const fs = {}; pagamentosDaNoite().forEach(p => { fs[p.forma] = r2((fs[p.forma] || 0) + p.valor); }); Object.entries(fs).forEach(([k, v]) => L.push([k, n2(v)]));
+  L.push([], ['quanto deve cair', 'conta', 'valor', 'quando']);
+  L.push(['PIX do salão', 'Itaú', n2(soma(pagamentosDaNoite().filter(p => p.canal === 'salao' && /PIX/.test(p.forma)).map(p => p.valor))), 'na hora do pagamento']);
+  maquininha().forEach(x => { if (x.sis || x.rede) L.push([x.k + ' (Rede, ' + (x.rede != null ? 'total digitado' : 'total do sistema') + ')', 'Itaú', n2(x.rede != null ? x.rede : x.sis), x.k === 'Voucher' ? 'prazo e taxa da operadora do vale' : 'estimado para ' + util + ' (próximo dia útil, sem contar feriado), menos a taxa']); });
+  CONTAS_CX.forEach(c => { const v = soma(ps.filter(p => p.cobra && p.w.conta === c && p.rec).map(p => p.rec)); if (v) L.push(['WhatsApp recebido', c, n2(v), 'na hora do pagamento']); });
+  const sc = soma(ps.filter(p => p.cobra && (p.rec == null || (p.rec && !p.w.conta))).map(p => p.rec == null ? p.totalC : p.rec)); if (sc) L.push(['WhatsApp sem valor ou sem conta informada', 'a informar', n2(sc), '']);
+  const vi = soma(S.vendas.filter(v => v.canal === 'ifood').map(v => v.total || 0)); if (vi) L.push(['iFood (preço do cardápio, antes das taxas)', 'repasse do iFood', n2(vi), 'no repasse semanal, quarta']);
+  const g = gavetaDaNoite(); if (g.entrou) L.push(['Dinheiro', 'gaveta', n2(g.entrou), 'na hora']);
+  const ab = abertosDaNoite(ps); return L.concat([[], ['FICOU EM ABERTO']], ab.length ? ab.map(x => [x]) : [['nada em aberto']], [[]]);
+}
+function csvFecho(n2) {
+  const L = [], ou = v => v == null ? 'não digitado' : n2(v), tx = v => v == null ? '' : v, ps = pedidosDaNoite();
+  L.push([], ['PEDIDOS DO WHATSAPP (todos os números da noite, em sequência)'], ['pedido', 'hora', 'cliente', 'situação', 'motivo', 'itens', 'valor dos itens', 'frete cobrado', 'total cobrado', 'valor recebido', 'diferença', 'motivo da diferença', 'conta em que caiu', 'hora do pagamento (extrato)', 'marcado Pago às', 'quem pagou', 'está nas vendas']);
+  ps.forEach(p => { const sv = p.valor == null; L.push([String(p.num), p.ts ? hora(p.ts) : '', tx(p.cliente), p.sit, tx(p.motivo), tx(p.itens), sv ? '' : n2(p.valor), sv ? '' : n2(p.frete), sv && !p.pagoMesa ? '' : n2(p.totalC), p.cobra ? (p.rec == null ? 'não informado' : n2(p.rec)) : '', p.dif == null ? '' : n2(p.dif), p.w.motivo || '', p.w.conta || (p.cobra ? 'não informada' : ''), p.w.hora || '', p.pagoEm ? hora(p.pagoEm) + (p.pagoPor ? ' (' + p.pagoPor + ')' : '') : '', p.w.pagador || '', p.venda ? 'sim' : p.sit === 'virou mesa' ? 'sim, na mesa' : 'não']); });
+  if (!ps.length) L.push(['nenhum pedido do WhatsApp nesta noite']);
+  L.push([], ['CONFERÊNCIA DA MAQUININHA (total da Rede digitado ao fechar a noite)'], ['forma', 'no sistema', 'na Rede', 'diferença']); maquininha().forEach(x => L.push([x.k, n2(x.sis), ou(x.rede), x.dif == null ? '' : n2(x.dif)]));
+  const g = gavetaDaNoite(); L.push([], ['GAVETA'], ['tinha ao abrir', ou(g.abriu)], ['entrou em dinheiro', n2(g.entrou)], ['saiu', n2(g.saiu)], ['voltou das compras', n2(g.voltou)], ['deveria ter', g.esperado == null ? '' : n2(g.esperado)], ['ficou (contado)', ou(g.contado)], ['diferença', g.dif == null ? '' : n2(g.dif)]);
+  const mv = movsDaNoite(), sd = mv.filter(x => x.tipo !== 'compra'), cp = mv.filter(x => x.tipo === 'compra'), foto = x => x.foto ? 'sim (na base)' : 'não';
+  L.push([], ['SAÍDAS DA NOITE (retirada, gasto, estorno e troco por PIX)'], ['hora', 'tipo', 'valor', 'conta', 'quem', 'motivo', 'foto da nota', 'lançou']); sd.forEach(x => L.push([hora(x.ts), rotMov(x.tipo), n2(x.valor), x.conta, x.quem || '', x.motivo || '', foto(x), x.por || ''])); if (!sd.length) L.push(['nenhuma saída lançada']);
+  L.push([], ['DINHEIRO PARA COMPRAS'], ['hora', 'quem recebeu', 'quanto', 'conta', 'gastou', 'voltou', 'falta acertar', 'motivo', 'foto da nota', 'lançou']); cp.forEach(x => { const ga = valBR(x.gastou), vo = valBR(x.voltou); L.push([hora(x.ts), x.quem || '', n2(x.valor), x.conta, ga == null ? 'não informado' : n2(ga), vo == null ? '' : n2(vo), ga == null ? '' : n2(r2(x.valor - ga - (vo || 0)) || 0), x.motivo || '', foto(x), x.por || '']); }); if (!cp.length) L.push(['nenhum dinheiro para compras lançado']);
+  const nts = (S.conf || {}).notas || {}, sn = S.vendas.filter(v => !v.cancelado && !nts[v.id]); L.push([], ['VENDAS SEM NFC-e LANÇADA'], ['hora', 'venda', 'canal', 'total']); sn.forEach(v => L.push([hora(v.fechadaEm), v.ref, v.canal, n2(v.total)])); if (!sn.length) L.push(['todas as vendas com nota']);
+  const ci = (S.consumo || []).filter(c => !c.apagado); L.push([], ['CUSTO DO CONSUMO INTERNO PELA FICHA TÉCNICA'], ['item', 'quantidade', 'para quem', 'custo da unidade', 'custo total']); ci.forEach(c => { const u = custoConsumo(c); L.push([c.item, String(c.qtd), paraQuem(c), u == null ? 'ficha incompleta' : n2(u), u == null ? '' : n2(u * (+c.qtd || 1))]); }); if (!ci.length) L.push(['nada lançado nesta noite']);
+  return L;
+}
 // ================= equipe e loja =================
 // Enquanto ninguém é gestor (antes de JP assumir), vale o de antes: sócio faz o sensível. Depois, só o gestor.
 const temGestor = () => (cfg().pessoas || []).some(p => p.papel === 'gestor');

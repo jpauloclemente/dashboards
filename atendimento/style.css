@@ -1747,3 +1747,24 @@ body.tv-ajusta .tv-split .px-topo .bt-tv{margin-left:auto;padding:4px 10px;font-
 body.tv-ajusta .tv-split .px-t{font-size:17px}
 body.tv-ajusta .tv-split .px-its{order:3;flex:1 1 100%;flex-wrap:nowrap;overflow:hidden;font-size:13px;gap:10px}
 body.tv-ajusta .tv-split .px-its b{font-size:16px}body.tv-ajusta .tv-split .px-its .ms{display:none}
+
+/* ===== v50 (JP e fiscal, 12 e 13/12/2026): para viagem, ajustes do item, nota por produto, frituras explicadas, fechar o caixa ===== */
+.kviagem{display:inline-flex;align-items:center;gap:5px;background:#00695c;color:#fff;font-weight:900;font-size:18px;letter-spacing:.02em;border-radius:4px;padding:2px 8px;margin:3px 0}
+.kviagem .ms{font-size:20px}.kc>.kviagem{display:flex;justify-content:center;border-radius:8px;padding:5px 8px}
+.kc .knota.knota-it{display:flex;font-size:17px;padding:3px 8px;margin:3px 0;border-radius:6px}
+.dc-its .dv,.dc-its .dn{display:inline-flex;align-items:center;gap:3px;background:#00695c;color:#fff;border-radius:4px;padding:0 6px;font-size:13px;font-weight:900}
+.dc-its .dn{background:var(--azul);text-transform:none}.dc-its .dv .ms,.dc-its .dn .ms{font-size:15px;color:#fff;margin:0}
+.fr-t.fr-baconP{background:#fff0f6;border-color:#f48fb1}.pa-baconP{background:#fff0f6;border-color:#f48fb1}.pa-baconP>.ms{color:#ad1457}
+.fr-de{display:inline-block;font-size:12px;font-weight:700;color:#b06000;text-transform:none}
+.aj-chips{margin-bottom:12px}
+.aj-dupla{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px}.aj-dupla label{font-size:13px;color:var(--txt2);min-width:0}.aj-dupla label .ms{font-size:16px;vertical-align:-3px}.aj-dupla .inp{margin-top:4px;width:100%}
+.fx-t{font-weight:700;margin:18px 0 6px;display:flex;align-items:center;gap:6px}.fx-t:first-child{margin-top:0}.fx-t .ms{font-size:20px;color:var(--azul-esc)}
+.fx-ab{background:var(--laranja-cl);border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.5}.fx-ab.ok{background:var(--verde-cl,#e6f4ea)}
+.fx-p{border:1px solid var(--borda);border-radius:12px;padding:10px 12px;margin-top:8px;min-width:0}.fx-p .linha{flex-wrap:wrap;gap:6px;margin-top:8px}.fx-p .inp{min-width:0}
+.fx-g{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #f1f3f4}.fx-g .tag{justify-self:start}
+/* o +N fica ao lado do número, sem cobrir (na TV) */
+body.tv-ajusta .tv:not(.tv-split) .pa-t.tem-novo>.ms{display:none}body.tv-ajusta .tv:not(.tv-split) .pa-t.tem-novo .pa-mais{position:static;font-size:18px;padding:4px 8px}
+@media(max-height:480px){body.tv-ajusta .frituras .fr-cab{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}}
+.rel-cx.fecho{scroll-margin-top:90px}
+.fx-p .entre{flex-wrap:nowrap;align-items:flex-start}.fx-p .chips{margin-top:10px;align-items:center}
+.fx-p .entre>b,.fx-p .entre>span>b{white-space:nowrap}.fx-p .linha>.bt{flex:0 0 auto}@media(max-width:480px){.fx-p .linha>.inp[inputmode]{width:112px!important}.fx-p .linha>.bt{padding-left:12px;padding-right:12px}}
