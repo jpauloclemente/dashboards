@@ -627,7 +627,7 @@ function tique() {
   if (S.eu !== antes || sigTempo() !== SIG) { render(); return; }
   document.querySelectorAll('[data-min]').forEach(el => { el.textContent = minDesde(+el.dataset.min) + ' min'; });
   document.querySelectorAll('[data-ate]').forEach(el => { el.textContent = Math.max(0, Math.ceil((+el.dataset.ate - agora()) / 60000)); });
-  document.querySelectorAll('[data-cor]').forEach(el => { const m = minDesde(+el.dataset.cor); const cor = el.dataset.esc === 'bar' ? corBar(m) : corCoz(m); const p = el.dataset.pref || ''; CORES_T.forEach(c => el.classList.remove(p + c)); el.classList.add(p + cor); });
+  document.querySelectorAll('[data-cor]').forEach(el => { const m = minDesde(+el.dataset.cor); const cor = el.dataset.esc === 'bar' ? corBar(m) : el.dataset.esc === 'desp' ? corDesp(m) : corCoz(m); const p = el.dataset.pref || ''; CORES_T.forEach(c => el.classList.remove(p + c)); el.classList.add(p + cor); });
   document.querySelectorAll('[data-relogio]').forEach(el => { el.textContent = hora(agora()); });
   document.querySelectorAll('[data-dia]').forEach(el => { const t = diaTV(agora()); if (el.textContent !== t) el.textContent = t; });
 }
@@ -674,6 +674,46 @@ function assinarConsumo(id) {
   consumoOff = DB.listen('consumo', a => { S.consumo = a.sort((x, y) => (x.ts || 0) - (y.ts || 0)); renderDados(); }, ['noiteId', id]);
 }
 
+
+// ================= teclado e volta da tela apagada (v52, JP 13/12/2026) =================
+// "Quando abre o teclado a região que eu preciso ver se esconde: a movimentação das telas exiba sempre o que está sendo tocado."
+// No iPhone o teclado cobre a página sem avisar o layout; quem sabe a área visível é o visualViewport. Com o teclado aberto:
+// (1) a janela aberta passa a caber só na área visível; (2) o campo em foco vem para essa área (o de busca vai para o alto, para
+// a lista de resultados ficar à vista embaixo dele).
+const VV = window.visualViewport;
+const ehCampo = a => !!(a && (a.tagName === 'TEXTAREA' || a.isContentEditable || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|file|range|submit|time|date|datetime-local)$/.test(a.type))));
+let tecTimer = null, TEC_ALT = 0;
+function tecladoAberto() { return !!VV && VV.scale < 1.05 && ehCampo(document.activeElement) && (innerHeight - VV.height > 120 || (TEC_ALT && TEC_ALT - innerHeight > 120)); }
+function ajustarTeclado() {
+  if (!VV) return; const de = document.documentElement; if (!ehCampo(document.activeElement)) TEC_ALT = innerHeight; const on = tecladoAberto();
+  de.classList.toggle('teclado', on); de.style.setProperty('--vvh', on ? Math.round(VV.height) + 'px' : ''); de.style.setProperty('--vvt', on ? Math.round(VV.offsetTop) + 'px' : '');
+  if (on) mostrarCampo();
+}
+function mostrarCampo() {
+  const a = document.activeElement; if (!ehCampo(a) || !VV) return;
+  // a barra presa no alto (marca, categorias, estação) cobre a página: a área à vista começa embaixo dela
+  const barra = a.closest('#modal .caixa') ? 0 : Math.max(0, ...[...document.querySelectorAll('.topo,.cats-nav,.cc-topo,.et-topo')].filter(e => !e.contains(a) && getComputedStyle(e).position === 'sticky').map(e => { const q = e.getBoundingClientRect(); return q.height && q.top < 120 ? q.bottom : 0; }));
+  const r = a.getBoundingClientRect(), topo = Math.max(VV.offsetTop, barra), pe = VV.offsetTop + VV.height; const cx = a.closest('#modal .caixa'); const busca = !!a.closest('.busca');
+  const min = cx ? Math.max(topo, cx.getBoundingClientRect().top) + 12 : topo + 12;
+  let dy = 0; if (busca && r.top - min > 40) dy = r.top - min; else if (r.top < min) dy = r.top - min; else if (r.bottom > pe - 76) dy = r.bottom - (pe - 76); // 76: sobra para o botão logo abaixo do campo
+  if (Math.abs(dy) < 4) return; if (cx) cx.scrollTop += dy; else if (ROLAGEM_PRESA == null) window.scrollBy(0, dy);
+}
+const cuidarTeclado = ms => { clearTimeout(tecTimer); tecTimer = setTimeout(ajustarTeclado, ms); };
+if (VV) { VV.addEventListener('resize', () => cuidarTeclado(60)); document.addEventListener('focusin', () => cuidarTeclado(320), true); document.addEventListener('focusout', () => cuidarTeclado(160), true); }
+// "Quando eu bloqueio a tela e abro novamente fica travado." O print de JP mostra a janela Desfazer do próprio iPhone (Agitar para
+// desfazer): ela aparece quando o aparelho balança com um campo de texto ativo e, no atalho da tela de início, fica presa no alto. Ao
+// apagar a tela, o campo solta o foco (sem campo ativo, não há o que desfazer). Na volta, solta também tudo o que possa ter ficado
+// preso no meio de um toque, e a tela se redesenha.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { const a = document.activeElement; if (ehCampo(a) && matchMedia('(pointer: coarse)').matches) a.blur(); return; } // no computador o foco fica (copiar de outra aba)
+  voltouTela();
+});
+window.addEventListener('pageshow', e => { if (e.persisted) voltouTela(); });
+function voltouTela() {
+  TOQUE_MODAL = false; TOQUE_ATE = 0; S.arrastando = false; agendado = false;
+  if (!MODAL) { document.documentElement.classList.remove('com-modal'); soltarRolagem(); }
+  ajustarTeclado(); SUJO = true; if (S.cfg !== undefined) render();
+}
 // ================= som, vibração e tela ligada =================
 let audio = null;
 function bip(vezes) {
@@ -704,6 +744,8 @@ let SOM_LIGADO = LS.get('st-som-tv', true);
 let vistos = null;
 function idsProd(setor) { return new Set(filaDe(setor).filter(c => c.status !== 'aguardando').map(c => c.id)); }
 function aoMudarCards() {
+  // v52: a fritadeira e o despachar apitam só pelo que é deles (parte 09-z)
+  if (VIEW === 'cozinha' && ['frituras', 'despacho'].includes(PARAMS.get('painel')) && !(S.eu && S.eu.papel === 'barista')) { somEstacao(PARAMS.get('painel')); return; }
   const atual = { cozinha: idsProd('cozinha'), bar: idsProd('bar') };
   if (vistos) {
     const novo = s => [...atual[s]].some(id => !vistos[s].has(id));
@@ -1249,7 +1291,7 @@ function modalItem(p, onAdd, opts) {
           lista.map(a => `<button class="chip ${MI.sel[i].adds.includes(a.cod) ? 'on' : ''}" data-a="miAdd" data-i="${i}" data-c="${a.cod}">${esc(a.nome)} <span class="sub">${Rc(a.preco)}</span></button>`).join('') + '</div>' +
           `<input id="obsMI${i}" class="inp" style="margin-top:8px" placeholder="Troca ou observação (ex.: sem cebola)" data-f="obsMI${i}" data-mi="${i}" value="${esc(MI.sel[i].obs)}">`;
       };
-      const escolheBurg = (i) => `<div class="chips">` + BURGUERS.filter(b => !(p.semPremium && C.ACRESCIMO_COMBO_MESA[b.cod])).map(b => `<button class="chip ${MI.sel[i].burg === b.cod ? 'on' : ''}" data-a="miBurg" data-i="${i}" data-c="${b.cod}"><b>${b.cod}</b> ${esc(b.nome)}${opts.comboMesa && C.ACRESCIMO_COMBO_MESA[b.cod] ? ' <span class="sub">+ ' + Rc(C.ACRESCIMO_COMBO_MESA[b.cod]) + '</span>' : ''}</button>`).join('') + '</div>';
+      const escolheBurg = (i) => `<div class="chips">` + BURGUERS.filter(b => !(opts.cliente && esgotado(b.cod)) && !(p.semPremium && C.ACRESCIMO_COMBO_MESA[b.cod])).map(b => `<button class="chip ${MI.sel[i].burg === b.cod ? 'on' : ''}" data-a="miBurg" data-i="${i}" data-c="${b.cod}"><b>${b.cod}</b> ${esc(b.nome)}${opts.comboMesa && C.ACRESCIMO_COMBO_MESA[b.cod] ? ' <span class="sub">+ ' + Rc(C.ACRESCIMO_COMBO_MESA[b.cod]) + '</span>' : ''}</button>`).join('') + '</div>';
       if (p.tipo === 'burguer' || p.tipo === 'comboBurguer') {
         if (p.tipo === 'comboBurguer') h += `<div class="passo ${MI.sel[0].burg ? '' : 'falta'}"><div class="pt">${ic('lunch_dining')} Qual burguer?</div>${escolheBurg(0)}</div>`;
         if (p.tipo === 'burguer') {
@@ -1263,9 +1305,9 @@ function modalItem(p, onAdd, opts) {
         if (MI.combo) {
           const c = P[MI.combo];
           // Tudo por toque (JP, 24/11/2026): doce, bebida da lista da base e as escolhas da bebida (sabor, destilado, Mix)
-          const bebs = bebidasDoCombo(c.bebida);
+          const bebs = bebidasDoCombo(c.bebida).filter(x => !(opts.cliente && esgotado(x.cod)));
           const b1 = MI.cbCod && P[MI.cbCod];
-          h += `<div class="passo ${MI.doce ? '' : 'falta'}"><div class="pt">${ic('cake')} Qual o doce do combo?</div><div class="chips">${C.DOCES.map(d => `<button class="chip ${MI.doce === d ? 'on' : ''}" data-a="miDoce" data-c="${esc(d)}">${esc(d)}</button>`).join('')}</div></div>`;
+          h += `<div class="passo ${MI.doce ? '' : 'falta'}"><div class="pt">${ic('cake')} Qual o doce do combo?</div><div class="chips">${C.DOCES.filter(d => !(opts.cliente && C.itens.some(x => x.nome === d && esgotado(x.cod)))).map(d => `<button class="chip ${MI.doce === d ? 'on' : ''}" data-a="miDoce" data-c="${esc(d)}">${esc(d)}</button>`).join('')}</div></div>`;
           h += `<div class="passo ${b1 ? '' : 'falta'}"><div class="pt">${ic('local_bar')} ${c.bebida === 'drink' ? 'Qual drink?' : c.bebida === 'cerveja' ? 'Qual cerveja?' : c.bebida === 'soda' ? 'A bebida do combo' : 'Qual a bebida do combo?'}</div>
             ${bebs.length ? `<div class="chips">${bebs.map(x => `<button class="chip ${MI.cbCod === x.cod ? 'on' : ''}" data-a="miCbBeb" data-c="${x.cod}">${esc(x.nome)}</button>`).join('')}</div>` : `<div class="sub">Nenhuma bebida ligada para este combo na base.</div>`}</div>`;
           if (b1) h += htmlEscolhasBebida(b1, MI.cbOps, MI.cbMix, 'miCb');
@@ -1868,7 +1910,7 @@ function telaMesa(id) {
     <div class="busca">${ic('search')}<input id="busca" data-f="busca" data-vivo placeholder="Código ou nome · 2x 103 lança 2" autocomplete="off" value="${esc(F.busca || '')}" data-enter="addPrimeiro" data-id="${id}" inputmode="search" enterkeyhint="done">
     ${F.busca ? `<button class="bt-ic" data-a="limparBusca">${ic('close')}</button>` : ''}</div>`;
   const qb = qtdBusca(F.busca); const res = buscar(qb.q);
-  if (res.length) h += `<div class="resultados">${res.map(p => `<div class="res" data-a="addProd" data-id="${id}" data-c="${p.cod}"><span class="cod">${p.cod}</span><span class="nm">${qb.n > 1 ? `<b class="qx">${qb.n}×</b> ` : ''}${esc(p.nome)}${p.ab ? ` <span class="sub">${esc(p.ab)}</span>` : ''}${faltasDoProd(p.cod).length ? ` <span class="tag aviso">acabou: ${esc(faltasDoProd(p.cod).join(', ').toLowerCase())}</span>` : ''}</span><span class="pr">${p.precoLivre ? 'R$ 17 a 30' : R(p.preco * qb.n)}</span></div>`).join('')}</div>`;
+  if (res.length) h += `<div class="resultados">${res.map(p => `<div class="res" data-a="addProd" data-id="${id}" data-c="${p.cod}"><span class="cod">${p.cod}</span><span class="nm">${qb.n > 1 ? `<b class="qx">${qb.n}×</b> ` : ''}${esc(p.nome)}${p.ab ? ` <span class="sub">${esc(p.ab)}</span>` : ''}${esgotado(p.cod) ? ' <span class="tag verm">ESGOTADO</span>' : faltasDoProd(p.cod).length ? ` <span class="tag aviso">acabou: ${esc(faltasDoProd(p.cod).join(', ').toLowerCase())}</span>` : ''}</span><span class="pr">${p.precoLivre ? 'R$ 17 a 30' : R(p.preco * qb.n)}</span></div>`).join('')}</div>`;
   if (pend.length) {
     h += `<div class="secao-t">A enviar · marque o que sai primeiro</div><div class="itens">` + pend.map(it => `
       <div class="item"><input type="checkbox" class="ck" data-ch="selItem" data-id="${id}" data-u="${it.uid}" ${it.sel ? 'checked' : ''}>
@@ -2325,6 +2367,7 @@ function conferirAddsSobremesa(lista) {
 A.addProd = d => {
   const id = d.id; const qb = qtdBusca(F.busca); const p = trocaAddSobremesa(P[+d.c], itensValidos((S.mesas[id] || {}).itens || [])); if (!p) return;
   if (p.tipo === 'adicional') return modalAdicionalAvulso(id, p);
+  if (esgotado(p.cod)) toast('Cuidado: ' + p.nome + ' esgotado hoje'); // avisa, não trava: quem está na mesa decide
   // v20: lança na hora, limpa a busca e deixa o teclado aberto para o próximo item da comanda de papel
   const add = async it => {
     // lista = bebidas escolhidas uma a uma no modal (etapa 4.2): já vem com a quantidade certa
@@ -2819,23 +2862,28 @@ async function fecharMesa(id) {
 }
 
 // ================= bebidas (aba do garçom) =================
-function telaBebidas() {
-  const fila = filaDe('bar');
+function telaBebidas(solo) {
+  let fila = filaDe('bar');
   const espera = S.cards.filter(c => c.setor === 'bar' && c.status === 'espera' && c.liberaEm > agora()).sort((a, b) => a.liberaEm - b.liberaEm);
   let h = `<div class="entre" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">Bebidas pendentes</h2>${VIEW === 'cozinha' ? '' : chipProducao('bar')}</div>`;
-  if (!fila.length) h += '<div class="vazio">Nada pendente no bar.</div>';
+  // v52: no tablet do bar, sem o título (está no cabeçalho); os iguais somados no alto e o passo a passo quando não há fila
+  if (solo) h = ''; const todos = fila; if (fila.length && (solo || fila.length > 1)) { h += demandaBar(fila); fila = filtraBar(fila); }
+  if (!todos.length) h += solo ? (espera.length ? '<div class="et-vazio peq">' + ic('task_alt') + '<b>Bar em dia</b></div>' : vazioEst('bebidas', 'Nada para preparar agora')) : '<div class="vazio">Nada pendente no bar.</div>';
   // v26 (JP, 27/11/2026): "as bebidas são feitas primeiro e as sobremesas depois": cada item do pedido se marca sozinho
   // com um toque (fica riscado); quando o último é marcado, o pedido sai da fila. O detalhe (ex.: pouco açúcar) vem em
   // destaque laranja, como na TV da cozinha.
   h += '<div class="grade">' + fila.map(c => {
     const t0 = cardInicio(c); const m = minDesde(t0); const veio = c.status === 'espera'; const fl = c.feitos || {};
     const nL = c.blocos.reduce((s, b) => s + b.linhas.length, 0);
+    const linha = ({ l, k }) => { const ok = !!fl[k]; const det = [...new Set((l.viagem && c.origem === 'salao' ? ['para viagem'] : []).concat(l.trocas, l.troca || []))]; return `<button class="bl bl-it ${ok ? 'feito' : ''}" ${nL > 1 ? `data-a="barItem" data-id="${c.id}" data-k="${k}"` : 'disabled'}>${nL > 1 ? `<span class="ms bl-ck">${ok ? 'check_circle' : 'radio_button_unchecked'}</span>` : ''}<span class="bl-tx">${esc(l.ab || l.nome)}${det.length ? `<span class="bx">${ic('edit_note')} ${esc(det.join(' · '))}</span>` : ''}</span></button>`; };
+    // v52: as bebidas em cima; o doce embaixo, separado, com o andamento do prato (a hora de servir)
+    const ls = c.blocos.flatMap((b, bi) => b.linhas.map((l, li) => ({ l, k: bi + '-' + li }))); const doces = ls.filter(x => ehDoce(x.l)), bebs = ls.filter(x => !ehDoce(x.l));
     return `<div class="bc ${corBar(m)}" data-cor="${t0}" data-esc="bar"><div class="entre"><span><span class="tag ${c.origem}">${c.origem === 'salao' ? 'salão' : c.origem}</span> <b>${esc(c.ref)}</b></span><b data-min="${t0}">${m} min</b></div>
-      ${c.blocos.map((b, bi) => b.linhas.map((l, li) => { const k = bi + '-' + li; const ok = !!fl[k]; const det = [...new Set((l.viagem && c.origem === 'salao' ? ['para viagem'] : []).concat(l.trocas, l.troca || []))]; return `<button class="bl bl-it ${ok ? 'feito' : ''}" ${nL > 1 ? `data-a="barItem" data-id="${c.id}" data-k="${k}"` : 'disabled'}>${nL > 1 ? `<span class="ms bl-ck">${ok ? 'check_circle' : 'radio_button_unchecked'}</span>` : ''}<span class="bl-tx">${esc(l.ab || l.nome)}${det.length ? `<span class="bx">${ic('edit_note')} ${esc(det.join(' · '))}</span>` : ''}</span></button>`; }).join('')).join('')}
+      ${(c.notas || []).filter(n => !n.u).map(n => `<div class="et-nota">${ic('campaign')} ${esc(n.txt)}</div>`).join('')}${bebs.map(linha).join('')}${doces.length && bebs.length ? '<div class="bc-doce">' + ic('cake') + ' sobremesa</div>' : ''}${doces.map(linha).join('')}${faixaPrato(c)}
       ${servirDoCard(c).map(x => htmlServir(x)).join('')}${c.pgPendente ? '<span class="tag aviso">pagamento a confirmar</span>' : ''}
       <div class="linha"><button class="bt verde" style="flex:1" data-a="feito" data-id="${c.id}">${ic('check')} Feito</button>${veio ? `<button class="bt" data-a="voltaEspera" data-id="${c.id}">${ic('undo')} Voltar p/ espera</button>` : ''}</div></div>`;
   }).join('') + '</div>';
-  h += telaServir(fila);
+  h += telaServir(todos);
   if (espera.length) {
     h += `<div class="secao-t">Vão com o prato (entram sozinhas)</div><div class="grade">` + espera.map(c => `<div class="bc espera"><div class="entre"><b>${esc(c.ref)}</b><span>entra em <span data-ate="${c.liberaEm}">${Math.ceil((c.liberaEm - agora()) / 60000)}</span> min</span></div>
       ${c.blocos.map(b => b.linhas.map(l => `<div class="bl">${esc(l.ab || l.nome)}</div>`).join('')).join('')}
@@ -2948,7 +2996,8 @@ function cardCozinha(c) {
   if (tudoV) h += `<div class="kviagem">${ic('takeout_dining')} PARA VIAGEM · EMBALAR</div>`;
   // Na TV, a abreviação da linha de produção (como nas fichas de montagem); sem abreviação, o nome
   const marca = !ag && nLinhas(c) > 1; const nF = Object.keys(c.feitos || {}).length;
-  const linhaK = (l, sep, bi, li) => `<div class="kl ${sep ? 'sep' : ''}${marca ? ' kl-it' : ''}${marca && linhaFeita(c, bi, li) ? ' ok' : ''}"${marca ? ` data-a="cozItem" data-id="${c.id}" data-k="${bi}-${li}" role="button" title="Tocar marca este item como feito"` : ''}>${marca ? `<span class="ms kl-ck">${linhaFeita(c, bi, li) ? 'check_circle' : 'radio_button_unchecked'}</span>` : ''}${esc(l.ab || l.nome)}${l.viagem && !tudoV ? `<div class="kviagem">${ic('takeout_dining')} PARA VIAGEM</div>` : ''}${notasLinha(c, bi, li).map(n => `<div class="knota knota-it">${ic('campaign')} ${esc(n.txt)}</div>`).join('')}${l.partir ? `<div class="kpartir">${ic('content_cut')} PARTIR AO MEIO</div>` : ''}${l.trocas.length ? '<br>' + l.trocas.filter(t => !(l.troca || []).includes(t)).map(t => `<span class="kt">${esc(t)}</span>`).join('') : ''}${(l.troca || []).length ? `<div class="kx">${l.troca.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}${l.alergia ? `<br><span class="ka">${esc(l.alergia)}</span>` : ''}</div>`;
+  const pf = pecasFrit(c), fritL = (bi, li) => pf.filter(p => p.bi === bi && p.li === li); // v52: o que a fritadeira já entregou deste pedido
+  const linhaK = (l, sep, bi, li) => `<div class="kl ${sep ? 'sep' : ''}${marca ? ' kl-it' : ''}${marca && linhaFeita(c, bi, li) ? ' ok' : ''}"${marca ? ` data-a="cozItem" data-id="${c.id}" data-k="${bi}-${li}" role="button" title="Tocar marca este item como feito"` : ''}>${marca ? `<span class="ms kl-ck">${linhaFeita(c, bi, li) ? 'check_circle' : 'radio_button_unchecked'}</span>` : ''}${esc(l.ab || l.nome)}${(ps => ps.length && !linhaFeita(c, bi, li) ? (ps.every(p => p.ok) ? `<span class="kfrit">${ic('check_circle')} FRITO</span>` : ps.some(p => p.ok) ? `<span class="kfrit meio">${ic('local_fire_department')} ${ps.filter(p => p.ok).length}/${ps.length}</span>` : '') : '')(fritL(bi, li))}${l.viagem && !tudoV ? `<div class="kviagem">${ic('takeout_dining')} PARA VIAGEM</div>` : ''}${notasLinha(c, bi, li).map(n => `<div class="knota knota-it">${ic('campaign')} ${esc(n.txt)}</div>`).join('')}${l.partir ? `<div class="kpartir">${ic('content_cut')} PARTIR AO MEIO</div>` : ''}${l.trocas.length ? '<br>' + l.trocas.filter(t => !(l.troca || []).includes(t)).map(t => `<span class="kt">${esc(t)}</span>`).join('') : ''}${(l.troca || []).length ? `<div class="kx">${l.troca.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}${l.alergia ? `<br><span class="ka">${esc(l.alergia)}</span>` : ''}</div>`;
   h += '<div class="klinhas">'; // Prompt 3B, item 1.3: as linhas juntas, para o card alto poder abrir em 2 colunas na TV
   c.blocos.forEach((b, bi) => {
     if (b.combo) {
@@ -2966,7 +3015,7 @@ function cardCozinha(c) {
   else {
     if (c.pgPendente) h += `<div class="linha"><span class="tag aviso">pagamento a confirmar na base</span></div>`;
     if (!c.naLeva) h += `<button class="kleva" data-a="levaTodos" title="Pôr o que chegou na demanda do painel">${ic('add')} ADICIONAR</button>`;
-    h += `<button class="kfeito" data-a="feito" data-id="${c.id}">✓ FEITO${marca && nF ? `<small>falta${nLinhas(c) - nF > 1 ? 'm' : ''} ${nLinhas(c) - nF} de ${nLinhas(c)}</small>` : ''}</button>`;
+    h += `<button class="kfeito" data-a="feito" data-id="${c.id}">✓ FEITO${pf.some(p => !p.ok) && pf.some(p => p.ok) && !(marca && nF) ? '<small>falta fritura</small>' : ''}${marca && nF ? `<small>falta${nLinhas(c) - nF > 1 ? 'm' : ''} ${nLinhas(c) - nF} de ${nLinhas(c)}</small>` : ''}</button>`;
   }
   // v30 (etapa 3.3): nota e item que faltou também no painel da cozinha (antes a nota só existia na base)
   h += `<div class="kmove"><button data-a="mover" data-id="${c.id}" data-c="-1" title="Adiantar">${ic('arrow_back')}</button><button data-a="notaCard" data-id="${c.id}" title="Nota ou detalhe no pedido">${ic('edit_note')}</button><button data-a="addFaltou" data-id="${c.id}" title="Acrescentar um item que faltou">${ic('playlist_add')}</button><button data-a="mover" data-id="${c.id}" data-c="1" title="Atrasar">${ic('arrow_forward')}</button></div></div>`;
@@ -3024,7 +3073,7 @@ function prodLinha(l) {
 }
 // A marca naLeva no card diz se o pedido já entrou na demanda do painel (ADICIONAR) ou se acabou de chegar.
 const LEVA_VAZIA = () => ({ burg: 0, gb: 0, soja: 0, protX: 0, isca: 0, iscaP: 0, bacon: 0, baconP: 0, oniB: 0, oniP: 0, P: 0, M: 0, G: 0, meio: 0 });
-function somaLeva(cards) { const x = LEVA_VAZIA(); cards.forEach(c => (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => { if (linhaFeita(c, bi, li)) return; const r = prodLinha(l); Object.keys(r).forEach(k => { x[k] += r[k]; }); }))); return x; }
+function somaLeva(cards) { const x = LEVA_VAZIA(); cards.forEach(c => (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => { if (linhaFeita(c, bi, li)) return; const r = prodLinha(l); Object.keys(r).forEach(k => { if (!fritOk(c, bi, li, k)) x[k] += r[k]; }); }))); return x; } // v52: a peça que a fritadeira marcou sai da demanda
 const prodOk = c => c.status !== 'aguardando';
 const levaAtual = fila => fila.filter(c => prodOk(c) && c.naLeva);
 const levaEspera = fila => fila.filter(c => prodOk(c) && !c.naLeva);
@@ -3047,7 +3096,7 @@ let NA_TELA = null, TV_AJUSTA = false;
 const naTela = fila => NA_TELA ? fila.filter(c => NA_TELA.has(c.id)) : fila;
 function painelDaTela(tv) {
   const fila = naTela(filaDe('cozinha')); const compacta = !!tv.querySelector('.painel.compacta');
-  [['.painel', telaPainel(fila, compacta)], ['.frituras', telaFrituras(fila, compacta)]].forEach(([s, html]) => {
+  [['.painel', telaPainel(fila, compacta)], ['.frituras', telaLidera(fila, compacta)]].forEach(([s, html]) => {
     const el = tv.querySelector(s); if (!el) return; const lado = (el.querySelector('.fr-fila') || {}).scrollLeft;
     const cx = document.createElement('div'); cx.innerHTML = html; const novo = cx.firstElementChild; if (!novo) { el.remove(); return; }
     novo.style.cssText = el.style.cssText; el.replaceWith(novo); const ff = novo.querySelector('.fr-fila'); if (ff && lado) ff.scrollLeft = lado;
@@ -3079,10 +3128,10 @@ function telaPainel(fila, compacta) {
     const d = somaPainel([c]); const ch = PA_T.filter(([k]) => d[k]).map(([k, , , curto]) => `<span class="pa-d">+${d[k]} ${curto}</span>`).join('');
     return `<span class="pa-novo"><b>${esc(String(c.ref || '').split(' · ')[0])}</b>${ch}</span>`;
   }).join('');
-  return `<div class="painel${compacta ? ' compacta' : ''}${espera.length ? ' com-novo' : ''}"><div class="pa-cab"><span class="pa-tit">${ic('skillet')} Demanda da chapa</span><span class="sub pa-np">${atual.length} ${atual.length === 1 ? 'pedido' : 'pedidos'}</span>
+  return `<div class="painel${compacta ? ' compacta' : ''}${espera.length ? ' com-novo' : ''}"><div class="pa-cab"><span class="pa-tit">${ic('skillet')} Demanda da noite</span><span class="sub pa-np">${atual.length} ${atual.length === 1 ? 'pedido' : 'pedidos'}</span>
     ${espera.length ? `<div class="pa-novos"><span class="pa-ch-t">${ic('notifications_active')} Chegou</span>${novos}</div><button class="pa-vi" data-a="levaTodos">${ic('add')} ADICIONAR${espera.length > 1 ? ' ' + espera.length : ''}</button>`
       : '<span class="pa-leg"><b>número</b> = o que está em produção · item marcado ou FEITO desconta</span>'}</div>
-    <div class="pa-grade">${PA_T.filter(([k]) => a[k] || e[k]).map(tile).join('') || '<span class="sub">Nada da chapa em produção.</span>'}</div></div>`;
+    ${(gs => gs.length ? `<div class="pa-grupos">${gs.map(([cls, rot, ts]) => `<div class="pa-g ${cls}" style="--n:${ts.length}"><span class="pa-gt">${rot}</span><div class="pa-grade">${ts.map(tile).join('')}</div></div>`).join('')}</div>` : '<span class="sub">Nada da chapa em produção.</span>')([['ch', 'Na chapa', PA_T.filter(([k]) => !FRIT_COR[k] && (a[k] || e[k]))], ['fr', 'Na fritadeira', PA_T.filter(([k]) => FRIT_COR[k] && (a[k] || e[k]))]].filter(g => g[2].length))}</div>`;
 }
 // Gravação por transação (DB.mutate): aparece na tela na hora mesmo com o canal ao vivo travado (R61)
 const mudaDoc = (c, id, patch) => DB.mutate(c, id, x => x ? Object.assign(x, patch) : undefined);
@@ -3151,11 +3200,11 @@ function telaFilaCozinha(compacta) {
   const fila = filaDe('cozinha');
   setTimeout(autoPainel, 0); // v30: com nada em produção, o primeiro pedido entra direto
   const painel = telaPainel(fila, compacta); const nDesp = despachoLista().length;
-  const topo = `<div class="tv-topo">${compacta ? '' : `<b style="font-size:20px">Cozinha</b>`}
+  const topo = `<div class="tv-topo">${compacta ? '' : `<b style="font-size:20px">Chapa</b>`}
     ${chipProducao('cozinha')}<span class="esp" style="flex:1"></span>${botaoProxLeva()}${botaoSom()}
     ${botaoFalta()}<button class="bt-tv" data-a="receitasTV">${ic('menu_book')} Cardápio</button><button class="bt-tv ${DESPACHO ? 'on' : ''}" data-a="despacho">${ic('package_2')} Despachar${nDesp ? ` <span class="badge">${nDesp}</span>` : ''}</button>
     ${pilulaRede()}${relogioTV()}${compacta ? '' : `<button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button>`}</div>`;
-  const prod = `${painel}${fila.length ? `<div class="px-topo" hidden></div><div class="fila" id="fila">${fila.map(cardCozinha).join('')}</div><button class="px-pe" data-a="proxLeva" hidden></button>` : '<div class="tv-vazia">Fila vazia</div>'}${telaPausados()}${telaFrituras(fila, compacta)}`;
+  const prod = `${painel}${fila.length ? `<div class="px-topo" hidden></div><div class="fila" id="fila">${fila.map(cardCozinha).join('')}</div><button class="px-pe" data-a="proxLeva" hidden></button>` : '<div class="tv-vazia">Fila vazia</div>'}${telaPausados()}${telaLidera(fila, compacta)}`;
   const rec = receitaNaTela();
   if (DESPACHO) return topo + `<div class="tv-split${nDesp ? '' : ' desp-vazio'}"><div class="tv-prod">${prod}</div>${telaDespacho()}</div>` + rec;
   return topo + prod + (compacta ? telaFeitosRecentes() : '') + rec;
@@ -3266,7 +3315,7 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => ajus
 // já ficou pronto e precisa sair: o prato e a mesa para onde vai; no delivery (WhatsApp e iFood), o pedido completo
 // (aperitivos, burguers, doces e bebidas) para montar o pacote, o nome ou código para escrever no saco e a entrega
 // (Uber Flash ou moto iFood). Quem despacha dá o check e o pedido sai do painel. No futuro vira um tablet só do despacho.
-let DESPACHO = LS.get('st-despacho', false);
+let DESPACHO = LS.get('st-despacho2', false); // v52: chave nova: com o tablet do despachar, a TV volta a ser só da chapa (o botão ainda abre ao lado)
 function despachoLista() {
   // só desta noite e das últimas 6 h (card antigo, de antes do despacho existir, não aparece)
   const nid = noiteId(); const lim = agora() - 6 * 3600000; const daNoite = c => (!c.noiteId || c.noiteId === nid) && (c.feitoEm || c.criadoEm || 0) > lim; const out = [];
@@ -3286,31 +3335,34 @@ function despachoLista() {
   return out.sort((a, b) => a.t - b.t);
 }
 // v50: cada linha leva as notas do próprio produto
-function linhasDesp(x) { const out = []; x.cards.forEach(c => (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => { const k = bi + '-' + li; if ((c.saidas || {})[k] || (x.parcial && !linhaFeita(c, bi, li))) return; out.push({ l, k, setor: c.setor, combo: b.combo, notas: notasLinha(c, bi, li) }); }))); return out; }
-function cardDesp(x) {
+function linhasDesp(x) { const out = []; x.cards.forEach(c => (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => { const k = bi + '-' + li; if ((c.saidas || {})[k] || (x.parcial && !linhaFeita(c, bi, li))) return; out.push({ l, k, pk: c.id + '|' + k, pronto: c.status === 'feito' || linhaFeita(c, bi, li), setor: c.setor, combo: b.combo, notas: notasLinha(c, bi, li) }); }))); return out; }
+function cardDesp(x, solo) {
   const ls = linhasDesp(x); const m = minDesde(x.t);
+  // v52 (tablet do despachar): a borda segue a espera, o chamado da chapa vem no alto e, no pacote, cada item se confere com um toque
+  const cor = solo ? ` et-esp ${corDesp(m)}${x.ch ? ' chamado' : ''}" data-cor="${x.t}" data-esc="desp` : ''; const chama = solo && x.ch ? `<div class="et-chama">${ic('campaign')} A CHAPA PEDIU: PRIMEIRO</div>` : '';
+  const conf = solo && x.tipo !== 'mesa'; const nOk = conf ? ls.filter(y => PAC[y.pk]).length : 0;
   // v26 (JP, 28/11/2026): na mesa, ênfase nos detalhes (partir ao meio, trocas, pão sem glúten, adicionais) para o prato
   // ir perfeito; no delivery, o pedido completo com bebidas e doces em destaque, para nada ficar fora do pacote.
   const detalhes = (l, notas) => `${l.viagem && x.tipo === 'mesa' ? ` <span class="dv">${ic('takeout_dining')} PARA VIAGEM</span>` : ''}${(notas || []).map(n => ` <span class="dn">${ic('campaign')} ${esc(n.txt)}</span>`).join('')}${l.partir ? ` <span class="dp">${ic('content_cut')} PARTIR AO MEIO</span>` : ''}${(l.trocas || []).length ? ` <span class="dt ${x.tipo === 'mesa' ? 'forte' : ''}">${esc(l.trocas.join(', '))}</span>` : ''}${(l.troca || []).length ? ` <span class="dx">${esc(l.troca.join(', '))}</span>` : ''}${l.alergia ? ` <span class="da">${esc(l.alergia)}</span>` : ''}`;
-  const it = ({ l, setor, notas }) => `<li><span class="ms">${setor === 'bar' ? 'local_bar' : 'restaurant'}</span><span>${esc(l.nome)}${detalhes(l, notas)}</span></li>`;
+  const it = ({ l, setor, notas, pk, pronto }) => conf ? `<li class="conf ${PAC[pk] ? 'ok' : ''}" data-a="pacItem" data-k="${esc(pk)}" role="button"><span class="ms">${PAC[pk] ? 'check_box' : 'check_box_outline_blank'}</span><span>${esc(l.nome)}${setor === 'bar' && !pronto ? ` <span class="db">${ic('local_bar')} bar fazendo</span>` : ''}${detalhes(l, notas)}</span></li>` : `<li><span class="ms">${setor === 'bar' ? 'local_bar' : 'restaurant'}</span><span>${esc(l.nome)}${detalhes(l, notas)}</span></li>`;
   if (x.tipo === 'mesa') {
     const [mesa, ...nomes] = String(x.ref || '').split(' · ');
     const temDet = ls.some(({ l, notas }) => l.viagem || notas.length || l.partir || (l.trocas || []).length || (l.troca || []).length || l.alergia);
-    return `<div class="dc mesa"><div class="dc-h"><span class="tag salao">salão</span><b class="dc-dest">${esc(mesa)}</b>${nomes.length ? `<span class="sub">${esc(nomes.join(' · '))}</span>` : ''}<span class="dc-min" data-min="${x.t}">${m} min</span></div>
+    return `<div class="dc mesa${cor}">${chama}<div class="dc-h"><span class="tag salao">salão</span><b class="dc-dest">${esc(mesa)}</b>${nomes.length ? `<span class="sub">${esc(nomes.join(' · '))}</span>` : ''}<span class="dc-min" data-min="${x.t}">${m} min</span></div>
       ${temDet ? `<div class="dc-conf">${ic('fact_check')} Confira os detalhes antes de levar</div>` : ''}
       ${x.parcial ? `<div class="dc-parte">${ic('timelapse')} Pode sair na frente · ${x.resta === 1 ? 'falta 1 item' : 'faltam ' + x.resta + ' itens'} na cozinha</div>` : Object.keys(x.cards[0].saidas || {}).length ? `<div class="dc-parte">${ic('done_all')} O resto do pedido já foi para a mesa</div>` : ''}
       ${notasDesp(x)}<ul class="dc-its">${ls.map(it).join('')}</ul>${x.parcial ? '' : acoesDesp(x)}<button class="dc-ok" data-a="despOk" data-id="${esc(x.id)}">✓ ENTREGUE NA MESA</button></div>`;
   }
   const coz = ls.filter(y => y.setor !== 'bar'), bar = ls.filter(y => y.setor === 'bar');
   const nomeSaco = x.tipo === 'whatsapp' ? String(x.ref || '').split(' · ')[0] : String(x.ref || '').replace(/^iFood\s*/, '');
-  return `<div class="dc pacote"><div class="dc-h"><span class="tag ${x.tipo}">${x.tipo === 'ifood' ? 'iFood' : 'WhatsApp'}</span>${x.marca === 'ladob' ? '<span class="tag ladob">Lado B</span>' : ''}<b class="dc-dest">${esc(x.ref)}</b><span class="dc-min" data-min="${x.t}">${m} min</span></div>
+  return `<div class="dc pacote${cor}">${chama}<div class="dc-h"><span class="tag ${x.tipo}">${x.tipo === 'ifood' ? 'iFood' : 'WhatsApp'}</span>${x.marca === 'ladob' ? '<span class="tag ladob">Lado B</span>' : ''}<b class="dc-dest">${esc(x.ref)}</b><span class="dc-min" data-min="${x.t}">${m} min</span></div>
     <div class="dc-ent ${tipoEntrega(x.entrega) || 'indef'}">${ic(icEntrega(x.entrega))} ${x.tipo === 'ifood' && !x.entrega ? 'Entrega iFood' : rotEntrega(x.entrega)}</div>
     ${x.tipo === 'whatsapp' && tipoEntrega(x.entrega) === 'moto' ? (x.codMoto ? `<div class="dc-cod">${ic('pin')} Código da moto: <b>${esc(x.codMoto)}</b></div>` : `<div class="dc-cod falta">${ic('pending')} Código da moto: a base ainda não pôs</div>`) : ''}
     ${x.pedidoEm ? `<div class="dc-prev">${ic('schedule')} pedido ${esc(x.pedidoEm)}${x.previsao ? ` · <b>entrega até ${esc(x.previsao)}</b>` : ''}</div>` : ''}
     <div class="dc-saco">${ic('edit')} No saco: <b>${esc(nomeSaco)}</b></div>
     ${notasDesp(x)}<ul class="dc-its">${coz.map(it).join('')}</ul>
     ${bar.length ? `<div class="dc-bar"><div class="dc-bar-t">${ic('local_bar')} Bebidas e doces · não esqueça no pacote (${bar.length})</div><ul class="dc-its">${bar.map(it).join('')}</ul></div>` : ''}
-    ${acoesDesp(x)}<button class="dc-ok" data-a="despOk" data-id="${esc(x.id)}">✓ PACOTE PRONTO</button></div>`;
+    ${acoesDesp(x)}<button class="dc-ok" data-a="despOk" data-id="${esc(x.id)}">✓ PACOTE PRONTO${conf ? `<small>${nOk === ls.length ? 'tudo conferido' : nOk ? `conferidos ${nOk} de ${ls.length}` : `${ls.length} ${ls.length === 1 ? 'item' : 'itens'} para conferir`}</small>` : ''}</button></div>`;
 }
 // v30 (etapas 3.2 e 3.3): notas dos cards no despacho e os botões de corrigir (nota, item que faltou, voltar à cozinha)
 const notasDesp = x => x.cards.flatMap(c => (c.notas || []).filter(n => !n.u)).map(n => `<div class="knota dc-nota">${ic('campaign')} ${esc(n.txt)}</div>`).join('');
@@ -3326,12 +3378,12 @@ function telaDespacho(solo) {
 // ================= áreas (v24, JP 27/11/2026) =================
 // Aba "Áreas" da base: cada estação da produção num painel só dela (bebidas, frituras e despachante), para conferir
 // uma de cada vez. É a preparação para os tablets: cada painel abre sozinho em ?v=cozinha&painel=<área>.
-const AREAS = [['bebidas', 'local_bar', 'Bebidas'], ['frituras', 'local_fire_department', 'Frituras'], ['despacho', 'package_2', 'Despachante']];
-const nArea = k => k === 'bebidas' ? filaDe('bar').length : k === 'despacho' ? despachoLista().length : filaDe('cozinha').filter(c => c.status !== 'aguardando' && c.naLeva && FRIT.some(([f]) => friturasDoCard(c)[f])).length;
+const AREAS = [['frituras', 'local_fire_department', 'Fritadeira'], ['despacho', 'package_2', 'Despachar'], ['bebidas', 'local_bar', 'Bar']];
+const nArea = k => k === 'bebidas' ? filaDe('bar').length : k === 'despacho' ? despachoLista().length : filaFrit().filter(c => fritPend(c).length).length;
 function painelArea(k) {
-  if (k === 'bebidas') return `<div class="area-bebidas">${telaBebidas()}</div>`;
-  if (k === 'frituras') return telaFrituras(filaDe('cozinha'), false, true);
-  return telaDespacho(true);
+  if (k === 'bebidas') return `<div class="et-corpo et-bar-c">${telaBebidas(true)}</div>`;
+  if (k === 'frituras') return telaFritadeira();
+  return telaDespachar();
 }
 function telaAreas() {
   const sel = S.ui.area || LS.get('st-area', 'bebidas'); const k = AREAS.some(([a]) => a === sel) ? sel : 'bebidas';
@@ -3341,7 +3393,7 @@ function telaAreas() {
 }
 A.area = d => { S.ui.area = d.c; LS.set('st-area', d.c); render(); };
 A.abrirPainel = d => window.open(BQ + 'v=cozinha&painel=' + d.c, '_blank');
-A.despacho = () => { DESPACHO = !DESPACHO; LS.set('st-despacho', DESPACHO); window.scrollTo(0, 0); render(); };
+A.despacho = () => { DESPACHO = !DESPACHO; LS.set('st-despacho2', DESPACHO); window.scrollTo(0, 0); render(); };
 A.despOk = async d => {
   const x = despachoLista().find(y => y.id === d.id); if (!x) return;
   // Prompt 3B, item 5 (R61): PACOTE PRONTO e ENTREGUE NA MESA gravam por transação, todos os cards juntos; saem do
@@ -3407,27 +3459,6 @@ A.notaCard = d => {
 // v50 (JP, 12/12/2026): "porção de shitake para hambúrguer ou para porção?": cada fritura diz para onde vai e, no pedido, de qual
 // produto é (XT, TÔSU).
 const FRIT = [['isca', 'shimeji', 'isca p/ burguer', 'iscas p/ burguer'], ['iscaP', 'shimeji', 'porção de iscas', 'porções de iscas'], ['bacon', 'bakery_dining', 'shitake p/ burguer', 'shitake p/ burguer'], ['baconP', 'bakery_dining', 'shitake p/ porção', 'shitake p/ porção'], ['P', 'fastfood', 'fritas P', 'fritas P'], ['M', 'fastfood', 'fritas M', 'fritas M'], ['G', 'fastfood', 'fritas G', 'fritas G'], ['oniB', 'donut_large', 'onion p/ burguer', 'onions p/ burguer'], ['oniP', 'donut_small', 'porção de onion', 'porções de onion']];
-function friturasDoCard(c) {
-  const r = {}; FRIT.forEach(([k]) => { r[k] = 0; }); r.meio = 0; r.de = {};
-  (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => { if (linhaFeita(c, bi, li)) return; const x = prodLinha(l); FRIT.forEach(([k]) => { if (!x[k]) return; r[k] += x[k]; const d = r.de[k] = r.de[k] || {}; const n = l.ab || l.nome; d[n] = (d[n] || 0) + 1; }); r.meio += x.meio || 0; }));
-  return r;
-}
-// A fritura segue a demanda do painel: número = fritando; o que acabou de chegar vem no +N até o toque em ADICIONAR.
-function telaFrituras(fila, compacta, solo) {
-  const comFrit = c => ({ c, r: friturasDoCard(c) });
-  const temFrit = x => FRIT.some(([k]) => x.r[k]);
-  const lista = levaAtual(fila).map(comFrit).filter(temFrit);
-  const espera = levaEspera(fila).map(comFrit).filter(temFrit);
-  const tot = {}; FRIT.forEach(([k]) => { tot[k] = lista.reduce((s, x) => s + x.r[k], 0); }); const meio = lista.reduce((s, x) => s + x.r.meio, 0);
-  if (solo) setTimeout(autoPainel, 0); const totE = {}; FRIT.forEach(([k]) => { totE[k] = espera.reduce((s, x) => s + x.r[k], 0); });
-  const chip = (k, v, ic1, t1, tn) => (v || totE[k]) ? `<span class="fr-t fr-${k}">${ic(ic1)}<b>${v}</b>${v === 1 ? t1 : tn}${k === 'G' && meio ? ` <small>(${meio} meio a meio)</small>` : ''}${totE[k] ? `<button class="pa-mais" data-a="levaTodos" title="Acabou de chegar: toque para adicionar">+${totE[k]}</button>` : ''}</span>` : '';
-  const head = `<div class="fr-cab"><span class="fr-tit">${ic('local_fire_department')} Frituras</span>${lista.length || espera.length ? FRIT.map(([k, i1, t1, tn]) => chip(k, tot[k], i1, t1, tn)).join('') : '<span class="sub">nada para fritar agora</span>'}</div>`;
-  const esperaH = espera.length ? `<div class="fr-espera recem">${ic('add_circle')}<b>Acabou de chegar</b>${espera.map(x => `<span class="fr-e">${esc(x.c.ref)}: ${FRIT.map(([k, , t1, tn]) => x.r[k] ? `${x.r[k]} ${x.r[k] === 1 ? t1 : tn}` : '').filter(Boolean).join(', ')}</span>`).join('')}<button class="tag espera-tag" data-a="levaTodos">ADICIONAR</button></div>` : '';
-  const fila2 = lista.map((x, n) => { const t0 = cardInicio(x.c); const m = minDesde(t0);
-    return `<div class="fr-p c-borda-${corCoz(m)}" data-cor="${t0}" data-pref="c-borda-"><div class="fr-ph"><span class="fr-n">${n + 1}</span><b>${esc(x.c.ref)}</b><span class="fr-min" data-min="${t0}">${m} min</span></div>
-      <div class="fr-its">${FRIT.map(([k, , t1, tn]) => x.r[k] ? `<span><b>${x.r[k]}</b> ${x.r[k] === 1 ? t1 : tn}${['isca', 'bacon', 'baconP', 'oniB'].includes(k) ? ` <small class="fr-de">${esc(Object.entries(x.r.de[k] || {}).map(([n, q]) => (q > 1 ? q + '× ' : '') + n).join(', '))}</small>` : ''}</span>` : '').join('')}</div></div>`; }).join('');
-  return `<div class="frituras${compacta ? ' compacta' : ''}${solo ? ' solo' : ''}">${head}${lista.length ? `<div class="fr-fila" data-rola="frituras">${fila2}</div>` : ''}${esperaH}</div>`;
-}
 function telaFeitosRecentes() {
   const f = S.cards.filter(c => c.setor === 'cozinha' && c.status === 'feito').sort((a, b) => b.feitoEm - a.feitoEm).slice(0, 10);
   if (!f.length) return '';
@@ -3532,6 +3563,203 @@ function ligarArrastar() {
   });
 }
 
+
+// ================= estações: uma tela para cada tablet (v52, JP 14/12/2026) =================
+// "Eu comprei os tablets: preciso das telas exclusivas para a fritadeira, despachar e bar. Quem está na chapa lidera a
+// fritadeira e o despachar." Cada estação abre em ?v=cozinha&painel=frituras|despacho|bebidas e mostra só o trabalho dela,
+// com o mesmo desenho: no alto, o que falta (números grandes, iguais juntos; o toque filtra); no meio, os pedidos na ordem
+// de fazer; cada item se marca com um toque. O que uma estação marca aparece nas outras na hora (DB.mutate, R61):
+//   fritadeira marca a peça (card.frit)  → a chapa vê ✓ na fritura e desconta da demanda; fritas e onions avulsas fecham a linha
+//   chapa toca num pedido da faixa LIDERANÇA (card.chamaFrit / card.chamaDesp) → a estação apita e o pedido vai para a frente
+//   bar marca o item (card.feitos) → o despacho vê se a bebida do pacote está pronta
+const FRIT_COR = { isca: 'roxo', iscaP: 'roxo', bacon: 'verm', baconP: 'verm', P: 'amar', M: 'amar', G: 'amar', oniB: 'lara', oniP: 'lara' };
+const CHAMA_VALE = 15 * 60000; // o chamado da chapa perde o destaque depois de 15 min
+const chamado = t => !!(t && agora() - t < CHAMA_VALE);
+// As linhas que são só fritura: quando a fritadeira marca, a linha do pedido fica pronta. Nas outras (FBC leva cheddar, FOC leva
+// coguporó, burguer leva shitake) a fritadeira entrega a parte dela e quem está na chapa finaliza.
+const SO_FRITURA = new Set([21, 25, 81, 82]);
+const soFritura = l => l.cod ? SO_FRITURA.has(+l.cod) : (!l.chapa && /^FRI 100g$/i.test(l.ab || ''));
+const fritOk = (c, bi, li, k) => !!(c.frit && c.frit[bi + '-' + li + '-' + k]);
+// Todas as peças de fritura do pedido: { bi, li, k, n, l, ok }. A linha já marcada pela chapa sai da conta.
+function pecasFrit(c) {
+  const out = [];
+  (c.blocos || []).forEach((b, bi) => (b.linhas || []).forEach((l, li) => {
+    const x = prodLinha(l); const feita = linhaFeita(c, bi, li);
+    FRIT.forEach(([k, i1, t1, tn]) => { if (!x[k]) return; const ok = fritOk(c, bi, li, k); if (feita && !ok) return; out.push({ bi, li, k, ic: i1, n: x[k], rot: x[k] === 1 ? t1 : tn, l, ok, meio: k === 'G' && x.meio }); });
+  }));
+  return out;
+}
+const fritPend = c => pecasFrit(c).filter(p => !p.ok);
+// Quem é da vez na fritadeira: chamado pela chapa, depois o que a chapa já pôs na demanda, depois o que chegou
+const ordFrit = (a, b) => (chamado(b.chamaFrit) - chamado(a.chamaFrit)) || (!!b.naLeva - !!a.naLeva) || (ordemDe(a) - ordemDe(b));
+function filaFrit() { return filaDe('cozinha').filter(c => prodOk(c) && pecasFrit(c).length).sort(ordFrit); }
+
+A.fritOk = async d => {
+  const c = S.cards.find(x => x.id === d.id); if (!c || c.status === 'feito') return;
+  const [bi, li] = d.k.split('-').map(Number); const l = ((c.blocos[bi] || {}).linhas || [])[li]; if (!l) return;
+  const on = !fritOk(c, bi, li, d.c), t = agora(), lk = bi + '-' + li, so = soFritura(l);
+  const ks = FRIT.map(f => f[0]).filter(k => prodLinha(l)[k]); const total = nLinhas(c);
+  const linhaPronta = on && so && ks.every(k => k === d.c || fritOk(c, bi, li, k));
+  const ultima = linhaPronta && Object.keys(Object.assign({}, c.feitos, { [lk]: 1 })).length >= total;
+  await DB.mutate('cards', d.id, x => {
+    if (!x || x.status === 'feito') return undefined;
+    const f = Object.assign({}, x.frit || {}); if (on) f[lk + '-' + d.c] = t; else delete f[lk + '-' + d.c]; x.frit = f;
+    if (so && !ultima) { const fe = Object.assign({}, x.feitos || {}); if (linhaPronta) fe[lk] = t; else if (!on) { delete fe[lk]; if (x.saidas) { x.saidas = Object.assign({}, x.saidas); delete x.saidas[lk]; } } x.feitos = fe; }
+    return x;
+  });
+  if (ultima) return marcarFeito(d.id); // era a última coisa do pedido: vai direto para o despachar
+};
+// Tudo o que é fritura do pedido, de uma vez
+A.fritTudo = async d => {
+  const c = S.cards.find(x => x.id === d.id); if (!c || c.status === 'feito') return; const t = agora(); const ps = fritPend(c); if (!ps.length) return;
+  const antesF = Object.assign({}, c.frit || {}), antesL = Object.assign({}, c.feitos || {});
+  const soLinhas = [...new Set(ps.filter(p => soFritura(p.l)).map(p => p.bi + '-' + p.li))];
+  const fe = Object.assign({}, antesL); soLinhas.forEach(k => { fe[k] = t; }); const ultima = Object.keys(fe).length >= nLinhas(c);
+  await DB.mutate('cards', d.id, x => { if (!x || x.status === 'feito') return undefined; const f = Object.assign({}, x.frit || {}); ps.forEach(p => { f[p.bi + '-' + p.li + '-' + p.k] = t; }); x.frit = f;
+    if (!ultima) { const y = Object.assign({}, x.feitos || {}); soLinhas.forEach(k => { y[k] = t; }); x.feitos = y; } return x; });
+  if (ultima) return marcarFeito(d.id);
+  toast('Frituras prontas: ' + refCurta(c), () => mudaDoc('cards', d.id, { frit: antesF, feitos: antesL }));
+};
+const refCurta = c => String(c.ref || '').split(' · ')[0];
+// A chapa lidera: um toque chama (a estação apita e põe na frente); outro toque desfaz
+A.chamaFrit = d => { const c = S.cards.find(x => x.id === d.id); if (!c) return; const on = !chamado(c.chamaFrit); toast(on ? 'Fritadeira avisada: ' + refCurta(c) + ' primeiro' : 'Aviso desfeito'); return mudaDoc('cards', c.id, { chamaFrit: on ? agora() : null }); };
+A.chamaDesp = d => { const x = despachoLista().find(y => y.id === d.id); if (!x) return; const on = !x.cards.some(c => chamado(c.chamaDesp)); toast(on ? 'Despachar avisado: ' + String(x.ref).split(' · ')[0] + ' primeiro' : 'Aviso desfeito'); return Promise.all(x.cards.map(c => mudaDoc('cards', c.id, { chamaDesp: on ? agora() : null }))); };
+
+// ---- cabeçalho comum ----
+const EST = {
+  frituras: { nome: 'Fritadeira', ic: 'local_fire_department', cls: 'frit', sub: () => { const n = filaFrit().filter(c => fritPend(c).length).length; return n ? nPed(n) + ' para fritar' : 'em dia'; } },
+  despacho: { nome: 'Despachar', ic: 'package_2', cls: 'desp', sub: () => { const n = despachoLista().length; return n ? n + ' para sair' : 'em dia'; } },
+  bebidas: { nome: 'Bar', ic: 'local_bar', cls: 'bar', sub: () => { const n = filaDe('bar').length; return n ? nPed(n) + ' para preparar' : 'em dia'; } }
+};
+function telaEstacao(k) {
+  const e = EST[k];
+  return `<div class="tv et et-${e.cls}"><div class="tv-topo et-topo"><span class="et-ic">${ic(e.ic)}</span><span class="et-nome"><b>${e.nome}</b><small>${e.sub()}</small></span><span class="esp" style="flex:1"></span>
+    ${k === 'bebidas' ? chipProducao('bar', 'feitos') : ''}${k === 'despacho' ? botaoHistDesp('Já saíram') : ''}${botaoFalta()}${botaoSom()}<button class="bt-tv et-so" data-a="comoUsar" data-c="${k}" title="Como usar esta tela">${ic('help')} Como usar</button>
+    ${document.fullscreenEnabled ? `<button class="bt-tv et-so" data-a="telaCheia" title="Usar a tela inteira do tablet">${ic('fullscreen')} Tela cheia</button>` : ''}${pilulaRede()}${relogioTV()}<button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button></div>
+    ${painelArea(k)}</div>`;
+}
+A.telaCheia = () => { const d = document; if (d.fullscreenElement) return d.exitFullscreen().catch(() => {}); return d.documentElement.requestFullscreen().catch(() => toast('Este navegador não abre em tela cheia')); };
+// Como usar: três passos por estação. Aparecem também quando a fila está vazia, que é quando dá tempo de ler.
+const COMO = {
+  frituras: [['looks_one', 'Olhe os números do alto', 'São todas as frituras que faltam, somadas. Toque num número para ver só os pedidos que levam aquilo e fritar junto.'],
+    ['looks_two', 'Siga a ordem dos cards', 'O 1 é o primeiro. Faixa azul A CHAPA PEDIU passa na frente de todos.'],
+    ['looks_3', 'Toque no que ficou pronto', 'A chapa vê o ✓ na hora. Fritas e onions avulsas já ficam prontas para sair; shitake e iscas vão para quem monta na chapa.']],
+  despacho: [['looks_one', 'Azul é mesa, verde é pacote', 'O card mais antigo vem primeiro. A cor do tempo avisa: passou de 4 min amarela, passou de 8 vermelha.'],
+    ['looks_two', 'Confira item por item', 'No pacote, toque em cada item ao pôr no saco. Amarelo em "bar" quer dizer que a bebida ainda não ficou pronta.'],
+    ['looks_3', 'Toque no botão grande', 'ENTREGUE NA MESA ou PACOTE PRONTO tira da tela. Errou? Já saíram, no alto, traz de volta.']],
+  bebidas: [['looks_one', 'Faça os iguais juntos', 'No alto, as bebidas e doces que faltam, somados. Toque num deles para ver de quem são.'],
+    ['looks_two', 'Bebida agora, doce depois', 'No card, as bebidas vêm em cima. Embaixo, o doce, com o andamento do prato na cozinha para você saber a hora.'],
+    ['looks_3', 'Toque no que ficou pronto', 'O item fica riscado; com o último, o pedido sai da fila. Vermelho: o pacote já está pronto e só espera você.']]
+};
+const htmlComo = k => `<div class="et-como">${COMO[k].map(([i, t, x]) => `<div class="et-passo">${ic(i)}<div><b>${t}</b><span>${x}</span></div></div>`).join('')}</div>`;
+A.comoUsar = d => abrirModal({ largo: true, render: () => `<div class="entre"><h2>${ic('help')} Como usar · ${EST[d.c].nome}</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>${htmlComo(d.c)}<button class="bt pri grande bloco" data-a="fecharModal">Entendi</button>` });
+const vazioEst = (k, t) => `<div class="et-vazio">${ic('task_alt')}<b>${t}</b></div>${htmlComo(k)}`;
+// Filtro por toque no número do alto (cada aparelho tem o seu); o mesmo toque, ou Ver tudo, volta
+A.etFiltro = d => { const k = 'flt_' + d.c; S.ui[k] = S.ui[k] === d.k ? null : d.k; window.scrollTo(0, 0); render(); };
+const barraFiltro = (a, rot) => `<button class="et-filtro" data-a="etFiltro" data-c="${a}" data-k="">${ic('filter_alt')} Mostrando só: <b>${esc(rot)}</b><span>Ver tudo</span></button>`;
+
+// ---- fritadeira ----
+function telaFritadeira() {
+  const fila = filaFrit(); const pend = fila.filter(c => fritPend(c).length), prontos = fila.filter(c => !fritPend(c).length);
+  if (!fila.length) return `<div class="et-corpo">${vazioEst('frituras', 'Nada para fritar agora')}</div>`;
+  const tot = {}, novo = {}; let meio = 0;
+  pend.forEach(c => fritPend(c).forEach(p => { tot[p.k] = (tot[p.k] || 0) + p.n; if (!c.naLeva) novo[p.k] = (novo[p.k] || 0) + p.n; if (p.meio) meio += 1; }));
+  let f = S.ui.flt_frituras || null; if (f && !tot[f]) f = S.ui.flt_frituras = null;
+  const dem = FRIT.filter(([k]) => tot[k]).map(([k, i1, t1, tn]) => `<button class="et-t et-c-${FRIT_COR[k]} ${f === k ? 'on' : ''}" data-a="etFiltro" data-c="frituras" data-k="${k}">${ic(i1)}<b>${tot[k]}</b><span>${tot[k] === 1 ? t1 : tn}${k === 'G' && meio ? `<small>${meio} meio a meio</small>` : ''}</span>${novo[k] ? `<i class="et-novo">+${novo[k]}</i>` : ''}</button>`).join('');
+  const lista = f ? pend.filter(c => fritPend(c).some(p => p.k === f)) : pend;
+  const rotF = f ? (FRIT.find(x => x[0] === f) || [])[3] : '';
+  return `<div class="et-corpo">${dem ? `<div class="et-dem">${dem}</div>` : ''}${f ? barraFiltro('frituras', rotF) : ''}
+    ${lista.length ? `<div class="et-grade">${lista.map(c => cardFrit(c, pend.indexOf(c) + 1, f)).join('')}</div>` : `<div class="et-vazio peq">${ic('task_alt')}<b>Tudo frito</b></div>`}
+    ${prontos.length ? `<div class="et-sec">${ic('done_all')} Fritura pronta · a chapa está montando</div><div class="et-prontos">${prontos.map(c => `<div class="et-pr"><b>${esc(refCurta(c))}</b>${pecasFrit(c).map(p => `<button data-a="fritOk" data-id="${c.id}" data-k="${p.bi}-${p.li}" data-c="${p.k}" title="Tocar volta para a fila">${ic('check_circle')} ${p.n} ${esc(p.rot)}</button>`).join('')}</div>`).join('')}</div>` : ''}</div>`;
+}
+function cardFrit(c, n, f) {
+  const t0 = cardInicio(c), m = minDesde(t0), ps = pecasFrit(c), falta = ps.filter(p => !p.ok).length; const ch = chamado(c.chamaFrit);
+  const porQue = l => l.chapa === 'burguer' || (l.cod && !SO_FRITURA.has(+l.cod)) ? `para ${esc(l.ab || l.nome)}` : '';
+  // detalhe que interessa a quem frita: alergia sempre; a observação só quando a linha é de fritura (o burguer é da chapa)
+  const det = p => { const tr = p.l.chapa === 'burguer' ? [] : (p.l.trocas || []).filter(t => !/^(Fritas|Onions|Onion rings)$/i.test(t) && !(p.meio && /meio|mix/i.test(t))); const nt = notasLinha(c, p.bi, p.li).map(x => x.txt); return `${p.l.alergia && ['isca', 'iscaP', 'oniB', 'oniP'].includes(p.k) ? `<em class="al">${ic('warning')} ${esc(p.l.alergia)}</em>` : ''}${p.l.viagem ? `<em class="vi">${ic('takeout_dining')} para viagem</em>` : ''}${tr.concat(nt).map(t => `<em>${esc(t)}</em>`).join('')}`; };
+  return `<div class="et-card ${corCoz(m)} ${ch ? 'chamado' : ''}" data-cor="${t0}">${ch ? `<div class="et-chama">${ic('campaign')} A CHAPA PEDIU: PRIMEIRO</div>` : ''}
+    <div class="et-ch"><span class="et-num">${n}</span><b>${esc(c.ref)}</b>${c.origem !== 'salao' ? `<span class="tag ${c.origem}">${c.origem === 'ifood' ? 'iFood' : 'WhatsApp'}</span>` : ''}${c.naLeva ? '' : '<span class="tag novo-tag">CHEGOU</span>'}<span class="et-min" data-min="${t0}">${m} min</span></div>
+    ${c.blocos.some(b => b.linhas.some(l => l.alergia)) ? `<div class="kalerta">${ic('warning')} ALERGIA A GLÚTEN</div>` : ''}
+    ${(c.notas || []).filter(x => !x.u).map(x => `<div class="et-nota">${ic('campaign')} ${esc(x.txt)}</div>`).join('')}
+    ${ps.map(p => `<button class="et-it et-c-${FRIT_COR[p.k]} ${p.ok ? 'ok' : ''} ${f && p.k !== f ? 'fraco' : ''}" data-a="fritOk" data-id="${c.id}" data-k="${p.bi}-${p.li}" data-c="${p.k}"><span class="ms et-ck">${p.ok ? 'check_circle' : 'radio_button_unchecked'}</span><b class="et-q">${p.n}</b><span class="et-tx">${esc(p.rot)}${p.meio ? ' · meio a meio' : ''}${porQue(p.l) ? `<small>${porQue(p.l)}</small>` : ''}${det(p)}</span></button>`).join('')}
+    ${falta > 1 ? `<button class="et-tudo" data-a="fritTudo" data-id="${c.id}">${ic('done_all')} TUDO PRONTO</button>` : ''}</div>`;
+}
+
+// ---- despachar ----
+const corDesp = m => m < 4 ? 'verde' : m < 8 ? 'amarelo' : 'vermelho';
+// O que já entrou no saco: fica neste tablet (é a conferência de quem monta), limpo sozinho no dia seguinte
+let PAC = LS.get('st-pac', {});
+const pacDoDia = () => { const dia = diaComercial(agora()); if (PAC.dia !== dia) PAC = { dia }; return PAC; };
+A.pacItem = d => { pacDoDia(); if (PAC[d.k]) delete PAC[d.k]; else PAC[d.k] = 1; LS.set('st-pac', PAC); render(); };
+const chamadoDesp = x => x.cards.some(c => chamado(c.chamaDesp));
+function telaDespachar() {
+  pacDoDia();
+  const l = despachoLista().map(x => Object.assign(x, { ch: chamadoDesp(x) })).sort((a, b) => (b.ch - a.ch) || (a.t - b.t));
+  const vem = vemAi(); const mesas = l.filter(x => x.tipo === 'mesa'), pacs = l.filter(x => x.tipo !== 'mesa');
+  const col = (t, i, cls, xs) => xs.length ? `<section class="et-col ${cls}"><div class="et-col-t">${ic(i)} ${t} <span class="badge">${xs.length}</span></div><div class="et-grade">${xs.map(x => cardDesp(x, true)).join('')}</div></section>` : '';
+  return `<div class="et-corpo desp solo">${l.length ? `<div class="et-cols${mesas.length && pacs.length ? ' duas' : ''}">${col('Levar à mesa', 'table_restaurant', 'm', mesas)}${col('Montar o pacote', 'shopping_bag', 'p', pacs)}</div>` : vem.length ? `<div class="et-vazio peq">${ic('task_alt')}<b>Nada pronto agora</b><span>Veja o que vem aí e adiante os sacos</span></div>` : vazioEst('despacho', 'Nada para sair agora')}
+    ${vem.length ? `<div class="et-sec">${ic('hourglass_top')} Vem aí · o que a cozinha está terminando</div><div class="et-vem">${vem.map(v => `<div class="et-v ${v.tipo === 'salao' ? 'm' : 'p'}"><div class="et-v-t"><b>${esc(v.ref)}</b><span data-min="${v.t0}">${minDesde(v.t0)} min</span></div><div class="et-v-b"><i style="width:${Math.round(v.ok / v.n * 100)}%"></i></div><small>${v.ok} de ${v.n} prontos${v.prev ? ` · entrega até ${esc(v.prev)}` : ''}</small><span class="et-v-i">${esc(v.falta)}</span></div>`).join('')}</div>` : ''}${htmlSaidos()}</div>`;
+}
+// Os pedidos que a cozinha ainda está fazendo, do mais adiantado para o menos (o pacote do delivery soma todos os cards dele)
+function vemAi() {
+  const g = new Map(); filaDe('cozinha').filter(prodOk).forEach(c => { const k = c.origem === 'salao' ? c.id : c.refId; if (!g.has(k)) g.set(k, { tipo: c.origem, ref: c.ref, t0: cardInicio(c), n: 0, ok: 0, prev: c.origem === 'ifood' ? c.previsao || '' : '', f: [] }); const x = g.get(k); x.t0 = Math.min(x.t0, cardInicio(c));
+    c.blocos.forEach((b, bi) => b.linhas.forEach((l, li) => { x.n += 1; if (linhaFeita(c, bi, li)) x.ok += 1; else x.f.push(l.ab || l.nome); })); });
+  return [...g.values()].map(x => Object.assign(x, { falta: 'falta ' + x.f.slice(0, 4).join(', ') + (x.f.length > 4 ? '…' : '') })).sort((a, b) => (b.ok / b.n - a.ok / a.n) || (a.t0 - b.t0)).slice(0, 8);
+}
+
+// ---- bar ----
+const ehDoce = l => tipoBar(l) === 'sobremesas';
+const BAR_IC = { cervejas: 'sports_bar', drinks: 'local_bar', doses: 'liquor', sucos: 'local_drink', sodas: 'glass_cup', refrigerantes: 'water_full', 'águas': 'water_drop', sobremesas: 'cake', outros: 'local_bar' };
+const pendBar = c => (c.blocos || []).flatMap((b, bi) => (b.linhas || []).map((l, li) => ({ l, k: bi + '-' + li }))).filter(x => !(c.feitos || {})[x.k]);
+const chaveBar = l => norm(String(l.ab || l.nome).replace(/^\d+\s*x\s*/i, '') + ' ' + ((l.trocas || [])[0] && l.esc ? l.esc : ''));
+function somaBar(fila) {
+  const g = new Map(); fila.forEach(c => pendBar(c).forEach(({ l }) => { const k = chaveBar(l); if (!g.has(k)) g.set(k, { k, nome: String(l.ab || l.nome).replace(/^\d+\s*x\s*/i, ''), esc: l.esc && !norm(l.ab || l.nome).includes(norm(l.esc)) ? l.esc : '', tipo: tipoBar(l), n: 0 }); g.get(k).n += qtdLinhaBar(l); }));
+  return [...g.values()].sort((a, b) => ((a.tipo === 'sobremesas') - (b.tipo === 'sobremesas')) || (b.n - a.n));
+}
+function demandaBar(fila) {
+  const s = somaBar(fila); if (!s.length) return ''; const f = S.ui.flt_bebidas;
+  return `<div class="et-dem et-dem-bar">${s.map(x => `<button class="et-t et-c-${x.tipo === 'sobremesas' ? 'rosa' : 'bar'} ${f === x.k ? 'on' : ''}" data-a="etFiltro" data-c="bebidas" data-k="${esc(x.k)}">${ic(BAR_IC[x.tipo])}<b>${x.n}</b><span>${esc(x.nome)}${x.esc ? `<small>${esc(x.esc)}</small>` : ''}</span></button>`).join('')}</div>${f && s.some(x => x.k === f) ? barraFiltro('bebidas', (s.find(x => x.k === f) || {}).nome) : ''}`;
+}
+function filtraBar(fila) { const f = S.ui.flt_bebidas; if (!f) return fila; const l = fila.filter(c => pendBar(c).some(x => chaveBar(x.l) === f)); if (!l.length) S.ui.flt_bebidas = null; return l.length ? l : fila; }
+// O andamento do prato do mesmo pedido: diz a hora do doce e se o pacote só espera o bar
+function pratoDoPedido(c) {
+  if (!c.refId) return null; const perto = x => c.origem !== 'salao' || Math.abs((x.criadoEm || 0) - (c.criadoEm || 0)) < 15000;
+  const cs = S.cards.filter(x => x.setor === 'cozinha' && x.refId === c.refId && noiteDoCard(x) && x.status !== 'pausado' && !x.cancelado && perto(x)); if (!cs.length) return null;
+  const n = cs.reduce((s, x) => s + nLinhas(x), 0), ok = cs.reduce((s, x) => s + (x.status === 'feito' ? nLinhas(x) : Object.keys(x.feitos || {}).length), 0);
+  return { n, ok, pronto: ok >= n, saiu: cs.every(x => x.despachadoEm) };
+}
+function faixaPrato(c) {
+  const p = pratoDoPedido(c); if (!p) return c.origem === 'salao' ? '' : `<div class="bc-prato">${ic('shopping_bag')} Vai no pacote</div>`;
+  if (c.origem !== 'salao') return p.pronto ? `<div class="bc-prato urg">${ic('priority_high')} Pacote pronto: só falta o bar</div>` : `<div class="bc-prato">${ic('shopping_bag')} Vai no pacote · prato ${p.ok} de ${p.n}</div>`;
+  const doce = pendBar(c).some(x => ehDoce(x.l));
+  return `<div class="bc-prato ${p.pronto && doce ? 'ok' : ''}">${ic('skillet')} ${p.saiu ? 'Prato já está na mesa' : p.pronto ? 'Prato pronto' : `Prato ${p.ok} de ${p.n}`}${p.pronto && doce ? ' · hora do doce' : ''}</div>`;
+}
+
+// ---- a chapa lidera: faixa no rodapé da TV (no lugar da fila das frituras) ----
+// Os totais da fritadeira já estão no painel do alto; aqui ficam os pedidos: o que está fritando, o que já fritou e o que está
+// pronto esperando sair. O toque num pedido chama a estação.
+function telaLidera(fila, compacta) {
+  const fs = fila.filter(c => prodOk(c) && pecasFrit(c).length).sort((a, b) => (!fritPend(a).length - !fritPend(b).length) || ordFrit(a, b)); const nf = fs.filter(c => fritPend(c).length).length;
+  const ds = DESPACHO ? [] : despachoLista(); const bar = filaDe('bar'); const barT = bar.length ? Math.min(...bar.map(cardInicio)) : 0;
+  const pf = c => { const ps = pecasFrit(c), falta = ps.filter(p => !p.ok).length, t0 = cardInicio(c), m = minDesde(t0), ch = chamado(c.chamaFrit);
+    return `<button class="ld-p ${falta ? 'c-borda-' + corCoz(m) : 'pronto'} ${ch && falta ? 'chamado' : ''}" ${falta ? `data-cor="${t0}" data-pref="c-borda-" data-a="chamaFrit" data-id="${c.id}" title="Tocar pede à fritadeira para fazer este primeiro"` : 'disabled'}><span class="ld-r">${ch && falta ? ic('campaign') : falta ? '' : ic('check_circle')}<b>${esc(refCurta(c))}</b>${falta ? `<i data-min="${t0}">${m} min</i>` : '<i>frito</i>'}</span>
+      <span class="ld-i">${ps.map(p => `<span class="${p.ok ? 'ok' : ''}">${p.ok ? '✓ ' : ''}<b>${p.n}</b> ${esc(p.rot)}${['isca', 'bacon', 'baconP', 'oniB'].includes(p.k) ? ` <small>${esc(p.l.ab || p.l.nome)}</small>` : ''}</span>`).join('')}</span></button>`; };
+  const pd = x => { const m = minDesde(x.t), ch = chamadoDesp(x); return `<button class="ld-p c-borda-${corDesp(m)} ${ch ? 'chamado' : ''}" data-cor="${x.t}" data-esc="desp" data-pref="c-borda-" data-a="chamaDesp" data-id="${esc(x.id)}" title="Tocar pede ao despachar para levar este primeiro"><span class="ld-r">${ch ? ic('campaign') : ''}<b>${esc(String(x.ref).split(' · ')[0])}</b><i data-min="${x.t}">${m} min</i></span><span class="ld-i"><span>${x.tipo === 'mesa' ? (x.parcial ? 'parte do pedido' : 'levar à mesa') : 'pacote'}</span></span></button>`; };
+  return `<div class="frituras lidera${compacta ? ' compacta' : ''}"><div class="ld-col f"><div class="ld-t">${ic('local_fire_department')} Fritadeira <span>${fs.length ? (nf ? nPed(nf) + ' fritando' : 'tudo frito') : 'nada para fritar'}</span>${fs.length ? '<em>toque para pedir primeiro</em>' : ''}</div>${fs.length ? `<div class="fr-fila ld-fila" data-rola="frituras">${fs.map(pf).join('')}</div>` : ''}</div>
+    <div class="ld-col d"><div class="ld-t">${ic('package_2')} Despachar <span>${DESPACHO ? 'aberto ao lado' : ds.length ? ds.length + ' para sair' : 'nada parado'}</span><span class="ld-bar">${ic('local_bar')} Bar ${bar.length ? `${bar.length} na fila · <i data-min="${barT}">${minDesde(barT)} min</i>` : 'em dia'}</span></div>${ds.length ? `<div class="ld-fila">${ds.map(pd).join('')}</div>` : ''}</div></div>`;
+}
+
+// ---- som: cada estação apita só pelo que é dela; o chamado da chapa apita três vezes ----
+function novidadesEstacao(k) {
+  if (k === 'frituras') return { ids: filaFrit().filter(c => fritPend(c).length).map(c => c.id), ch: filaDe('cozinha').filter(c => chamado(c.chamaFrit)).map(c => c.id + c.chamaFrit) };
+  const l = despachoLista(); return { ids: l.map(x => x.id + (x.parcial ? ':' + linhasDesp(x).length : '')), ch: l.filter(chamadoDesp).map(x => x.id) };
+}
+let VISTO_EST = null;
+function somEstacao(k) {
+  if (!S.cfg) return; // sem a noite carregada, tudo pareceria novo
+  const at = novidadesEstacao(k); const a = VISTO_EST; VISTO_EST = { ids: new Set(at.ids), ch: new Set(at.ch) }; if (!a || !SOM_LIGADO) return;
+  if (at.ch.some(x => !a.ch.has(x))) { bip(3); try { navigator.vibrate && navigator.vibrate([200, 80, 200, 80, 200]); } catch (e) {} } else if (at.ids.some(x => !a.ids.has(x))) bip(2);
+}
 // ================= WhatsApp do dia (base) =================
 function colunaPedido(d) {
   if (d.status === 'cancelado' || d.status === 'mesa') return null; // v26: 'mesa' = foi para uma mesa (consumir no local)
@@ -4268,18 +4496,18 @@ function telaNoite() {
   const dez = r2(vs.reduce((s, v) => s + (v.dez || 0), 0));
   const descs = descontosDaNoite(); const totDesc = r2(descs.reduce((s, x) => s + (x.valor || 0), 0));
   // v41 (JP, 09/12/2026): a lista de compras e as tarefas foram para a aba Projeção e compras
-  let h = `<div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))">
-    ${noiteAberta() ? `<div class="card"><h3>${ic('smartphone')} Link dos garçons desta noite</h3><div class="qr" data-qr="${esc(linkG)}"></div><div class="copia">${esc(linkG)}</div>
-      ${botoesLink(linkG)}<p class="sub">O link muda a cada noite iniciada. Cada um entra com o próprio código.</p></div>` : `<div class="card"><h3>${ic('smartphone')} Link dos garçons</h3><p class="sub">Nenhuma noite aberta: o link dos garçons nasce quando você toca em Iniciar noite.</p></div>`}
-    <div class="card"><h3>${ic('tv')} Cozinha (celular da TV)</h3><div class="qr" data-qr="${esc(linkC)}"></div><div class="copia">${esc(linkC)}</div>
-      ${botoesLink(linkC)}
-      <p class="sub">Abre no celular da cozinha, entra com um código de cozinha ou gerente e espelha na TV com o celular deitado.</p></div>
-    <div class="card"><h3>${ic('local_bar')} Painel de bebidas (barista)</h3><div class="qr" data-qr="${esc(linkB)}"></div><div class="copia">${esc(linkB)}</div>
-      ${botoesLink(linkB)}
-      <p class="sub">Só a fila de bebidas e sobremesas pendentes. Entra com o código do barista (ou de garçom, gerente e sócio).</p></div>
-    <div class="card"><h3>${ic('package_2')} Painel de despachar</h3><div class="qr" data-qr="${esc(linkD)}"></div><div class="copia">${esc(linkD)}</div>
-      ${botoesLink(linkD)}
-      <p class="sub">Só o despacho: a mesa de cada prato pronto e o pacote completo do delivery, com Voltar à cozinha e Saíram há pouco. Entra com um código de cozinha, gerente ou sócio.</p></div>
+  // v52 (JP, 14/12/2026): "deixa lá os QR codes e links para abrir cada tela individualmente". Uma tela, um aparelho.
+  const linkF = `${BQ}v=cozinha&painel=frituras`;
+  const tela = (cor, i, nome, onde, u, sub) => `<div class="card tl" style="--c:${cor}"><div class="tl-t"><span class="tl-ic">${ic(i)}</span><div><h3>${nome}</h3><small>${onde}</small></div></div>${u ? `<div class="qr" data-qr="${esc(u)}"></div>` : `<div class="tl-sem">${ic('bedtime')}</div>`}<p class="sub">${sub}</p>${u ? `<div class="copia">${esc(u)}</div>${botoesLink(u)}` : ''}</div>`;
+  let h = `<div class="tl-cab"><h2>${ic('devices')} Cada tela no seu aparelho</h2><p class="sub">No tablet, aponte a câmera para o QR, entre com o código pessoal e toque em <b>Tela cheia</b>. O link das telas da cozinha e do bar é sempre o mesmo: salve na tela inicial do tablet e não precisa ler o QR de novo.</p></div>
+    <div class="tl-g">
+    ${tela('#188038', 'smartphone', 'Garçom', 'celular de cada um', noiteAberta() ? linkG : '', noiteAberta() ? 'Este link muda a cada noite iniciada. Cada um entra com o próprio código.' : 'O link dos garçons nasce quando você toca em Iniciar noite.')}
+    ${tela('#202124', 'skillet', 'Chapa', 'TV da cozinha · quem lidera', linkC, 'Todos os pedidos, a demanda da noite e a faixa para pedir à fritadeira e ao despachar o que vai primeiro.')}
+    ${tela('#e8710a', 'local_fire_department', 'Fritadeira', 'tablet da fritadeira', linkF, 'Só o que vai para o óleo: os iguais somados e os pedidos na ordem. O que ela marca, a chapa vê na hora.')}
+    ${tela('#1a73e8', 'package_2', 'Despachar', 'tablet da saída', linkD, 'O que levar à mesa, o pacote para conferir item por item e o que vem aí.')}
+    ${tela('#007b83', 'local_bar', 'Bar', 'tablet do bar', linkB, 'Bebidas e sobremesas, com a hora do doce e o aviso do pacote que só espera a bebida.')}
+    </div>
+    <div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));margin-top:12px">
     <button class="card prod-card" data-a="verProducao" data-c="ambos"><h3>${ic('task_alt')} Produção da noite</h3><div class="prod-big">${pc + pb}</div><div class="sub">cozinha ${pc} · bar ${pb} · toque para ver o detalhe</div></button>
     <div class="card">${cartaoNoite()}</div></div>`;
   // ETAPA 3B: a contagem da noite se guarda com qualquer pessoa da base na aba Noite (não só com o gestor no relatório)
@@ -5530,23 +5758,33 @@ A.salvarLoja = async () => {
   });
   toast('Loja salva');
 };
+// v52 (JP, 13/12/2026): "refinar a visualização do cardápio: mais didático, intuitivo, claro, visualmente mais envolvente e bonito". Era
+// uma tabela, que no celular quebrava letra por letra. Agora é uma vitrine: as categorias no alto, com a cor e o ícone que o cliente
+// já vê no link, e cada item num card com o que importa (nome, o que leva, como sai na cozinha, preço) e dois toques: ligado e esgotado.
 function telaCardapio() {
-  const fixos = C.fixos;
-  const cats = []; fixos.forEach(p => { let c = cats.find(x => x.n === p.cat); if (!c) cats.push(c = { n: p.cat, i: [] }); c.i.push(p); });
-  const ex = extrasAtuais();
-  const resumoOps = p => (p.grupos || []).map(g => g.t + ': ' + g.ops.map(o => o.n + (o.mais ? ' + ' + Rc(o.mais) : '')).join(', ')).join(' · ');
-  let h = `<div class="entre"><h2 style="margin:0">Bebidas e sobremesas</h2><button class="bt pri" data-a="extraNovo">${ic('add')} Novo item</button></div>
-    <p class="sub">Você edita aqui: nome, abreviação (o que aparece no painel do bar e vale na busca), código, preço, preço no delivery, ingredientes e opções. ${Array.isArray(EXTRAS_CFG) ? '' : 'Esta é a lista inicial das suas notas de 23/11; ela se grava na primeira edição.'} Itens desligados somem do garçom e da página de pedido, mas ficam aqui.</p>
-    <div class="card" style="overflow-x:auto;margin-bottom:18px"><table class="tab"><tr><th>Cód.</th><th>Item</th><th>No bar</th><th>Opções</th><th class="n">Preço</th><th>Ativo</th><th></th></tr>
-    ${ex.slice().sort((a, b) => (a.cat || '').localeCompare(b.cat || '') || a.cod - b.cod).map(p => `<tr style="${p.ativo === false ? 'opacity:.5' : ''}"><td><span class="cod">${p.cod}</span></td><td><b>${esc(p.nome)}</b><br><span class="sub">${esc(p.cat)}${p.ingredientes ? ' · ' + esc(p.ingredientes) : ''}</span></td>
-      <td>${esc(p.ab || '(nome)')}</td><td class="sub">${esc(resumoOps(p))}${comboDe(p) ? `<br><span class="tag combo" style="margin-top:4px">combo: ${esc(ROT_COMBO[comboDe(p)] || comboDe(p))}</span>` : ''}</td><td class="n">${R(p.preco)}${p.precoDelivery ? `<br><span class="sub">delivery ${R(p.precoDelivery)}</span>` : ''}</td>
-      <td><input type="checkbox" class="ck" data-ch="extraAtivo" data-c="${p.cod}" ${p.ativo !== false ? 'checked' : ''}></td><td class="n"><button class="bt-ic" data-a="extraEditar" data-c="${p.cod}" title="Editar">${ic('edit')}</button></td></tr>`).join('')}</table></div>
-    <div class="entre"><h2 style="margin:0">Cardápio fixo</h2><button class="bt pri" data-a="fixoNovo">${ic('add')} Novo item</button></div>
-    <p class="sub">Burguers, aperitivos, combos, Circuito, adicionais, acompanhamentos e doces. Toque no lápis para mudar nome, preço, descrição, abreviação, glúten e selo; desligue o que saiu do cardápio. Tudo chega na hora ao garçom, à TV e ao link do WhatsApp (R50). O que vem dentro de cada combo e as regras de preço (2 adicionais por R$ 10, Bitrem e CTB nos combos da mesa) seguem fixos: para mudar, peça ao Claude.</p>
-    <div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))">${cats.map(c => `<div class="card"><h3>${esc(c.n)}</h3><table class="tab">${c.i.map(p => `<tr style="${p.ativo === false ? 'opacity:.5' : ''}"><td><span class="cod">${p.cod}</span></td><td>${esc(p.nome)}${p.ab ? `<br><span class="sub">TV: <b>${esc(p.ab)}</b></span>` : ''}${p.editado ? ' <span class="tag aviso">editado</span>' : ''}${p.novo ? ' <span class="tag ok">novo</span>' : ''}</td><td>${p.setor === 'bar' ? '<span class="tag cinza">bar</span>' : ''}</td><td class="n">${p.precoLivre ? 'R$ 17 a 30' : R(p.preco)}${p.precoDelivery ? `<br><span class="sub">delivery ${R(p.precoDelivery)}</span>` : ''}</td>
-      <td><input type="checkbox" class="ck" data-ch="fixoAtivo" data-c="${p.cod}" ${p.ativo !== false ? 'checked' : ''} title="Ligado"></td><td class="n"><button class="bt-ic" data-a="fixoEditar" data-c="${p.cod}" title="Editar">${ic('edit')}</button></td></tr>`).join('')}</table></div>`).join('')}</div>`;
-  return h;
+  const ex = extrasAtuais(); const todos = C.fixos.map(p => ({ p, x: false })).concat(ex.map(p => ({ p: Object.assign({ desc: p.ingredientes || '', setor: 'bar' }, p), x: true })));
+  const ordem = ORDEM_CATS.concat([...new Set(todos.map(y => y.p.cat))].filter(n => n && !ORDEM_CATS.includes(n)));
+  const q = norm(F.cpQ || ''); const fl = S.ui.cpFiltro || ''; const bate = ({ p }) => (!q || norm([p.nome, p.ab, p.desc, p.cod].join(' ')).includes(q)) && (!fl || (fl === 'off' ? p.ativo === false : esgotado(p.cod)));
+  const cats = ordem.map(n => ({ n, k: catK(n), l: todos.filter(y => y.p.cat === n), v: todos.filter(y => y.p.cat === n && bate(y)) })).filter(c => c.l.length);
+  const sel = !q && !fl && cats.some(c => c.n === S.ui.cpCat) ? S.ui.cpCat : ''; const nOff = todos.filter(y => y.p.ativo === false).length, nEsg = todos.filter(y => esgotado(y.p.cod)).length;
+  const ops = p => (p.grupos || []).map(g => `<span class="cp-op"><b>${esc(g.t)}</b> ${esc(g.ops.map(o => o.n + (o.mais ? ' +' + Rc(o.mais) : '')).join(', '))}</span>`).join('');
+  const card = ({ p, x }) => { const k = catK(p.cat), off = p.ativo === false, es = esgotado(p.cod);
+    return `<div class="cp-i${off ? ' off' : ''}${es ? ' esg' : ''}" style="--c:${k.cor};--b:${k.bg}"><button class="cp-ab" data-a="${x ? 'extraEditar' : 'fixoEditar'}" data-c="${p.cod}" title="Tocar para editar"><span class="cp-f">${p.foto ? `<img src="${esc(p.foto)}" alt="" loading="lazy">` : ic(icProd(p))}<i>${p.cod}</i></span>
+      <span class="cp-tx"><b>${esc(p.nome)}</b>${p.desc ? `<span class="cp-d">${esc(p.desc)}</span>` : ''}${ops(p)}<span class="cp-tags">${p.ab ? `<span class="tag cinza">${p.setor === 'bar' ? 'bar' : 'TV'}: ${esc(p.ab)}</span>` : ''}${x && comboDe(p) ? `<span class="tag combo">combo: ${esc(ROT_COMBO[comboDe(p)] || comboDe(p))}</span>` : ''}${p.editado ? '<span class="tag aviso">editado</span>' : ''}${p.novo ? '<span class="tag ok">novo</span>' : ''}</span></span>
+      <span class="cp-p"><b>${p.precoLivre ? 'R$ 17 a 30' : R(p.preco)}</b>${p.precoDelivery ? `<small>delivery ${R(p.precoDelivery)}</small>` : ''}${ic('edit')}</span></button>
+      <div class="cp-pe"><label class="cp-sw"><input type="checkbox" data-ch="${x ? 'extraAtivo' : 'fixoAtivo'}" data-c="${p.cod}" ${off ? '' : 'checked'}><i></i><span>${off ? 'Fora do cardápio' : 'No cardápio'}</span></label>${off || p.tipo === 'adicional' ? '' : `<button class="cp-es ${es ? 'on' : ''}" data-a="esgotar" data-c="${p.cod}">${ic(es ? 'undo' : 'block')} ${es ? 'Esgotado hoje · voltou' : 'Esgotou hoje'}</button>`}</div></div>`; };
+  const chip = (c, i, t, n, cor) => `<button class="cat-chip ${(sel || '') === c && !fl ? 'on' : ''}" style="--c:${cor}" data-a="cpCat" data-c="${esc(c)}">${ic(i)} ${esc(t)} <small>${n}</small></button>`;
+  const vis = cats.filter(c => (!sel || c.n === sel) && c.v.length);
+  return `<div class="cp2"><div class="cp-cab"><div><h2>${ic('menu_book')} Cardápio</h2><p class="sub">Toque num item para mudar nome, preço ou descrição. O que você muda chega na hora ao garçom, às telas da cozinha e ao link do WhatsApp.</p></div>
+      <div class="linha"><button class="bt pri" data-a="fixoNovo">${ic('add')} Novo prato</button><button class="bt ton" data-a="extraNovo">${ic('add')} Nova bebida ou doce</button></div></div>
+    <div class="cp-fixo"><div class="busca">${ic('search')}<input id="cpQ" data-f="cpQ" data-vivo placeholder="Procurar por nome, código ou ingrediente" autocomplete="off" value="${esc(F.cpQ || '')}"></div>
+    <div class="cp-cats" data-rola="cpcats">${chip('', 'apps', 'Tudo', todos.length, '#3c4043')}${cats.map(c => chip(c.n, c.k.ic, c.k.chip || c.n, c.l.length, c.k.cor)).join('')}</div></div>
+    ${nOff || nEsg ? `<div class="chips cp-fl">${nEsg ? `<button class="chip ${fl === 'esg' ? 'on' : ''}" data-a="cpFiltro" data-c="esg">${ic('block')} Esgotados hoje · ${nEsg}</button>` : ''}${nOff ? `<button class="chip ${fl === 'off' ? 'on' : ''}" data-a="cpFiltro" data-c="off">${ic('visibility_off')} Fora do cardápio · ${nOff}</button>` : ''}</div>` : ''}
+    ${vis.map(c => `<section class="cp-sec"><div class="sec-t"><span class="sec-ic" style="background:${c.k.bg};color:${c.k.cor}">${ic(c.k.ic)}</span>${esc(c.k.titulo || c.n)}</div><div class="cp-g">${c.v.map(card).join('')}</div></section>`).join('') || '<div class="vazio">Nada encontrado.</div>'}
+    <p class="sub cp-rod">${ic('info')} O que vem dentro de cada combo e as regras de preço (2 adicionais por R$ 10, Bitrem e CTB nos combos da mesa) seguem fixos: para mudar, peça ao Claude.</p></div>`;
 }
+A.cpCat = d => { S.ui.cpCat = d.c; S.ui.cpFiltro = ''; F.cpQ = ''; render(); };
+A.cpFiltro = d => { S.ui.cpFiltro = S.ui.cpFiltro === d.c ? '' : d.c; render(); };
 // --- edição do cardápio fixo (grava em config.fixosCfg; fica registrado no log da loja) ---
 async function salvarFixos(fn, log) {
   await DB.mutate('config', 'main', c => {
@@ -6644,10 +6882,16 @@ function modalInsumo(ins) {
 // e sai quando a cozinha ou a base desfaz.
 const FALTA_TXT = 'Fique à vontade para colocar qualquer outro ingrediente no lugar.';
 function faltasHoje() { const f = cfg().faltas; return f && f.noite === noiteId() && Array.isArray(f.lista) ? f.lista : []; }
-function faltasDoProd(cod) { return faltasHoje().filter(x => (x.cods || []).includes(+cod) || (x.cods || []).includes(String(cod))).map(x => x.nome); }
+function faltasDoProd(cod) { return faltasHoje().filter(x => !x.prod && (x.cods || []).includes(+cod) || (x.cods || []).includes(String(cod))).map(x => x.nome); }
 const listaNomes = l => l.length < 2 ? (l[0] || '') : l.slice(0, -1).join(', ') + ' e ' + l[l.length - 1];
 // No card do link vai a linha curta (a estética da grade); na janela do produto, o texto inteiro com o incentivo
-function avisoFaltaHtml(cod, cls) { const l = faltasDoProd(cod); if (!l.length) return ''; const nm = esc(listaNomes(l.map(n => n.toLowerCase())));
+// v52 (JP, 13/12/2026): também um item inteiro do cardápio pode esgotar na noite (x.prod = código). O link mostra e não deixa pôr na
+// sacola; garçom e base veem o Cuidado no alto das mesas e na busca. O combo fechado que leva o item esgota junto.
+function esgotado(cod) { const p = P[cod]; return faltasHoje().some(x => +x.prod === +cod || (p && (p.fixas || []).some(f => +f.cod === +x.prod))); }
+function marcarEsgotado(cod) { const p = P[cod]; if (!p) return; const nid = noiteId(); const item = { id: uid().slice(0, 8), nome: p.nome, prod: +cod, cods: [+cod], ts: agora(), por: quem() };
+  return DB.mutate('config', 'main', x => { if (!x) return undefined; const f = x.faltas && x.faltas.noite === nid ? x.faltas : { noite: nid, lista: [] }; if (f.lista.some(y => +y.prod === +cod)) return undefined; x.faltas = { noite: nid, lista: f.lista.concat([item]) }; return x; }).then(() => toast('Esgotado hoje: ' + p.nome)); }
+A.esgotar = d => { const x = faltasHoje().find(y => +y.prod === +d.c); return x ? A.faltaDesfazer({ id: x.id }) : marcarEsgotado(+d.c); };
+function avisoFaltaHtml(cod, cls) { if (esgotado(cod)) return `<div class="falta-av esg ${cls || ''}">${ic('block')}<span>Esgotado hoje</span></div>`; const l = faltasDoProd(cod); if (!l.length) return ''; const nm = esc(listaNomes(l.map(n => n.toLowerCase())));
   return cls === 'pc' ? `<div class="falta-av pc">${ic('swap_horiz')}<span>Sem ${nm} hoje · troque à vontade</span></div>` : `<div class="falta-av ${cls || ''}">${ic('info')}<span>Hoje acabou ${nm}. ${esc(FALTA_TXT)}</span></div>`; }
 // Os produtos que levam o insumo (id da ficha) ou, sem ficha, que citam o nome no cardápio
 function produtosComFalta(insId, nome) {
@@ -6680,7 +6924,7 @@ A.faltaDesfazer = d => { const nid = noiteId(); return DB.mutate('config', 'main
 function faixaFaltas() {
   const l = faltasHoje(); if (!l.length) return '';
   const pode = VIEW === 'base';
-  return `<div class="faltas-faixa">${l.map(x => `<div class="ff-l">${ic('production_quantity_limits')}<span><b>Acabou: ${esc(x.nome)}</b><small>${(x.cods || []).length ? (x.cods || []).map(c => P[c] ? esc(P[c].ab || P[c].nome) : '').filter(Boolean).join(' · ') : 'nenhum produto do cardápio leva'} · ${hora(x.ts)}${x.por ? ' · ' + esc(x.por) : ''}</small></span>${pode ? `<button class="bt txt" data-a="faltaDesfazer" data-id="${esc(x.id)}">${ic('undo')} Desfazer</button>` : ''}</div>`).join('')}<div class="sub ff-pe">O link do WhatsApp mostra nesses produtos: “${esc(FALTA_TXT)}”</div></div>`;
+  return `<div class="faltas-faixa">${l.map(x => `<div class="ff-l">${ic('production_quantity_limits')}<span><b>Cuidado: ${esc(x.nome)} ${x.prod ? 'esgotado' : 'acabou'}</b><small>${x.prod ? 'Item do cardápio: não lançar' : (x.cods || []).length ? (x.cods || []).map(c => P[c] ? esc(P[c].ab || P[c].nome) : '').filter(Boolean).join(' · ') : 'nenhum produto do cardápio leva'} · ${hora(x.ts)}${x.por ? ' · ' + esc(x.por) : ''}</small></span>${pode ? `<button class="bt txt" data-a="faltaDesfazer" data-id="${esc(x.id)}">${ic('undo')} Desfazer</button>` : ''}</div>`).join('')}${l.some(x => !x.prod) ? `<div class="sub ff-pe">O link do WhatsApp mostra nesses produtos: “${esc(FALTA_TXT)}”</div>` : ''}</div>`;
 }
 // Botão da TV e a janela: escolher o insumo da ficha (ou escrever) e ver, antes de confirmar, os produtos que ganham o aviso
 function botaoFalta() { const n = faltasHoje().length; return `<button class="bt-tv ${n ? 'falta-on' : ''}" data-a="faltaAbrir" title="Informar um ingrediente que acabou nesta noite">${ic('production_quantity_limits')} Acabou${n ? ` <span class="badge">${n}</span>` : ''}</button>`; }
@@ -6689,14 +6933,16 @@ A.faltaAbrir = () => {
   abrirModal({ largo: true, E, foco: 'faltaQ', campo(k, v) { if (k === 'faltaQ') { E.q = v; pintarModal(); } }, render() {
     const ins = (fichaAtual().insumos || []).filter(i => i.tipo !== 'Embalagem' && i.tipo !== 'Revenda');
     const q = norm(E.q).trim(); const res = q && !E.ins ? ins.filter(i => norm(i.nome).includes(q)).slice(0, 8) : [];
-    const nome = E.ins ? E.ins.nome : E.q.trim(); const r = nome && (E.ins || (q.length > 2 && !res.length)) ? produtosComFalta(E.ins && E.ins.id, nome) : null;
+    const nome = E.ins ? E.ins.nome : E.q.trim(); const r = nome && (E.ins || (q.length > 2 && !res.length && !(buscar(E.q).length && !E.ins))) ? produtosComFalta(E.ins && E.ins.id, nome) : null;
     const lista = faltasHoje();
-    let h = `<div class="entre"><h2>${ic('production_quantity_limits')} Acabou um ingrediente</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
-      <p class="sub">Os produtos que levam o ingrediente ganham no link do WhatsApp o aviso “${esc(FALTA_TXT)}” Vale só nesta noite; a base e o garçom também veem.</p>`;
-    if (lista.length) h += `<div class="secao-t">Acabou nesta noite</div>${lista.map(x => `<div class="entre falta-l"><span><b>${esc(x.nome)}</b> <span class="sub">${(x.cods || []).length} produto${(x.cods || []).length === 1 ? '' : 's'} · ${hora(x.ts)}</span></span><button class="bt" data-a="faltaDesfazer" data-id="${esc(x.id)}">${ic('undo')} Voltou</button></div>`).join('')}`;
-    h += `<div class="secao-t">O que acabou?</div>`;
+    let h = `<div class="entre"><h2>${ic('production_quantity_limits')} O que acabou?</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>
+      <p class="sub"><b>Item do cardápio:</b> fica esgotado no link do WhatsApp. <b>Ingrediente:</b> os produtos que levam ganham o aviso “${esc(FALTA_TXT)}” Vale só nesta noite; a base e o garçom veem no alto das mesas.</p>`;
+    if (lista.length) h += `<div class="secao-t">Acabou nesta noite</div>${lista.map(x => `<div class="entre falta-l"><span><b>${esc(x.nome)}</b> <span class="sub">${x.prod ? 'item esgotado' : `${(x.cods || []).length} produto${(x.cods || []).length === 1 ? '' : 's'}`} · ${hora(x.ts)}</span></span><button class="bt" data-a="faltaDesfazer" data-id="${esc(x.id)}">${ic('undo')} Voltou</button></div>`).join('')}`;
+    h += `<div class="secao-t">Procure o item ou o ingrediente</div>`;
+    const prods = q && !E.ins ? buscar(E.q).filter(p => p.tipo !== 'adicional').slice(0, 5) : [];
     if (E.ins) h += `<div class="ci-item"><span class="tag cinza">ficha técnica</span><b style="flex:1">${esc(E.ins.nome)}</b><button class="bt-ic" data-a="faltaTira">${ic('close')}</button></div>`;
-    else h += `<div class="busca">${ic('search')}<input id="faltaQ" data-f="faltaQ" placeholder="Ex.: shimeji, rúcula, cream cheese" autocomplete="off" value="${esc(E.q)}"></div>
+    else h += `<div class="busca">${ic('search')}<input id="faltaQ" data-f="faltaQ" placeholder="Ex.: brownie, X-Trem, rúcula, cream cheese" autocomplete="off" value="${esc(E.q)}"></div>
+      ${prods.length ? `<div class="resultados">${prods.map(p => `<div class="res" data-a="faltaProd" data-c="${p.cod}"><span class="cod">${p.cod}</span><span class="nm">${esc(p.nome)} <span class="sub">item do cardápio</span></span><span class="tag ${esgotado(p.cod) ? 'verm' : 'cinza'}">${esgotado(p.cod) ? 'esgotado' : 'esgotar'}</span></div>`).join('')}</div>` : ''}
       ${res.length ? `<div class="resultados">${res.map(i => `<div class="res" data-a="faltaIns" data-c="${esc(i.id)}"><span class="nm">${esc(i.nome)} <span class="sub">${esc(i.tipo || '')}</span></span></div>`).join('')}</div>` : ''}`;
     if (r) {
       const pf = r.pelaFicha, pt = r.peloTexto; const nomes = l => l.map(p => esc(p.ab || p.nome)).join(' · ');
@@ -6709,6 +6955,7 @@ A.faltaAbrir = () => {
     h += `<div class="linha" style="margin-top:12px;justify-content:flex-end"><button class="bt" data-a="fecharModal">Fechar</button><button class="bt pri grande" data-a="faltaOk" ${r ? '' : 'disabled'}>${ic('campaign')} Avisar no link</button></div>`;
     return h; },
     faltaIns(dd) { E.ins = (fichaAtual().insumos || []).find(i => i.id === dd.c) || null; E.q = ''; pintarModal(); },
+    async faltaProd(dd) { if (esgotado(+dd.c)) { toast('Já está esgotado'); return; } await marcarEsgotado(+dd.c); E.q = ''; F.faltaQ = ''; pintarModal(); },
     faltaTira() { E.ins = null; pintarModal(); },
     async faltaOk() { const nome = E.ins ? E.ins.nome : E.q.trim(); if (!nome) return; await marcarFalta(nome, E.ins && E.ins.id); E.ins = null; E.q = ''; pintarModal(); }
   });
@@ -8370,9 +8617,9 @@ TELAS.cozinha = () => {
   // v24: painel de uma área só, para o tablet de cada estação (?v=cozinha&painel=bebidas|frituras|despacho)
   let painel = AREAS.find(([a]) => a === PARAMS.get('painel'));
   // v27: o barista entra por qualquer link da cozinha e vê só o painel de bebidas (bebidas e sobremesas)
-  if (!S.eu) return telaLogin(painel ? 'Painel: ' + painel[2] : 'Painel da cozinha', PAPEIS_COZINHA.concat(ACESSO_TOTAL, ['barista'], painel && painel[0] === 'bebidas' ? ['garcom'] : []));
+  if (!S.eu) return telaLogin(painel ? painel[2] : 'Chapa (painel da cozinha)', PAPEIS_COZINHA.concat(ACESSO_TOTAL, ['barista'], painel && painel[0] === 'bebidas' ? ['garcom'] : []));
   if (S.eu.papel === 'barista') painel = AREAS.find(([a]) => a === 'bebidas');
-  if (painel) return `<div class="tv"><div class="tv-topo"><b style="font-size:20px">${ic(painel[1])} ${esc(painel[2])}</b>${painel[0] === 'bebidas' ? chipProducao('bar') : ''}<span class="esp" style="flex:1"></span>${botaoSom()}${pilulaRede()}${relogioTV()}<button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button></div>${painelArea(painel[0])}</div>`;
+  if (painel) return telaEstacao(painel[0]); // v52: cada tablet com a tela da sua estação (parte 09-z)
   return `<div class="tv" data-ajusta>${telaFilaCozinha(false)}</div>`;
 };
 
@@ -8576,7 +8823,7 @@ function precoCard(p) {
 function cardProduto(p) {
   const k = catK(p.cat); const inc = inclusosDe(p);
   const n = CARRINHO.filter(i => i.cod === p.cod).length;
-  return `<button class="pc" data-a="cliProd" data-c="${p.cod}">
+  return `<button class="pc${esgotado(p.cod) ? ' esg' : ''}" data-a="cliProd" data-c="${p.cod}">
     <div class="pc-img${p.foto ? ' foto' : ''}" style="background:${k.bg};color:${k.cor}">${p.foto ? `<img src="${esc(p.foto)}" alt="" loading="lazy">` : ic(icProd(p))}${p.selo ? `<span class="selo">${esc(p.selo)}</span>` : ''}${n ? `<span class="qtd">${n}</span>` : ''}</div>
     <div class="pc-corpo"><div class="pc-nome">${esc(p.nome)}</div>
     ${inc ? htmlInclusos(inc) : (p.desc ? `<div class="pc-desc">${esc(p.desc)}</div>` : '')}
@@ -8650,7 +8897,7 @@ TELAS.pedido = () => {
   return h;
 };
 A.irCat = d => { const el = document.getElementById('cat-' + norm(d.c).replace(/\W+/g, '-')); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 64, behavior: 'smooth' }); };
-A.cliProd = d => { const p = trocaAddSobremesa(P[+d.c], CARRINHO); modalItem(p, it => { CARRINHO.push(it); salvarCarrinho(); toast(it.nome + ' na sacola'); render(); }, { botao: 'Pôr na sacola', cliente: true }); };
+A.cliProd = d => { if (esgotado(+d.c)) { toast(P[+d.c].nome + ': esgotado hoje'); return; } const p = trocaAddSobremesa(P[+d.c], CARRINHO); modalItem(p, it => { CARRINHO.push(it); salvarCarrinho(); toast(it.nome + ' na sacola'); render(); }, { botao: 'Pôr na sacola', cliente: true }); };
 A.irCheckout = () => { S.ui.checkout = true; window.scrollTo(0, 0); render(); };
 A.voltarCardapio = () => { S.ui.checkout = false; render(); };
 A.tirarCarrinho = d => { CARRINHO.splice(+d.i, 1); salvarCarrinho(); render(); };
@@ -8679,6 +8926,8 @@ A.finalizarPedido = async (d, el) => {
   const nome = (F.pNomeC || '').trim(), tel = soDig(F.pTelC);
   if (!nome || tel.length < 10) { toast('Nome e WhatsApp com DDD'); return; }
   if (!F.pLgpd) { toast('Marque a autorização para seguir'); return; }
+  // v52: acabou enquanto a pessoa montava a sacola
+  const acabou = CARRINHO.filter(i => esgotado(i.cod)); if (acabou.length) { toast('Esgotou agora: ' + [...new Set(acabou.map(i => i.nome))].join(', ') + '. Tire da sacola para seguir'); return; }
   el.disabled = true;
   try {
     LS.set('st-cliente', { nome, tel });
