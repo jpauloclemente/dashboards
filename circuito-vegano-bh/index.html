@@ -271,6 +271,15 @@ dialog[open]{animation:pop .22s cubic-bezier(.2,0,0,1)}
 .msg{font-size:13px;margin:-6px 0 12px;display:flex;align-items:flex-start;gap:6px}
 .msg .ms{font-size:18px;flex:none}
 .msg.err{color:var(--g-red)}
+.ponte{margin:0 0 16px;padding:20px;border-radius:24px;background:#1769D6;color:#fff}
+.ponte .eye{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;opacity:.95}
+.ponte h2{font-size:22px;line-height:1.25;font-weight:500;margin:8px 0 8px}
+.ponte p{margin:0 0 12px;font-size:15px;line-height:1.45}
+.ponte small{display:block;font-size:13px;line-height:1.45;opacity:.95;margin-top:12px}
+.ponte input{width:100%;box-sizing:border-box;border:0;border-radius:12px;padding:12px 14px;margin-bottom:8px;font:inherit;font-size:16px;background:#fff;color:#1f1f1f}
+.ponte .btn{width:100%;height:52px;border-radius:26px;font-size:16px;background:#fff;color:#0b4fa8}
+.ponte .btn[disabled]{opacity:.7}
+.ponte.ok{padding:16px 20px}.ponte.ok h2{font-size:18px;margin:6px 0 4px}.ponte.ok p{margin:0}.ponte.ok .btn{margin-top:12px}
 .box{display:flex;gap:14px;align-items:center;padding:14px 16px;border-radius:16px}
 .box .ms{font-size:28px;flex:none}
 .box b{font-weight:500;display:block}
@@ -567,6 +576,7 @@ button.link-chip{font-family:inherit;cursor:pointer}
         </div>
       </div>
     </div>
+    <div class="ponte-slot"></div>
     <button class="install" id="install" hidden>
       <span class="install-ico ico-green"><span class="ms">install_mobile</span></span>
       <span class="install-txt"><b>Já baixou o aplicativo como atalho pra tela do seu celular? Clique aqui.</b></span>
@@ -693,6 +703,7 @@ button.link-chip{font-family:inherit;cursor:pointer}
       <button class="tab" data-tab="relatorio"><span class="ms">summarize</span>Relatório</button>
       <button class="tab" data-tab="conectar"><span class="ms">handshake</span>Conectar</button>
     </div>
+    <div class="ponte-slot"></div>
     <div id="emb-body"></div>
   </section>
 
@@ -990,7 +1001,138 @@ function save() {
   const pack = JSON.stringify({ d: state, s: sig(state) });
   try { localStorage.setItem(KEY, pack); } catch (e) {}
   idbSet(pack);
+  agendaPonte();
 }
+/* ---------- a ponte para o Seu Trem Club (14/12/2026) ----------
+   Nada do que está no celular muda: a ponte só lê o "state" e manda uma cópia para o banco do Club.
+   O controle dela fica em chave própria (KEY + "-ponte"), no localStorage e no mesmo IndexedDB.
+   ponte.cod é o código pessoal: abre os dados da pessoa, então só aparece no link dela para o Club. */
+const CLUB = { url: "https://seutrem-club.web.app/", db: "https://seutrem-club-default-rtdb.firebaseio.com/", key: "AIzaSyAJz5NuxA7qzC7gItHZr-pAtR9uomTceqI",
+  abre: Date.UTC(2026, 11, 18, 3), mundo: TESTE ? "ensaio" : "real" }; // abre 18/12/2026, 0h de Brasília
+const PK = KEY + "-ponte";
+var ponte = {}; // { cod, vid, uid, rt, quis, em, hash, club, nome, arroba }
+try { ponte = JSON.parse(localStorage.getItem(PK)) || {}; } catch (e) {}
+var ponteT = 0, ponteIndo = false, ponteTok = null, ponteErro = "";
+function pontePoe(o) { Object.assign(ponte, o); const s = JSON.stringify(ponte); try { localStorage.setItem(PK, s); } catch (e) {} try { idb && idb.transaction("s", "readwrite").objectStore("s").put(s, PK); } catch (e) {} }
+async function ponteCarrega() { // o navegador apagou o localStorage? a cópia do IndexedDB devolve o mesmo código
+  if (ponte.cod) return;
+  const s = await new Promise(ok => { try { const q = idb.transaction("s").objectStore("s").get(PK); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); } catch (e) { ok(null); } });
+  try { const o = JSON.parse(s); if (o && o.cod) pontePoe(o); } catch (e) {}
+}
+const acaso = n => { const A = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789", out = []; while (out.length < n) for (const b of crypto.getRandomValues(new Uint8Array(n))) if (b < 216 && out.length < n) out.push(A[b % 54]); return out.join(""); };
+const temCircuito = () => ["cli", "emb"].some(m => Object.keys(state[m].ck).length || Object.values(state[m].notas || {}).some(n => n && (n.a || n.p || n.m || n.t)));
+const clubAberto = () => Date.now() >= CLUB.abre || TESTE;
+const linkClub = () => CLUB.url + "#p=" + ponte.cod;
+async function pede(url, o) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 15000);
+  try { const r = await fetch(url, Object.assign({ signal: c.signal }, o)), j = await r.json().catch(() => null); if (!r.ok) throw Object.assign(new Error("recusado"), { st: r.status, j }); return j; }
+  finally { clearTimeout(t); }
+}
+async function ponteToken() { // login anônimo: uma identidade por celular, sem pedir nada à pessoa
+  if (ponteTok && ponteTok.ate > Date.now()) return ponteTok.t;
+  if (ponte.rt) {
+    const r = await pede("https://securetoken.googleapis.com/v1/token?key=" + CLUB.key, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "grant_type=refresh_token&refresh_token=" + encodeURIComponent(ponte.rt) });
+    ponteTok = { t: r.id_token, ate: Date.now() + 3e6 }; if (r.refresh_token !== ponte.rt) pontePoe({ rt: r.refresh_token });
+  } else {
+    const r = await pede("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + CLUB.key, { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"returnSecureToken":true}' });
+    ponteTok = { t: r.idToken, ate: Date.now() + 3e6 }; pontePoe({ uid: r.localId, rt: r.refreshToken });
+  }
+  return ponteTok.t;
+}
+const ponteLe = async p => pede(CLUB.db + CLUB.mundo + "/" + p + ".json?auth=" + await ponteToken());
+/* o que vai: tudo, menos as fotos (só o horário delas) */
+function pontePacote() {
+  const semFoto = f => Object.fromEntries(Object.entries(f || {}).map(([k, x]) => [k, { ts: x.ts, lm: x.lm || 0 }]));
+  const d = { v: 1, criado: state.criado, flags: state.flags, alertas: { cli: alertas("cli"), emb: alertas("emb") } };
+  for (const m of ["cli", "emb"]) d[m] = Object.assign({}, state[m], { fotos: semFoto(state[m].fotos), erros: (state[m].erros || []).slice(-60) });
+  const vis = CASAS.filter(c => state.cli.ck[c.id] || state.emb.ck[c.id]).map(c => c.id), votos = {};
+  vis.forEach(id => { // uma pessoa = um voto por casa: com notas nos dois modos, vale a mais recente
+    const n = ["cli", "emb"].map(m => (state[m].notas || {})[id]).filter(n => n && (n.a || n.p || n.m)).sort((a, b) => (b.u || 0) - (a.u || 0))[0];
+    if (n) { votos[id] = {}; ["a", "p", "m"].forEach(k => { if (n[k]) votos[id][k] = n[k]; }); }
+  });
+  const n = Math.max(Object.keys(state.cli.ck).length, Object.keys(state.emb.ck).length);
+  const reg = { vis: vis.join(","), d: JSON.stringify(d), n, concluiu: Object.keys(state.cli.ck).length === N };
+  const q = quem(), p = state.cli.perfil || {};
+  const nome = ponte.nome || (q && q.nome) || state.emb.quemNome || p.nome, ar = ponte.arroba || (q && q.arroba) || p.arroba;
+  if (q) reg.emb = q.id; if (nome) reg.nome = String(nome).slice(0, 80); if (ar) reg.arroba = String(ar).replace(/^@/, "").trim().slice(0, 80);
+  return { reg, votos, resg: Object.assign({}, state.cli.resg) };
+}
+const normArroba = a => String(a || "").toLowerCase().replace(/^@/, "").replace(/[^a-z0-9._]/g, "");
+async function ponteEnvia() {
+  if (ponteIndo || !ponte.quis || !temCircuito()) return false;
+  ponteIndo = true;
+  try {
+    const pac = pontePacote(), hash = JSON.stringify(pac);
+    const h = sig({ hash });
+    if (!ponte.cod) pontePoe({ cod: acaso(32), vid: acaso(20) });
+    const tok = await ponteToken();
+    if (ponte.em && !ponte.club && clubAberto() && await ponteLe("donos/" + ponte.cod)) pontePoe({ club: Date.now() });
+    if (ponte.hash !== h || !ponte.em) {
+      const monta = club => {
+        const up = { ["pontes/" + ponte.cod]: Object.assign({ uid: ponte.uid, vid: ponte.vid, ts: { ".sv": "timestamp" } }, pac.reg), ["vids/" + ponte.vid]: ponte.cod, ["porUid/" + ponte.uid]: ponte.cod };
+        if (!club) { // depois que a pessoa entra no Club, voto e prêmio são só lá
+          for (const c in pac.votos) up["votos/" + c + "/" + ponte.vid] = pac.votos[c];
+          if (pac.reg.concluiu) for (const c in pac.resg) if (!jaResg[c]) up["resgates/" + ponte.cod + "/" + c] = pac.resg[c];
+        }
+        return up;
+      };
+      const manda = up => pede(CLUB.db + CLUB.mundo + ".json?auth=" + tok, { method: "PATCH", body: JSON.stringify(up) });
+      const jaResg = ponte.em && Object.keys(pac.resg).length ? await ponteLe("resgates/" + ponte.cod) || {} : {};
+      const up = monta(ponte.club);
+      if (!ponte.club && pac.reg.arroba) { // já tinha mandado pelo Forms? a ponte toma o lugar daquele voto
+        const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("cvbh26:" + normArroba(pac.reg.arroba)));
+        const f = await ponteLe("forms/" + [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join(""));
+        if (f) { up["substitui/" + f] = ponte.cod; CASAS.forEach(c => up["votos/" + c.id + "/" + f] = null); }
+      }
+      try { await manda(up); }
+      catch (e) { // recusado: ou a pessoa já ligou o Club, ou a troca do Forms não valeu. Nos dois casos os dados dela seguem
+        if (e.st !== 401 && e.st !== 403) throw e;
+        if (!ponte.club && await ponteLe("donos/" + ponte.cod).catch(() => null)) pontePoe({ club: Date.now() });
+        await manda(monta(ponte.club));
+      }
+      pontePoe({ hash: h, em: ponte.em || Date.now(), ult: Date.now() });
+    }
+    ponteErro = ""; return true;
+  } catch (e) { ponteErro = navigator.onLine === false || !e.st ? "rede" : "recusa"; ponteTok = null; return false; }
+  finally { ponteIndo = false; rendPonte(); }
+}
+function agendaPonte() { if (!ponte.quis) return; clearTimeout(ponteT); ponteT = setTimeout(() => { if (ponteIndo) agendaPonte(); else ponteEnvia(); }, 2500); }
+window.addEventListener("online", agendaPonte);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") agendaPonte(); });
+/* prêmio não vale duas vezes: com o Club aberto, quem já levou o circuito confere no banco antes de resgatar aqui */
+async function resgateLiberado() {
+  if (ponte.club) return false;
+  if (!ponte.em || !clubAberto()) return true;
+  try { if (await ponteLe("donos/" + ponte.cod)) { pontePoe({ club: Date.now() }); rendPonte(); return false; } return true; } catch (e) { return false; }
+}
+function rendPonte() {
+  const slots = document.querySelectorAll(".ponte-slot");
+  const foco = document.activeElement && document.activeElement.closest && document.activeElement.closest(".ponte-slot");
+  if (foco && !ponte.quis) return; // não apaga o que a pessoa está digitando
+  let h = "";
+  const eye = '<div class="eye"><span class="ms">local_activity</span>Seu Trem Club</div>';
+  if (temCircuito() || ponte.em) {
+    if (ponte.em && clubAberto()) h = `<div class="ponte ok">${eye}<h2>O Seu Trem Club está aberto</h2><p>As suas notas, visitas e prêmios já estão lá.</p><a class="btn" href="${linkClub()}" target="_blank" rel="noopener"><span class="ms">open_in_new</span>Abrir o Seu Trem Club</a><small>Este link é só seu. Não repasse.</small></div>`;
+    else if (ponte.em) h = `<div class="ponte ok">${eye}<h2>Suas notas estão guardadas</h2><p>O Club abre em 18/12. O que você mudar aqui vai junto, sozinho.</p></div>`;
+    else if (ponte.quis) h = `<div class="ponte">${eye}<h2>${ponteErro ? "Falta enviar" : "Enviando o seu circuito"}</h2><p>${ponteErro === "rede" ? "Você está sem internet agora. O envio sai sozinho assim que a conexão voltar." : ponteErro ? "O envio não foi aceito agora. Toque para tentar de novo." : "Só um instante."}</p>${ponteErro ? '<button class="btn" data-ponte="1"><span class="ms">refresh</span>Tentar de novo</button>' : ""}</div>`;
+    else { const q = quemNome(), p = state.cli.perfil || {};
+      h = `<div class="ponte">${eye}<h2>Leve o seu circuito para o Seu Trem Club</h2>
+        <p>O Club é o app que continua depois do circuito e abre em 18/12. Com um toque, você leva as suas notas, comentários, visitas e prêmios para lá, e as suas notas contam no ranking das casas.</p>
+        ${q ? `<p>Você vai como <b>${esc(q)}</b>.</p>` : `<input data-p-nome placeholder="Seu nome (opcional)" aria-label="Seu nome (opcional)" autocomplete="name" maxlength="80" value="${esc(p.nome || "")}"><input data-p-arroba placeholder="Seu @ do Instagram (opcional)" aria-label="Seu @ do Instagram (opcional)" autocomplete="off" autocapitalize="off" maxlength="60" value="${esc(p.arroba || "")}">`}
+        <button class="btn" data-ponte="1"><span class="ms">send</span>Levar o meu circuito</button>
+        <small>No ranking aparecem só as notas, sem o seu nome. Os comentários e o contato que você já informou ficam só com a organização. As fotos não vão.</small></div>`; }
+  }
+  slots.forEach(s => { if (s.innerHTML !== h) s.innerHTML = h; });
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-ponte]"); if (!b) return;
+  const c = b.closest(".ponte"), v = k => { const i = c.querySelector(k); return i ? i.value.trim() : undefined; };
+  const o = { quis: ponte.quis || Date.now() }, nome = v("[data-p-nome]"), ar = v("[data-p-arroba]");
+  if (nome !== undefined) o.nome = nome; if (ar !== undefined) o.arroba = ar.replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/[/?].*$/, "").replace(/^@/, "");
+  b.blur(); ponteErro = ""; pontePoe(o); rendPonte();
+  ponteEnvia().then(ok => { if (ok) snack("Suas notas estão guardadas", "check_circle"); });
+});
+
 let idb = null;
 function idbOpen() {
   return new Promise(res => {
@@ -1013,6 +1155,7 @@ function idbGet() {
   await idbOpen();
   const other = parse(await idbGet());
   if (other) { state = merge(state, other); }
+  await ponteCarrega();
   save();
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
   renderRoute();
@@ -1289,6 +1432,7 @@ function renderRoute() {
   closeDialog();
   document.querySelectorAll(".view").forEach(el => el.hidden = el.id !== "view-" + v);
   $("#back").hidden = v === "home";
+  rendPonte();
   ({ home: renderHome, rota: renderBoard, relatorio: renderRelatorio, embaixadores: renderEmbOpen, emb: renderEmb, patrocinadores: () => {} })[v]();
   window.scrollTo(0, 0);
 }
@@ -1447,6 +1591,7 @@ function openCasa(id, msg) {
       const r = s.resg[id];
       body += `<h3>Prêmio desta casa</h3>` + (r
         ? `<div class="box ok"><span class="ms fill">redeem</span><div><b>Prêmio resgatado</b><small>${fmt(r)}</small></div></div>`
+        : ponte.club ? `<div class="box ok" style="margin-bottom:12px"><span class="ms fill">redeem</span><div><b>O resgate agora é no Seu Trem Club</b><small>Abra o Club com a sua conta para resgatar este prêmio.</small></div></div><a class="btn btn-filled" href="${linkClub()}" target="_blank" rel="noopener"><span class="ms">open_in_new</span>Abrir o Seu Trem Club</a>`
         : lock ? `<div class="box warn"><span class="ms">lock_clock</span><div>${lockMsg(lock)}</div></div>`
         : `${avisoResgate()}<div class="box ok" style="margin-bottom:12px"><span class="ms fill">verified</span><div><b>Apto(a) ao prêmio</b><small>As ${N} visitas foram confirmadas com o código de cada casa.</small></div></div>
            <p class="small">Circuito concluído! ${CFG.qrCasas.includes(id) ? "O prêmio do delivery é resgatado presencialmente no Seu Trem: lá, a equipe digita o código para registrar." : "Na entrega do prêmio, a equipe da casa digita o código para registrar o resgate."}</p>${otpHTML(msg)}${msg ? `<div class="msg err"><span class="ms">error</span>${esc(msg)}</div>` : ""}
@@ -1460,6 +1605,7 @@ function openCasa(id, msg) {
   const resgate = !!ts;
   const o = bindOtp(async code => {
     if (lockLeft("cli", id)) return openCasa(id);
+    if (resgate && !(await resgateLiberado())) return openCasa(id, ponte.club ? "" : "Sem internet agora. Conecte o celular para registrar o resgate.");
     const r = await checkCode("cli", id, code, id, resgate ? null : altAtivo(id));
     if (r) {
       if (resgate) { s.resg[id] = Date.now(); snack(`Prêmio de ${c.nome} registrado`, "redeem"); }
@@ -1538,7 +1684,7 @@ function textoRelatorio() {
   CASAS.forEach((c, i) => {
     const ts = s.ck[c.id], n = s.notas[c.id];
     const ft = s.fotos[c.id];
-    linhas.push(`${i + 1}. ${c.nome}: ${ts ? fmt(ts) : "pendente"}${ts ? ` · ${nota(n)}` : ""}${ft ? ` · QR + foto do pedido (${fmt(ft.lm || ft.ts)})` : ""}${s.resg[c.id] ? ` · prêmio ${fmt(s.resg[c.id])}` : ""}${n && n.t ? ` · "${n.t.slice(0, 140)}"` : ""}`);
+    linhas.push(`${i + 1}. ${c.nome}: ${ts ? fmt(ts) : "pendente"}${ts ? ` · ${nota(n)}` : ""}${ft ? ` · QR + foto do pedido (${fmt(ft.lm || ft.ts)})` : ""}${s.resg[c.id] ? ` · prêmio ${fmt(s.resg[c.id])}` : ""}${n && n.t ? ` · "${n.t}"` : ""}`);
   });
   const al = alertas("cli");
   linhas.push(al.length ? "ALERTAS:" : "Sem alertas.");
@@ -1607,11 +1753,13 @@ function copiar(t) {
     try { document.execCommand("copy"); snack("Relatório copiado", "content_copy"); } catch (e) {} ta.remove();
   });
 }
+const jaEnviou = ts => !ts || confirm(`Você já enviou este relatório em ${fmt(ts)}. Enviar de novo cria uma resposta repetida na organização. Só envie se algo mudou. Enviar mesmo assim?`);
 function enviarForm() {
   const p = { nome: $("#f-nome").value.trim(), arroba: $("#f-arroba").value.trim().replace(/^@?/, "@"), whatsapp: $("#f-wpp").value.trim() };
   if (!p.nome || p.arroba.length < 2 || p.whatsapp.replace(/\D/g, "").length < 10) { snack("Preencha nome, @ e WhatsApp com DDD", "error"); return; }
   const falta = semNota();
   if (falta.length) { snack(`Avalie ${falta.length === 1 ? "a casa" : "as " + falta.length + " casas"} que faltam antes de enviar`, "star_half"); return; }
+  if (!jaEnviou(state.cli.enviado)) return;
   state.cli.perfil = p;
   const f = CFG.form;
   if (!f.url) { save(); copiar(textoRelatorio()); snack("Formulário ainda não configurado: relatório copiado", "info"); return; }
@@ -1760,6 +1908,7 @@ function enviarFormEmb() {
   if (wpp.replace(/\D/g, "").length < 10) { snack("Preencha o WhatsApp com DDD", "error"); return; }
   const falta = semNota("emb");
   if (falta.length) { snack(`Avalie ${falta.length === 1 ? "a casa" : "as " + falta.length + " casas"} que faltam antes de enviar`, "star_half"); return; }
+  if (!jaEnviou(state.emb.enviado)) return;
   state.emb.perfil = Object.assign({}, state.emb.perfil, { whatsapp: wpp });
   const f = CFG.form;
   if (!f.url || !f.nome) { save(); copiar(textoRelEmb()); snack("Formulário ainda não configurado: relatório copiado", "info"); return; }
@@ -1803,6 +1952,16 @@ const arrobaEmb = () => (quem() || {}).arroba || ((state.emb.quemNome || "").mat
 const perfilBtn = () => arrobaEmb()
   ? `<a class="btn btn-outline" href="https://www.instagram.com/${encodeURIComponent(arrobaEmb())}" target="_blank" rel="noopener"><span class="ms">photo_camera</span>Abrir o perfil @${esc(arrobaEmb())}</a>` : "";
 const statusMissao = (v, t) => `<span class="chip ${v ? "ok" : "bad"}" style="margin:6px 6px 0 0"><span class="ms">${v ? "check_circle" : "cancel"}</span>${t}</span>`;
+/* link do feed: recusa perfil do Instagram e reconhece o mesmo post usado em outra casa. O que já está salvo não se apaga. */
+const ehPerfil = v => { try { const u = new URL(v); return /(^|\.)(instagram\.com|instagr\.am)$/i.test(u.hostname) && !/\/(p|reels?|tv|share)\/[^/]+/i.test(u.pathname); } catch (e) { return false; } };
+const chavePost = v => { try { const u = new URL(v), m = u.pathname.match(/\/(?:p|reels?|tv)\/([^/]+)/i); if (m && /instagr/i.test(u.hostname) && !/\/share\//i.test(u.pathname)) return "ig:" + m[1];
+  const y = u.searchParams.get("v"); return (u.hostname.replace(/^(www|m)\./, "") + u.pathname).replace(/\/+$/, "") + (y ? "?v=" + y : ""); } catch (e) { return String(v || "").trim(); } };
+const outraCasaCom = (id, v) => v ? CASAS.filter(c => c.id !== id && ((state.emb.links[c.id] || {}).feed) && chavePost(state.emb.links[c.id].feed) === chavePost(v)).map(c => c.nome) : [];
+function avisoFeed(id, v) {
+  if (typeof v !== "string" || !v) return "";
+  const o = outraCasaCom(id, v), txt = ehPerfil(v) ? "Este link abre um perfil, não um post. Troque pelo link do post desta casa." : o.length ? `Este mesmo post está em ${o.join(" e ")}. Se cada casa tem o seu post, troque o link.` : "";
+  return txt ? `<div class="msg err"><span class="ms">error</span>${esc(txt)}</div>` : "";
+}
 function openEmbCasa(id, msg) {
   const c = casa(id), s = state.emb, ts = s.ck[id], lock = lockLeft("emb", id);
   lockReopen = lock ? () => openEmbCasa(id) : null;
@@ -1855,6 +2014,7 @@ function openEmbCasa(id, msg) {
     <div class="task ${l.destaque ? "on" : ""}">${head3("destaque")}${conf("destaque", "Confirmar: guardei no destaque")}</div>
     <div class="task ${l.feed ? "on" : ""}">${head3("feed")}
       <div class="task-row"><input type="url" inputmode="url" id="feed-in" placeholder="Cole aqui o link do post" value="${esc(typeof l.feed === "string" ? l.feed : "")}">${l.feed ? `<a class="icon-btn" href="${esc(l.feed)}" target="_blank" rel="noopener" aria-label="Abrir o post"><span class="ms">open_in_new</span></a>` : ""}</div>
+      ${avisoFeed(id, l.feed)}
       <div class="dlg-actions" style="margin-top:10px"><button class="btn btn-filled" id="save-feed"><span class="ms">save</span>Salvar link do feed</button></div></div>
     <div class="dlg-actions" style="justify-content:flex-start">${perfilBtn()}</div>
     ${rateHTML(c, (s.notas || {})[id])}`;
@@ -1868,6 +2028,9 @@ function openEmbCasa(id, msg) {
   $("#save-feed").onclick = () => {
     const v = $("#feed-in").value.trim();
     if (v && !/^https?:\/\/\S+\.\S+/.test(v)) { snack("Cole o link completo, começando com https://", "error"); return; }
+    if (v && ehPerfil(v)) { snack("Esse link é de um perfil. Abra o post e copie o link dele.", "error"); return; }
+    const rep = outraCasaCom(id, v);
+    if (rep.length && !confirm(`Este mesmo post já está em ${rep.join(" e ")}. Salvar aqui também?`)) return;
     s.links[id] = Object.assign({}, l, { feed: v, u: Date.now() }); save(); renderEmbRota(); openEmbCasa(id); snack("Link do feed salvo", "check_circle");
   };
 }
@@ -1915,7 +2078,7 @@ function textoRelEmb() {
     const ts = s.ck[c.id], l = s.links[c.id] || {};
     const ok = v => v ? "confirmado" + (typeof v === "number" ? " " + fmt(v) : "") : "falta";
     const nt = (s.notas || {})[c.id];
-    L.push(`${i + 1}. ${c.nome}: ${ts ? fmt(ts) : "pendente"}${ts ? ` · stories ${ok(l.stories)} · destaque ${ok(l.destaque)} · feed ${l.feed || "falta"} · ${nota(nt)}` : ""}${nt && nt.t ? ` · "${nt.t.slice(0, 140)}"` : ""}`);
+    L.push(`${i + 1}. ${c.nome}: ${ts ? fmt(ts) : "pendente"}${ts ? ` · stories ${ok(l.stories)} · destaque ${ok(l.destaque)} · feed ${l.feed || "falta"} · ${nota(nt)}` : ""}${nt && nt.t ? ` · "${nt.t}"` : ""}`);
   });
   const al = alertas("emb"); L.push(al.length ? "ALERTAS:" : "Sem alertas."); al.forEach(([c, t]) => L.push(`${c === "red" ? "⚠" : "·"} ${t}`));
   return L.join("\n");
@@ -2027,7 +2190,7 @@ function abrirReset(msg) {
     if (!ok) { resetErros++; closeDialog(); if (resetErros < 3) abrirReset("Código incorreto."); else snack("Tente de novo mais tarde", "lock_clock"); return; }
     closeDialog();
     if (!confirm("Zerar todas as informações do circuito neste celular? Check-ins, avaliações, prêmios e missões voltam do zero.")) return;
-    state = blank(); save();
+    pontePoe({ quis: 0, em: 0, hash: "" }); state = blank(); save();
     try { localStorage.removeItem(KEY + "-intro"); } catch (e) {}
     location.hash = "#/"; renderRoute(); snack("Informações zeradas", "restart_alt");
   };
