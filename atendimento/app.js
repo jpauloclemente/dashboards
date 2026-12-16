@@ -41,7 +41,7 @@ const ic = n => IC_SVG[n] ? `<span class="ms ms-svg">${IC_SVG[n]}</span>` : `<sp
 const PARAMS = new URLSearchParams(location.search);
 const VIEW = PARAMS.get('v') || 'inicio';
 // Celular: tela estreita com toque. Na base, o celular entra só com código de sócio (JP, 23/11/2026).
-const CELULAR = (() => { try { return matchMedia('(max-width: 820px)').matches && (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window); } catch (e) { return false; } })();
+const CELULAR = (() => { try { return matchMedia('(max-width: 820px)').matches && !(Math.min(screen.width, screen.height) >= 600) /* tablet de 10 pol. em pé não é celular */ && (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window); } catch (e) { return false; } })();
 const BASE_URL = location.origin + location.pathname;
 // Links que o sistema gera carregam a loja quando não é a padrão (ex.: ?loja=ensaio para treinar a equipe)
 const BQ = BASE_URL + '?' + (PARAMS.get('loja') ? 'loja=' + encodeURIComponent(LOJA) + '&' : '');
@@ -635,7 +635,7 @@ const DEPOIS = [];
 function posPintura() {
   quadroFin(); // v53: o painel financeiro da Gestão (17-z)
   if (VIEW === 'cozinha' || (VIEW === 'base' && S.ui.aba === 'cozinha')) ligarArrastar();
-  ajustarTV();
+  ajustarTV(); ajustarTablet();
   document.querySelectorAll('[data-qr]').forEach(el => { if (el.dataset.feito === el.dataset.qr) return; el.innerHTML = ''; desenharQR(el, el.dataset.qr); el.dataset.feito = el.dataset.qr; });
 }
 const cfg = () => S.cfg || {};
@@ -3761,6 +3761,30 @@ function somEstacao(k) {
   const at = novidadesEstacao(k); const a = VISTO_EST; VISTO_EST = { ids: new Set(at.ids), ch: new Set(at.ch) }; if (!a || !SOM_LIGADO) return;
   if (at.ch.some(x => !a.ch.has(x))) { bip(3); try { navigator.vibrate && navigator.vibrate([200, 80, 200, 80, 200]); } catch (e) {} } else if (at.ids.some(x => !a.ids.has(x))) bip(2);
 }
+
+// ================= tablets de 10,1 polegadas (v54, JP 16/12/2026) =================
+// "Os tablets têm 10,1 polegadas, todos iguais: todas as telas da operação precisam ficar bem visíveis e encaixadas."
+// Cada marca declara uma largura diferente para o mesmo tamanho de tela (962, 1280…). Por isso a tela é desenhada sempre como se
+// tivesse 1040 de largura deitada (640 em pé) e cresce ou encolhe inteira até preencher o tablet: o tamanho no olho é o mesmo.
+const TAB_MED = () => { const w = innerWidth, h = innerHeight; return w > h ? (w >= 880 && w <= 1400 && h <= 940 ? w / 1040 : 0) : (w >= 580 && w <= 940 ? w / 640 : 0); };
+const TAB_TOQUE = (() => { try { return PARAMS.get('tablet') === '1' || matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } })();
+function ajustarTablet() {
+  const z = TAB_MED(); const et = document.querySelector('#app .tv.et');
+  document.body.classList.toggle('tablet', !!(z && TAB_TOQUE && !CELULAR && !et && ['base', 'garcom', 'inicio'].includes(VIEW)));
+  if (!et) return;
+  et.classList.toggle('tab', !!z); et.style.zoom = z ? z.toFixed(3) : ''; et.style.minHeight = z ? (innerHeight - et.getBoundingClientRect().top - scrollY) / z + 'px' : '';
+  const t = et.querySelector('.et-topo'); if (t) et.style.setProperty('--ett', t.offsetHeight + (document.body.classList.contains('teste') ? 36 / (z || 1) : 0) + 'px');
+  et.querySelectorAll('.et-grade, .grade').forEach(g => encaixarGrade(g));
+}
+// Cada pedido vai para a coluna mais livre: não sobra buraco embaixo do card curto, e a ordem segue da esquerda para a direita
+function encaixarGrade(g) {
+  const cs = [...g.children]; g.classList.remove('enc'); cs.forEach(c => { c.style.gridColumn = ''; c.style.gridRow = ''; });
+  const n = getComputedStyle(g).gridTemplateColumns.split(' ').length; if (n < 2 || cs.length <= n) return;
+  const hs = cs.map(c => Math.ceil(c.offsetHeight) + 10); const col = Array(n).fill(0); g.classList.add('enc');
+  cs.forEach((c, i) => { const k = col.indexOf(Math.min(...col)); c.style.gridColumn = k + 1; c.style.gridRow = `${col[k] + 1} / span ${hs[i]}`; col[k] += hs[i]; });
+}
+window.addEventListener('resize', () => { clearTimeout(ajustarTablet.t); ajustarTablet.t = setTimeout(ajustarTablet, 120); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => ajustarTablet()).catch(() => {});
 // ================= WhatsApp do dia (base) =================
 function colunaPedido(d) {
   if (d.status === 'cancelado' || d.status === 'mesa') return null; // v26: 'mesa' = foi para uma mesa (consumir no local)
@@ -4491,16 +4515,17 @@ function telaNoite() {
   // v26 (JP, 28/11/2026): "pra ambos os acessos, um botão para abrir link"
   const botoesLink = u => `<div class="linha" style="margin-top:8px"><button class="bt" data-a="copiar" data-c="${esc(u)}">${ic('content_copy')} Copiar</button><button class="bt ton" data-a="abrirLink" data-c="${esc(u)}">${ic('open_in_new')} Abrir link</button></div>`;
   const pc = producao('cozinha').total, pb = producao('bar').total;
-  const vs = S.vendas; const tot = r2(vs.reduce((s, v) => s + v.total, 0));
-  const formas = {}; vs.forEach(v => (v.pagamentos || []).forEach(p => { formas[p.forma] = r2((formas[p.forma] || 0) + p.valor); }));
-  const canais = {}; vs.forEach(v => { canais[v.canal] = r2((canais[v.canal] || 0) + v.total); });
-  const dez = r2(vs.reduce((s, v) => s + (v.dez || 0), 0));
-  const descs = descontosDaNoite(); const totDesc = r2(descs.reduce((s, x) => s + (x.valor || 0), 0));
   // v41 (JP, 09/12/2026): a lista de compras e as tarefas foram para a aba Projeção e compras
   // v52 (JP, 14/12/2026): "deixa lá os QR codes e links para abrir cada tela individualmente". Uma tela, um aparelho.
   const linkF = `${BQ}v=cozinha&painel=frituras`;
   const tela = (cor, i, nome, onde, u, sub) => `<div class="card tl" style="--c:${cor}"><div class="tl-t"><span class="tl-ic">${ic(i)}</span><div><h3>${nome}</h3><small>${onde}</small></div></div>${u ? `<div class="qr" data-qr="${esc(u)}"></div>` : `<div class="tl-sem">${ic('bedtime')}</div>`}<p class="sub">${sub}</p>${u ? `<div class="copia">${esc(u)}</div>${botoesLink(u)}` : ''}</div>`;
-  let h = `<div class="tl-cab"><h2>${ic('devices')} Cada tela no seu aparelho</h2><p class="sub">No tablet, aponte a câmera para o QR, entre com o código pessoal e toque em <b>Tela cheia</b>. O link das telas da cozinha e do bar é sempre o mesmo: salve na tela inicial do tablet e não precisa ler o QR de novo.</p></div>
+  // v54 (JP, 16/12/2026): aqui fica só o que faz a casa funcionar: abrir e fechar a noite, a produção, a escala do ciclo, como
+  // foi a noite e os QR das telas. Vendas, notas, caixa e ranking foram para a Gestão (área Relatórios).
+  assinarRank(); guardarRank(S.ui.noiteVer || noiteId()); rankEmDia(); // a contagem da noite se guarda com qualquer pessoa da base
+  return `<div class="nt-topo"><div class="card nt-noite">${cartaoNoite()}</div>
+    <button class="card prod-card" data-a="verProducao" data-c="ambos"><h3>${ic('task_alt')} Produção da noite</h3><div class="prod-big">${pc + pb}</div><div class="sub">cozinha ${pc} · bar ${pb}</div><span class="bt ton">${ic('list_alt')} Ver item por item</span></button></div>
+    ${telaEscalaCiclo()}${telaRelato()}
+    <div class="tl-cab"><h2>${ic('devices')} Cada tela no seu aparelho</h2><p class="sub">No tablet, aponte a câmera para o QR, entre com o código pessoal e toque em <b>Tela cheia</b>. O link das telas da cozinha e do bar é sempre o mesmo: salve na tela inicial do tablet e não precisa ler o QR de novo.</p></div>
     <div class="tl-g">
     ${tela('#188038', 'smartphone', 'Garçom', 'celular de cada um', noiteAberta() ? linkG : '', noiteAberta() ? 'Este link muda a cada noite iniciada. Cada um entra com o próprio código.' : 'O link dos garçons nasce quando você toca em Iniciar noite.')}
     ${tela('#202124', 'skillet', 'Chapa', 'TV da cozinha · quem lidera', linkC, 'Todos os pedidos, a demanda da noite e a faixa para pedir à fritadeira e ao despachar o que vai primeiro.')}
@@ -4508,12 +4533,28 @@ function telaNoite() {
     ${tela('#1a73e8', 'package_2', 'Despachar', 'tablet da saída', linkD, 'O que levar à mesa, o pacote para conferir item por item e o que vem aí.')}
     ${tela('#007b83', 'local_bar', 'Bar', 'tablet do bar', linkB, 'Bebidas e sobremesas, com a hora do doce e o aviso do pacote que só espera a bebida.')}
     </div>
-    <div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));margin-top:12px">
-    <button class="card prod-card" data-a="verProducao" data-c="ambos"><h3>${ic('task_alt')} Produção da noite</h3><div class="prod-big">${pc + pb}</div><div class="sub">cozinha ${pc} · bar ${pb} · toque para ver o detalhe</div></button>
-    <div class="card">${cartaoNoite()}</div></div>`;
-  // ETAPA 3B: a contagem da noite se guarda com qualquer pessoa da base na aba Noite (não só com o gestor no relatório)
-  assinarRank(); guardarRank(S.ui.noiteVer || noiteId()); rankEmDia();
-  if (!podeSensivel()) return h + `<div style="margin-top:20px">${avisoGestor('Relatório da noite e conferência do caixa')}</div>`;
+`;
+}
+// A escala do ciclo (quarta a segunda) para a equipe ver: quem vem, em que função e a que horas. Sem valores. Na terça, a da
+// semana que começa amanhã. Quem muda a escala é a Gestão (Funcionários).
+function telaEscalaCiclo() {
+  const hoje = diaComercial(agora()); const ini = cicloFr(diaDe(hoje).getDay() === 2 ? somaDias(hoje, 1) : hoje); const ds = diasCiclo(ini);
+  const sems = [...new Set(ds.map(semDoDia))]; assinarFreelas(sems); const veio = sems.every(s => S.frDocs[s] !== undefined);
+  return `<section class="card nt-esc"><div class="entre"><h3>${ic('groups')} Escala do ciclo</h3><span class="sub">${ddmm(ini)} a ${ddmm(ds[5])}</span></div><div class="nt-dias">${ds.map(k => {
+    const l = linhasDoDia(k).filter(x => nomeFr(x)).sort((a, b) => String(a.pEnt || '').localeCompare(String(b.pEnt || ''))); const f = extraDia(k).fechado;
+    return `<div class="nt-dia ${k === hoje ? 'hoje' : ''} ${k < hoje ? 'passou' : ''}"><div class="nt-d"><b>${DIAS_DOM[diaDe(k).getDay()].slice(0, 3)}</b> ${ddmm(k)}${k === hoje ? '<i>hoje</i>' : ''}</div>${f ? '<p class="sub">Casa fechada</p>' : l.map(x => `<div class="nt-p"><b>${esc(nomeFr(x))}</b><small>${esc(ehSocioFr(x) ? 'Sócio' : fnFr(x.funcao))}${x.extra ? ' · treino' : ''}</small>${x.pEnt ? `<span>${x.pEnt}${x.pSai ? ' às ' + x.pSai : ''}</span>` : ''}</div>`).join('') || `<p class="sub">${veio ? 'Ninguém escalado' : 'Carregando…'}</p>`}</div>`; }).join('')}</div></section>`;
+}
+// ================= Relatórios (Gestão, v54) =================
+function telaRelatorios() {
+  if (!S.ui.noiteVer || !(ehNoiteReal(S.ui.noiteVer) || S.ui.noiteVer === 'sem-noite')) S.ui.noiteVer = noiteDoRelatorio();
+  assinarVendas(S.ui.noiteVer); assinarConf(S.ui.noiteVer); assinarConsumo(S.ui.noiteVer); assinarRank(); guardarRank(S.ui.noiteVer); rankEmDia();
+  if (!podeSensivel()) return avisoGestor('Relatório da noite e conferência do caixa');
+  const n = cfg().noite || {}; let h = '';
+  const vs = S.vendas; const tot = r2(vs.reduce((s, v) => s + v.total, 0));
+  const formas = {}; vs.forEach(v => (v.pagamentos || []).forEach(p => { formas[p.forma] = r2((formas[p.forma] || 0) + p.valor); }));
+  const canais = {}; vs.forEach(v => { canais[v.canal] = r2((canais[v.canal] || 0) + v.total); });
+  const dez = r2(vs.reduce((s, v) => s + (v.dez || 0), 0));
+  const descs = descontosDaNoite(); const totDesc = r2(descs.reduce((s, x) => s + (x.valor || 0), 0));
   // ETAPA 3 (JP, 29/11/2026): "cada demonstrativo coloque como uma caixa retangular que ao clicar se abre as informações,
   // na caixa coloque o título da categoria". Fechadas por padrão; no Imprimir / PDF saem todas abertas.
   const nl = notasLancadas(vs);
@@ -4988,7 +5029,7 @@ const relatosDoDia = dia => (S.relatos || []).filter(r => r.dia === dia && r.tex
 function telaRelato() {
   assinarRelatos(); const id = S.ui.noiteVer || noiteId(); const r = relatoDe(id); const k = 'relato:' + id; const val = F[k] != null ? F[k] : (r && r.texto) || '';
   const h = histNoites()[diaComercial(inicioDaNoite(id))];
-  return `<section class="card relato"><h3>${ic('edit_note')} Relatório escrito da noite</h3>
+  return `<section class="card relato"><h3>${ic('edit_note')} Como foi a noite</h3>
     <p class="sub">Breve: o time da noite, o calendário comercial (data especial, jogo, evento, clima) e as particularidades. Fica guardado nesta noite, aparece ao rever a noite e no gráfico deste dia em todos os anos, junto da anotação do histórico.</p>
     ${h && h.nota ? `<div class="rk-nota">${ic('sticky_note_2')}<span><b>Anotação do histórico:</b> ${esc(h.nota)}</span></div>` : ''}
     <textarea id="relato-noite" class="inp nao-imprimir" rows="5" data-f="${esc(k)}" data-ch="relato" data-id="${esc(id)}" placeholder="Ex.: time com Yuri na chapa e Eduardo no bar; véspera de feriado; chuva forte às 20h; mesa grande de aniversário.">${esc(val)}</textarea>
@@ -5438,7 +5479,8 @@ async function executarVirada(M, pe) {
   refazRank([...nids].filter(id => id !== (O && O.id) && id !== (N && N.id)));
   const extra = (nFica ? ` · ${nFica} na noite de hoje` : '') + (nAr ? ` · ${nAr} pedido(s) arquivado(s)` : '');
   // v50: fechou a noite, abre a conferência do caixa (só aqui o sistema pergunta alguma coisa)
-  if (modo === 'fechar') { S.ui.aba = 'noite'; S.ui.relCx = { fecho: true }; salvarUI(); setTimeout(() => { const e = $('.rel-cx.fecho'); if (e) e.scrollIntoView({ block: 'start' }); }, 700); }
+  // v54: o caixa se confere na Gestão (Relatórios); aqui sobra contar como foi a noite
+  if (modo === 'fechar') { S.ui.aba = 'noite'; S.ui.relCx = { fecho: true }; salvarUI(); setTimeout(() => { const e = $('#relato-noite'); if (e) e.scrollIntoView({ block: 'center' }); }, 700); }
   toast(modo === 'iniciar' ? `Noite de ${rotDia(M.dN)} iniciada por ${pe.nome}${extra}. Mande o link novo aos garçons.` : modo === 'fechar' ? `Noite de ${rotDia(diaDaNoite(O))} fechada por ${pe.nome}${extra}.` : `Pedidos resolvidos${extra}.`);
   render();
 }
@@ -8441,7 +8483,7 @@ const JORNADA = [
   { ic: 'dark_mode', cor: '#202124', t: 'Fechar e aprender', s: 'o fechamento de hoje é a projeção de amanhã', pq: 'Cada noite fechada vira o ranking do dia, e é dele que sai quanto preparar na próxima semana.', itens: [
     ['mesas', 'Todas as mesas e comandas fechadas'],
     ['virar', 'Nenhuma venda de outro dia nesta noite (sem o aviso "Vire a noite")'],
-    ['relat', 'Ler o relatório e o resumo da noite (IA)'],
+    ['relat', 'Escrever como foi a noite, na aba Noite'],
     ['caixa', 'Fechar o caixa: PIX no extrato, maquininha e dinheiro de cada garçom'],
     ['notas', 'Lançar as notas e exportar a conversa do fiscal para o fechamento'],
     ['areas', 'Conferir o fechamento das áreas (material físico) e executar'],
@@ -8469,7 +8511,7 @@ TELAS.base = () => {
   // v53: na Operação só o que se usa com a loja aberta; projeção, cardápio, ficha, equipe e a Jornada moram na Gestão (17-z)
   const aba = ['mesas', 'cozinha', 'areas', 'whatsapp', 'ifood', 'noite'].includes(S.ui.aba) ? S.ui.aba : 'mesas'; S.ui.aba = aba;
   const nPg = pedidosDaTrilha().filter(d => ['frete', 'pagamento'].includes(colunaPedido(d))).length;
-  const abas = [['mesas', 'table_restaurant', 'Mesas ao vivo'], ['cozinha', 'skillet', 'Cozinha'], ['areas', 'dashboard', 'Áreas', filaDe('bar').length + despachoLista().length], ['whatsapp', 'chat', 'WhatsApp do dia', nPg], ['ifood', 'delivery_dining', 'iFood'], ['noite', 'dark_mode', 'Noite e relatório']];
+  const abas = [['mesas', 'table_restaurant', 'Mesas ao vivo'], ['cozinha', 'skillet', 'Cozinha'], ['areas', 'dashboard', 'Áreas', filaDe('bar').length + despachoLista().length], ['whatsapp', 'chat', 'WhatsApp do dia', nPg], ['ifood', 'delivery_dining', 'iFood'], ['noite', 'dark_mode', 'Noite']];
   let corpo;
   if (aba !== 'noite') assinarConsumo(noiteId());
   if (aba === 'mesas') corpo = S.ui.mesa ? `<div class="pag-estreita" style="padding:0">${S.ui.mesa === CI_ID ? telaConsumo() : telaMesa(S.ui.mesa)}</div>` : `<div class="entre"><h2>Mesas ao vivo</h2><button class="bt" data-a="faltaAbrir">${ic('production_quantity_limits')} Acabou um item</button></div>` + telaSlots();
@@ -8479,7 +8521,8 @@ TELAS.base = () => {
   else if (aba === 'areas') corpo = telaAreas();
   else if (aba === 'whatsapp') corpo = telaWhatsApp();
   else if (aba === 'ifood') corpo = `<div class="pag-estreita" style="padding:0;max-width:760px">${telaIfood()}</div>`;
-  else if (aba === 'noite') { if (!S.ui.noiteVer || !(ehNoiteReal(S.ui.noiteVer) || S.ui.noiteVer === 'sem-noite')) { S.ui.noiteVer = noiteDoRelatorio(); } assinarVendas(S.ui.noiteVer); assinarConf(S.ui.noiteVer); assinarConsumo(S.ui.noiteVer); corpo = telaNoite(); }
+  else if (aba === 'noite') { S.ui.noiteVer = noiteDoRelatorio(); // na Operação, sempre a noite de agora (as antigas se veem em Gestão > Relatórios)
+    assinarVendas(S.ui.noiteVer); assinarConf(S.ui.noiteVer); assinarConsumo(S.ui.noiteVer); corpo = telaNoite(); }
   return topoBase(abas, aba) + `<div class="pag">${faixaNoite()}${faixaContas()}${corpo}</div>`;
 };
 // v39 (JP, 05/12/2026): "prefiro um menu com 3 listrinhas no canto superior; ao clicar abre uma aba lateral com todas as
@@ -8525,6 +8568,57 @@ TELAS.cozinha = () => {
   return `<div class="tv" data-ajusta>${telaFilaCozinha(false)}</div>`;
 };
 
+// ================= Ciclo do dono (Gestão, v54, JP 16/12/2026) =================
+// Terça planeja, quarta a segunda executa. As tarefas de cada dia vêm do banco da Gestão (gestao/conteudo/ciclo, escritas em
+// ..\gestao\gestao-conteudo.json); o que JP marca e o plano que ele escreve na terça ficam em gestao/marcas/<terça do ciclo>,
+// que só a conta Google dele lê e grava. O plano da terça aparece no alto de todos os outros dias: é o mapa do foco.
+const CI_DIAS = ['ter', 'qua', 'qui', 'sex', 'sab', 'dom', 'seg'];
+const CI_NOME = { ter: 'Terça', qua: 'Quarta', qui: 'Quinta', sex: 'Sexta', sab: 'Sábado', dom: 'Domingo', seg: 'Segunda' };
+const ciTerca = dia => somaDias(dia, -((diaDe(dia).getDay() + 5) % 7));
+const ciHoje = () => diaComercial(agora());
+const ciRef = p => G.fb.db.ref(G.fb.banco, 'gestao/marcas/' + p);
+function ciOuvir(t) {
+  if (!G.fb || G.estado !== 'dentro') return; G.ci = G.ci || {};
+  [t, somaDias(t, -7)].forEach(k => { if (G.ci[k] !== undefined) return; G.ci[k] = null; let primeira = true;
+    const off = G.fb.db.onValue(ciRef(k), s => { G.ci[k] = s.val() || {}; primeira = false; render(); }, () => { if (primeira) toast('O ciclo não abriu. Recarregue a página.'); });
+    G.off.push(() => { off(); G.ci = {}; }); });
+}
+const ciDoc = t => (G.ci || {})[t] || {};
+// as tarefas de um dia: as dele e as de todo dia (na terça, só as dela)
+function ciBlocos(c, d) { const dele = ((c.dias || {})[d] || {}).blocos || []; return d === 'ter' ? dele : dele.concat(c.todo || []); }
+function ciConta(c, t, d) { const f = ciDoc(t).f || {}; let n = 0, ok = 0; ciBlocos(c, d).forEach(b => b.itens.forEach(i => { n++; if (f[d + '_' + i[0]]) ok++; })); return { n, ok }; }
+A.ciDia = d => { S.ui.ciDia = d.c; window.scrollTo(0, 0); render(); };
+A.ciSem = d => { S.ui.ciSem = d.c === '0' ? 0 : (S.ui.ciSem || 0) + +d.c; S.ui.ciDia = null; render(); };
+A.ciOk = d => { const t = ciAtual(), k = d.k; const on = !(ciDoc(t).f || {})[k]; return G.fb.db.set(ciRef(t + '/f/' + k), on ? agora() : null).catch(e => toast('Não gravou (' + (e.code || e.message) + ')')); };
+CH.ciPlano = (el, d) => { const t = d.t, v = el.value.trim(); if (v === ((ciDoc(t).p || {})[d.k] || '')) return; return G.fb.db.set(ciRef(t + '/p/' + d.k), v ? v.slice(0, 2000) : null).then(() => { delete F['ci:' + t + ':' + d.k]; toast('Plano guardado'); }, e => toast('Não gravou (' + (e.code || e.message) + ')')); };
+const ciAtual = () => somaDias(ciTerca(ciHoje()), 7 * (S.ui.ciSem || 0));
+const ciNTerca = t => Math.ceil(+t.slice(8) / 7); // a terça é a 1ª, 2ª… do mês
+function telaCiclo() {
+  if (G.estado !== 'dentro') return gPedeGoogle(); const c = G.cont && G.cont.ciclo; if (!c) return '<div class="vazio">O ciclo ainda não foi escrito.</div>';
+  const t = ciAtual(); ciOuvir(t); const hoje = ciHoje(); const agoraD = CI_DIAS[(diaDe(hoje).getDay() + 5) % 7]; const d = S.ui.ciDia || (S.ui.ciSem ? 'ter' : agoraD);
+  const doc = ciDoc(t), f = doc.f || {}, p = doc.p || {}; const n = ciNTerca(t); const x = (c.dias || {})[d] || {};
+  const chips = `<div class="ci-dias">${CI_DIAS.map((k, i) => { const q = ciConta(c, t, k); const dia = somaDias(t, i); return `<button class="${k === d ? 'on' : ''} ${dia === hoje ? 'hoje' : ''} ${q.ok === q.n && q.n ? 'ok' : ''}" data-a="ciDia" data-c="${k}"><b>${CI_NOME[k].slice(0, 3)}</b><span>${ddmm(dia)}</span><small>${q.ok === q.n && q.n ? ic('check') : q.ok + '/' + q.n}</small></button>`; }).join('')}</div>`;
+  const campoP = q => { const fk = 'ci:' + t + ':' + q[0]; const v = F[fk] != null ? F[fk] : p[q[0]] || ''; const ant = (ciDoc(somaDias(t, -7)).p || {})[q[0]];
+    return `<div class="ci-campo"><label for="ci-${q[0]}">${esc(q[1])}</label><textarea id="ci-${q[0]}" class="inp" rows="${q[3] || 2}" data-f="${fk}" data-ch="ciPlano" data-t="${t}" data-k="${q[0]}" placeholder="${esc(q[2] || '')}">${esc(v)}</textarea>${ant && d === 'ter' ? `<small>${ic('history')} Ciclo passado: ${esc(ant)}</small>` : ''}</div>`; };
+  const bloco = b => { const its = b.itens, ok = its.filter(i => f[d + '_' + i[0]]).length; const cs = d === 'ter' ? (c.plano || []).filter(q => q[4] === b.id) : [];
+    return `<section class="card ci-b" style="--c:${esc(b.cor || '#1a73e8')}"><div class="ci-bt"><span class="ge-ic">${ic(b.ic || 'label')}</span><div><h3>${esc(b.t)}</h3><small>${esc(b.h || '')}</small></div><span class="tag ${ok === its.length ? 'ok' : 'cinza'}">${ok} de ${its.length}</span></div>
+      ${its.map(i => { const k = d + '_' + i[0]; return `<div class="ci-i ${f[k] ? 'ok' : ''}"><button data-a="ciOk" data-k="${k}" aria-pressed="${!!f[k]}"><span class="ms">${f[k] ? 'check_circle' : 'radio_button_unchecked'}</span><span>${esc(i[1])}</span></button>${i[2] && GE_AREA[i[2]] ? `<button class="bt txt" data-a="gArea" data-c="${i[2]}" title="Abrir ${esc(GE_AREA[i[2]].t)}">${ic(GE_AREA[i[2]].ic)}<span class="longo">${esc(GE_AREA[i[2]].t)}</span></button>` : ''}</div>`; }).join('')}
+      ${cs.length ? `<div class="ci-plano">${cs.map(campoP).join('')}</div>` : ''}</section>`; };
+  // de quarta a segunda, o plano da terça primeiro
+  const escritos = (c.plano || []).filter(q => p[q[0]]);
+  const mapa = d === 'ter' ? '' : `<section class="card ci-mapa"><h3>${ic('explore')} O plano deste ciclo</h3>${escritos.length ? `<div class="ci-mg">${escritos.map(q => `<div><small>${esc(q[1])}</small><p>${esc(p[q[0]])}</p></div>`).join('')}</div>` : '<p class="sub" style="margin:0">A terça deste ciclo ainda não tem plano escrito. Abra a terça e escreva o que decidiu: ele aparece aqui até segunda.</p>'}<button class="bt ton" data-a="ciDia" data-c="ter" style="margin-top:10px">${ic('edit_note')} ${escritos.length ? 'Mudar o plano' : 'Escrever o plano'}</button></section>`;
+  const vez = (l, i) => (l || [])[Math.min(i, (l || []).length) - 1];
+  const ritmo = d !== 'ter' ? '' : `<div class="ci-ritmo"><div class="card"><small>${n}ª terça do mês · estudo da vez</small><p>${esc(vez(c.estudo, n) || '')}</p></div><div class="card"><small>Evento do mês</small><p>${esc(vez(c.evento, n) || '')}</p></div><div class="card"><small>Lançamento do trimestre · mês ${(+t.slice(5, 7) - 1) % 3 + 1} de 3</small><p>${esc((c.lancamento || [])[(+t.slice(5, 7) - 1) % 3] || '')}</p></div></div>`;
+  return `<div class="ci"><div class="entre ci-cab"><div><h2>${CI_NOME[d]}</h2><p class="sub">${esc(x.s || c.s || '')}</p></div><div class="linha" style="margin:0"><button class="bt-ic borda" data-a="ciSem" data-c="-1" aria-label="Ciclo anterior">${ic('chevron_left')}</button><span class="sub">${ddmm(t)} a ${ddmm(somaDias(t, 6))}</span><button class="bt-ic borda" data-a="ciSem" data-c="1" aria-label="Próximo ciclo">${ic('chevron_right')}</button>${S.ui.ciSem ? `<button class="bt" data-a="ciSem" data-c="0">Hoje</button>` : ''}</div></div>
+    ${chips}${mapa}${ritmo}<div class="ci-g">${ciBlocos(c, d).map(bloco).join('')}</div>
+    ${d === 'ter' ? `<p class="sub">O que você escreve aqui é guardado ao sair da caixa e acompanha você até segunda.</p>` : ''}</div>`;
+}
+// no início da Gestão: o dia de hoje num cartão
+function cartaoCiclo() {
+  const c = G.estado === 'dentro' && G.cont && G.cont.ciclo; if (!c) return ''; const t = ciTerca(ciHoje()); ciOuvir(t); const d = CI_DIAS[(diaDe(ciHoje()).getDay() + 5) % 7]; const q = ciConta(c, t, d);
+  const f = ciDoc(t).f || {}; const prox = ciBlocos(c, d).flatMap(b => b.itens).find(i => !f[d + '_' + i[0]]);
+  return `<button class="ci-hoje" data-a="gArea" data-c="ciclo"><span class="ge-ic g">${ic('event_repeat')}</span><span class="ge-t"><b>Hoje, ${CI_NOME[d].toLowerCase()}: ${q.ok} de ${q.n} feitos</b><small>${prox ? 'A seguir: ' + esc(prox[1]) : 'Tudo feito. Descanse.'}</small></span>${ic('arrow_forward')}</button>`;
+}
 // ================= o app do Seu Trem: Operação e Gestão (v53, JP 16/12/2026) =================
 // "Depois da abertura vão aparecer duas caixas: operação e gestão." Operação é o que se usa com a loja aberta. Gestão é o
 // que conduz o negócio e só abre para JP: o código do sócio gestor a cada entrada e, por trás, a conta Google dele.
@@ -8534,7 +8628,8 @@ TELAS.cozinha = () => {
 const GE_CFG = { apiKey: 'AIzaSyAJcRXyCULv4MJVh27gAHLH4wT5BUN7K4s', authDomain: 'financeiro-continuo.firebaseapp.com', databaseURL: 'https://financeiro-continuo-default-rtdb.firebaseio.com', projectId: 'financeiro-continuo', messagingSenderId: '13998400673', appId: '1:13998400673:web:ceb5961d6b1bf0b1dfbce0' };
 const GE_OCIOSO = 15 * 60000; // sem toque por 15 min, a Gestão se fecha sozinha (o computador da loja é de todos)
 const GESTAO = [
-  ['Dinheiro', '#188038', [['financeiro', 'account_balance', 'Financeiro', 'Caixa, lucro, vendas e decisões'], ['projecao', 'insights', 'Projeção e compras', 'Quanto preparar e o que comprar'], ['ficha', 'receipt_long', 'Ficha técnica', 'Custo, CMV e montagem de cada prato']]],
+  ['Condução', '#202124', [['ciclo', 'event_repeat', 'Ciclo do dono', 'O plano da terça e o foco de cada dia']]],
+  ['Dinheiro', '#188038', [['financeiro', 'account_balance', 'Financeiro', 'Caixa, lucro, vendas e decisões'], ['relatorios', 'summarize', 'Relatórios', 'Cada noite: caixa, vendas, notas e ranking'], ['projecao', 'insights', 'Projeção e compras', 'Quanto preparar e o que comprar'], ['ficha', 'receipt_long', 'Ficha técnica', 'Custo, CMV e montagem de cada prato']]],
   ['Pessoas e padrões', '#9334e6', [['fluxos', 'school', 'Fluxos de trabalho', 'Padrões da casa e treinamento por função'], ['funcionarios', 'badge', 'Funcionários', 'Escala, calendário e trilhas'], ['equipe', 'group', 'Equipe e loja', 'Cadastro, códigos e dados da loja']]],
   ['Atrair e encantar', '#e8710a', [['canais', 'hub', 'Canais de aquisição', 'iFood, WhatsApp e salão'], ['anuncios', 'campaign', 'Anúncios', 'Instagram e campanhas'], ['cardapio', 'menu_book', 'Cardápios', 'Preços, itens e artes'], ['circuito', 'map', 'Circuito gastronômico vegano', 'As casas, a rota e os embaixadores'], ['club', 'loyalty', 'Club e avaliações', 'Benefícios e reputação'], ['eventos', 'celebration', 'Eventos e lançamentos', 'Datas, experiências e novidades'], ['ladob', 'lunch_dining', 'Lado B', 'A segunda marca da casa']]],
   ['Casa e expansão', '#1a73e8', [['equipamentos', 'construction', 'Equipamentos e sistemas', 'Uso, limpeza e manutenção'], ['sanitario', 'health_and_safety', 'Sanitário', 'Higiene, documentos e melhorias'], ['marca', 'verified', 'Registro de marca', 'O nome e a logo protegidos'], ['franquias', 'storefront', 'Franquias', 'O modelo pronto para replicar']]]
@@ -8566,7 +8661,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) gOci
 function telaPortal() {
   const cx = (k, i, t, s, pe) => `<button class="pt-cx ${k}" data-a="mundo" data-c="${k}"><span class="pt-ic">${ic(i)}</span><b>${t}</b><span class="pt-s">${s}</span><span class="pt-pe">${pe}</span></button>`;
   return `<div class="portal"><img class="pt-logo" src="img/icone-192.png" alt=""><h1>${esc(NOME_CURTO)}</h1><p class="sub">Para onde vamos?</p>
-    <div class="pt-duas">${cx('op', 'room_service', 'Operação', 'A noite do restaurante: mesas, cozinha, bar, WhatsApp, iFood e o fechamento', `${ic('arrow_forward')} Entrar`)}
+    <div class="pt-duas">${cx('op', 'room_service', 'Operação', 'A noite do restaurante: mesas, cozinha, bar, WhatsApp, iFood e a equipe', `${ic('arrow_forward')} Entrar`)}
     ${cx('gestao', 'monitoring', 'Gestão', 'O negócio: financeiro, pessoas, padrões, canais e expansão', `${ic('lock')} Só com autorização do JP`)}</div>
     ${VIEW === 'inicio' ? `<div class="linha pt-mais"><a class="bt txt" href="${BQ}v=cozinha">${ic('tv')} Painel da cozinha</a><a class="bt txt" href="${BQ}v=pedido">${ic('shopping_bag')} Página de pedido</a></div>` : ''}</div>`;
 }
@@ -8645,16 +8740,17 @@ function topoGestao(a) {
 }
 const gCont = k => (G.cont && G.cont.areas && G.cont.areas[k]) || null;
 function telaGestaoInicio() {
-  return `<div class="ge-ini"><h1>Gestão do Seu Trem</h1>${GESTAO.map(([g, cor, l]) => `<h3 class="ge-g" style="--c:${cor}">${g}</h3>
+  return `<div class="ge-ini"><h1>Gestão do Seu Trem</h1>${cartaoCiclo()}${GESTAO.map(([g, cor, l]) => `<h3 class="ge-g" style="--c:${cor}">${g}</h3>
     <div class="ge-grade">${l.map(([k, i, t, s]) => `<button class="ge-cx" style="--c:${cor}" data-a="gArea" data-c="${k}"><span class="ge-ic">${ic(i)}</span><span class="ge-t"><b>${t}</b><small>${s}</small></span></button>`).join('')}</div>`).join('')}</div>`;
 }
 function corpoGestao(a) {
   const k = a.k;
   const estreita = h => `<div class="pag-estreita" style="padding:0;max-width:980px">${h}</div>`;
   if (k === 'financeiro') return GE_SEM_GOOGLE && G.estado !== 'dentro' ? gPedeGoogle() : '<div class="carregando">Abrindo os números…</div>';
+  if (k === 'ciclo') return telaCiclo();
   if (k === 'fluxos') return estreita(telaFluxos());
   // áreas que já têm ferramenta viva no sistema: a ferramenta na frente e o registro da pasta num toque
-  const viva = { projecao: () => estreita(telaProjecao()), ficha: telaFicha, equipe: telaEquipe, funcionarios: telaFreelas, cardapio: telaCardapio }[k];
+  const viva = { relatorios: telaRelatorios, projecao: () => estreita(telaProjecao()), ficha: telaFicha, equipe: telaEquipe, funcionarios: telaFreelas, cardapio: telaCardapio }[k];
   if (!viva) return estreita(gIntro(a));
   const c = gCont(k); if (!c) return viva();
   return `<button class="ge-mais" data-a="gMais">${ic('folder_open')}<span><b>O que temos registrado</b><small>${esc(c.resumo || '')}</small></span>${ic(S.ui.gMais ? 'expand_less' : 'expand_more')}</button>${S.ui.gMais ? `<div style="margin-bottom:16px">${estreita(gIntro(a, true))}</div>` : ''}${viva()}`;
