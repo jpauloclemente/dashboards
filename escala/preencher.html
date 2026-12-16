@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Preencher a escala · Seu Trem · 22/12 a 31/01</title>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400,0..1,0" rel="stylesheet">
+<style>
+:root{--azul:#1A73E8;--azul-claro:#E8F0FE;--texto:#202124;--sub:#5F6368;--linha:#DADCE0;--fundo:#F1F3F4;--verde:#1E8E3E;--verde-claro:#E6F4EA;--amarelo:#F9AB00;--amarelo-claro:#FEF7E0;--laranja:#E8710A;--vermelho:#D93025;--vermelho-claro:#FCE8E6}
+*{box-sizing:border-box}
+body{margin:0;font-family:Roboto,Arial,sans-serif;color:var(--texto);background:var(--fundo);font-size:14px}
+.ms{font-family:'Material Symbols Outlined';font-weight:normal;font-style:normal;font-size:18px;line-height:1;vertical-align:middle;display:inline-block}
+header{background:#fff;border-bottom:1px solid var(--linha);padding:10px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;position:sticky;top:0;z-index:20}
+header h1{font-size:18px;font-weight:500;margin:0}
+header .sub{color:var(--sub);font-size:12px}
+.tot-topo{display:flex;gap:16px;margin-left:auto;align-items:center;flex-wrap:wrap}
+.tot-topo .t{font-size:12px;color:var(--sub)}
+.tot-topo .t b{display:block;font-size:17px;color:var(--texto);font-weight:500}
+button{font:inherit;border:1px solid var(--linha);background:#fff;color:var(--azul);border-radius:16px;padding:5px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;font-weight:500;font-size:13px}
+button:hover{background:var(--azul-claro)}
+button.prim{background:var(--azul);color:#fff;border-color:var(--azul)}
+button.prim:hover{background:#1765CC}
+button.perigo{color:var(--vermelho)}
+button.mini{padding:2px 8px;font-size:12px}
+select,input{font:inherit;border:1px solid var(--linha);border-radius:6px;padding:5px 7px;background:#fff;color:var(--texto)}
+main{max-width:1400px;margin:0 auto;padding:16px 20px 80px}
+.card{background:#fff;border:1px solid var(--linha);border-radius:10px;padding:14px 16px;margin-bottom:16px}
+.card h2{font-size:16px;font-weight:500;margin:0 0 2px;display:flex;align-items:center;gap:8px}
+.card .exp{color:var(--sub);font-size:12px;margin:0 0 12px}
+/* equipe */
+.equipe{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.pes{border:1px solid var(--linha);border-radius:8px;padding:10px 12px;border-top:4px solid var(--c)}
+.pes .topo{display:flex;align-items:center;gap:8px}
+.pes .nome{font-weight:700;font-size:15px}
+.pes .papel{font-size:12px;color:var(--sub)}
+.trilha{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:6px 0;font-size:12px}
+.fchip{border-radius:10px;padding:1px 8px;font-size:11px;font-weight:500;color:#fff;white-space:nowrap;cursor:pointer;border:2px solid transparent}
+.fchip.apto{box-shadow:0 0 0 2px #fff inset}
+.fchip .ms{font-size:13px}
+.pes ul{margin:4px 0;padding-left:16px;font-size:12px;color:#3C4043}
+.pes li{margin:1px 0}
+.datas{display:flex;flex-wrap:wrap;gap:3px;font-size:11px;margin:3px 0}
+.datas .lb{color:var(--sub);margin-right:2px}
+.dt{border-radius:8px;padding:0 6px;font-weight:500}
+.dt.nao{background:var(--vermelho-claro);color:var(--vermelho)}
+.dt.sim{background:var(--verde-claro);color:var(--verde)}
+.pes .uso{border-top:1px dashed var(--linha);margin-top:6px;padding-top:6px;font-size:12px;color:var(--sub)}
+.pes .uso b{color:var(--texto)}
+/* painel */
+.painel{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:start}
+@media(max-width:1000px){.painel{grid-template-columns:1fr}}
+.minis{display:flex;gap:14px;flex-wrap:wrap}
+.mini{width:196px}
+.mini h4{margin:0 0 4px;font-size:13px;font-weight:500;text-align:center}
+.mini .g{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.mini .h{font-size:10px;color:var(--sub);text-align:center}
+.mini .d{height:24px;font-size:11px;display:flex;align-items:center;justify-content:center;border-radius:4px;cursor:pointer;position:relative;font-weight:500}
+.mini .d.fech{background:#E8EAED;color:#9AA0A6;cursor:default;text-decoration:line-through}
+.mini .d.fora{outline:2px dashed #C5221F;outline-offset:-2px}
+.mini .d.cheio::after{content:'';position:absolute;bottom:2px;width:4px;height:4px;border-radius:50%;background:var(--texto)}
+.mini .d.esp{font-weight:900;color:var(--vermelho)}
+.mini .d.velho{opacity:.45}
+.leg{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--sub);margin-top:8px}
+.leg span{display:inline-flex;align-items:center;gap:4px}
+.leg i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.meses{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.mesbox{border:1px solid var(--linha);border-radius:8px;padding:8px 10px}
+.mesbox .n{font-size:20px;font-weight:500}
+.mesbox .l{font-size:12px;color:var(--sub)}
+.barra{height:6px;border-radius:3px;background:#E8EAED;overflow:hidden;margin:4px 0}
+.barra i{display:block;height:100%}
+.cfg{display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--sub);margin-top:10px}
+.cfg input{width:80px}
+.fases{display:flex;gap:4px;flex-wrap:wrap;margin-top:10px}
+.fase{font-size:11px;border-radius:6px;padding:3px 8px;background:var(--fundo);color:#3C4043}
+.fase b{color:var(--texto)}
+/* ciclos */
+.ciclo{background:#fff;border:1px solid var(--linha);border-radius:10px;margin-bottom:14px;overflow:hidden;scroll-margin-top:70px}
+.ciclo.trava{opacity:.8}
+.ccab{display:grid;grid-template-columns:1fr 330px;gap:12px;padding:10px 14px;border-bottom:1px solid var(--linha);align-items:center;background:#FAFBFC}
+@media(max-width:900px){.ccab{grid-template-columns:1fr}}
+.ccab .tit{font-size:15px;font-weight:500}
+.ccab .tit small{color:var(--sub);font-weight:400;font-size:12px;margin-left:6px}
+.ccab .acoes{display:flex;gap:6px;margin-top:4px;flex-wrap:wrap}
+.cont{border-radius:8px;padding:8px 10px;border:1px solid var(--linha);background:#fff}
+.cont .v{font-size:22px;font-weight:700}
+.cont .v small{font-size:13px;color:var(--sub);font-weight:400}
+.cont .l{font-size:11px;color:var(--sub);display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.cont.ok .v{color:var(--verde)} .cont.quase .v{color:#B06000} .cont.passou{background:var(--vermelho-claro);border-color:#F4B4AE} .cont.passou .v{color:var(--vermelho)}
+.dias{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+@media(max-width:1100px){.dias{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.dias{grid-template-columns:1fr}}
+.dia{border-right:1px solid var(--linha);padding:8px;min-height:150px;display:flex;flex-direction:column;gap:5px}
+.dia:last-child{border-right:none}
+.dia.fech{background:repeating-linear-gradient(135deg,#F8F9FA,#F8F9FA 8px,#F1F3F4 8px,#F1F3F4 16px)}
+.dia.flash{animation:fl 1.4s}
+@keyframes fl{0%,60%{background:#FFF3C4}}
+.dcab{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.dcab .dd{font-weight:700;font-size:14px}
+.dcab .ds{color:var(--sub);font-size:12px;text-transform:uppercase}
+.tag{font-size:10px;border-radius:8px;padding:1px 6px;font-weight:500}
+.tag.leve{background:#E8F0FE;color:#1967D2}.tag.forte{background:#FCE8E6;color:#C5221F}.tag.esp{background:#C5221F;color:#fff}
+.tag.jp{background:#F3E8FD;color:#7B1FA2}
+.dcab .lock{margin-left:auto;color:var(--sub);cursor:pointer;border:none;background:none;padding:0}
+.nota{font-size:11px;color:#B06000;font-style:italic}
+.postos{display:flex;gap:3px;flex-wrap:wrap}
+.posto{font-size:10px;border-radius:6px;padding:0 5px;font-weight:500}
+.posto.ok{background:var(--verde-claro);color:var(--verde)} .posto.falta{background:var(--amarelo-claro);color:#B06000;border:1px dashed #F9AB00}
+.turno{border:1px solid var(--linha);border-left:4px solid var(--c);border-radius:6px;padding:3px 6px;font-size:12px;cursor:pointer;background:#fff;line-height:1.3}
+.turno:hover{background:var(--azul-claro)}
+.turno .a{display:flex;justify-content:space-between;gap:4px}
+.turno .a b{font-weight:700}
+.turno .b{color:var(--sub);font-size:11px;display:flex;justify-content:space-between;gap:4px}
+.turno.treino{border-style:dashed;border-left-style:solid}
+.turno.conf{background:var(--vermelho-claro)}
+.add{display:flex;flex-wrap:wrap;gap:3px;margin-top:auto;padding-top:4px;border-top:1px dashed var(--linha)}
+.av{width:28px;height:28px;border-radius:50%;border:2px solid var(--c);background:#fff;color:var(--c);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;cursor:pointer;position:relative;padding:0}
+.av:hover{background:var(--c);color:#fff}
+.av.nao{opacity:.35;cursor:not-allowed;border-style:dashed}
+.av.nao:hover{background:#fff;color:var(--c)}
+.av.extra::after{content:'★';position:absolute;top:-6px;right:-5px;font-size:10px;color:var(--verde)}
+.av.talvez::after{content:'?';position:absolute;top:-7px;right:-4px;font-size:12px;font-weight:700;color:#B06000}
+.av.ja{background:var(--c);color:#fff;opacity:.5}
+.dtot{font-size:11px;color:var(--sub);text-align:right}
+.dtot b{color:var(--texto)}
+/* modal */
+.fundo{position:fixed;inset:0;background:rgba(32,33,36,.45);display:none;align-items:center;justify-content:center;z-index:50}
+.fundo.on{display:flex}
+.modal{background:#fff;border-radius:12px;padding:16px 18px;width:min(420px,94vw);box-shadow:0 8px 28px rgba(0,0,0,.3)}
+.modal h3{margin:0 0 10px;font-size:16px;font-weight:500;display:flex;align-items:center;gap:8px}
+.modal .lin{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.modal label{font-size:12px;color:var(--sub)}
+.funs{display:flex;flex-wrap:wrap;gap:4px}
+.funs button{border-radius:8px;font-size:12px;padding:4px 8px}
+.funs button.sel{background:var(--c);color:#fff;border-color:var(--c)}
+.tags button{font-size:11px;padding:2px 8px;border-radius:8px}
+.tags button.sel{background:var(--texto);color:#fff;border-color:var(--texto)}
+.prev{background:var(--fundo);border-radius:8px;padding:8px 10px;font-size:13px;margin:8px 0}
+.aviso{font-size:12px;color:var(--vermelho);margin-bottom:6px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#202124;color:#fff;padding:8px 16px;border-radius:8px;font-size:13px;opacity:0;transition:.3s;z-index:60;pointer-events:none}
+.toast.on{opacity:1}
+.reserva{font-size:12px;color:#3C4043;margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+  <span class="ms" style="color:var(--azul);font-size:26px">edit_calendar</span>
+  <div><h1>Preencher a escala · 22/12 a 31/01</h1><div class="sub" id="salvoInfo">Tudo se salva sozinho neste navegador</div></div>
+  <div class="tot-topo" id="totTopo"></div>
+  <button class="prim" onclick="guardarNuvem()"><span class="ms">cloud_upload</span>Guardar na nuvem</button>
+  <button onclick="buscarNuvem(true)"><span class="ms">cloud_download</span>Abrir da nuvem</button>
+  <button onclick="salvarArquivo()"><span class="ms">save</span>Salvar arquivo</button>
+  <button onclick="document.getElementById('arq').click()"><span class="ms">upload</span>Abrir arquivo</button>
+  <input type="file" id="arq" accept=".json" style="display:none" onchange="abrirArquivo(this)">
+  <button class="perigo" onclick="recomecar()" title="Volta ao calendário limpo"><span class="ms">restart_alt</span></button>
+</header>
+<main>
+
+<section class="card">
+  <h2><span class="ms">groups</span>Quem é quem</h2>
+  <p class="exp">O que cada pessoa pode, não pode e para onde vai. <span style="color:var(--vermelho)">Vermelho</span>: não pode · <span style="color:var(--verde)">verde ★</span>: se ofereceu para vir além da escala. Na trilha, toque numa função para marcar <b>apto</b> (✓) quando a pessoa terminar o treino. Embaixo de cada cartão, o uso dela no que você já preencheu.</p>
+  <div class="equipe" id="equipe"></div>
+  <div class="reserva"><b>Banco de reserva (sem custo até chamar):</b> Egle (amiga da Alexia) · os dias ★ da Alexia · quem disser "posso" fora da escala.</div>
+</section>
+
+<section class="card">
+  <h2><span class="ms">calendar_month</span>Mapa dos ciclos e o bolso</h2>
+  <p class="exp">Cada ciclo vai de quarta a segunda (terça fecha). Toque num dia para ir até ele. Riscado: fechado · tracejado vermelho: JP viajando · ponto: dia já preenchido · vermelho forte: data especial.</p>
+  <div class="painel">
+    <div><div class="minis" id="minis"></div><div class="leg" id="leg"></div></div>
+    <div>
+      <div class="meses" id="meses"></div>
+      <div class="cfg">
+        <span class="ms">savings</span> Teto por ciclo (6 noites):
+        <label>com JP R$ <input type="number" id="tetoCom" step="50" onchange="mudaCfg()"></label>
+        <label>JP viajando R$ <input type="number" id="tetoSem" step="50" onchange="mudaCfg()"></label>
+        <span>· Toque no teto de um ciclo para dar um valor só a ele (Carnaval, festas).</span>
+      </div>
+      <div class="fases"><span class="fase"><b>até 08/01</b> JP fora: Yuri gerente geral</span><span class="fase"><b>09 a 12/01</b> JP de volta: janela de treino</span><span class="fase"><b>13 a 21/01</b> JP fora</span><span class="fase"><b>22 a 31/01</b> JP na casa</span></div>
+      <div class="cfg" style="margin-top:8px"><span class="ms">local_taxi</span> Uber da volta (estimativa): <label>Lele R$ <input type="number" id="ub-lele" onchange="mudaUber()"></label> <label>Alexia R$ <input type="number" id="ub-alexia" onchange="mudaUber()"></label> <label>Mila R$ <input type="number" id="ub-mila" onchange="mudaUber()"></label> <label>Noite + Sol R$ <input type="number" id="ub-dupla" onchange="mudaUber()"></label></div>
+      <p class="exp" style="margin:8px 0 0">Como conta o custo: horas × valor da função (chapa e gerente geral R$ 20, fritadeira R$ 16, mesas R$ 15, treino R$ 10; Victor R$ 20 em tudo), faxina R$ 80 e blends R$ 0,75 por unidade, mais R$ 6,50 da ida e o Uber integral da volta. Noite e Sol dividem um Uber. Com carona, a volta não custa. Sócios não entram. Ponha a saída já com o tempo do fechamento.</p>
+    </div>
+  </div>
+</section>
+
+<div id="ciclos"></div>
+</main>
+
+<div class="fundo" id="fundo" onclick="if(event.target===this)fecharEd()"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>window.__ESTADO={"pessoas":[{"id":"yuri","nome":"Yuri","cor":"#7B1FA2","funcao":"ggeral","meta":null,"aptos":[],"socio":true,"desl":6.5},{"id":"jp","nome":"JP","cor":"#5F6368","funcao":"socio","meta":null,"aptos":[],"socio":true,"desl":6.5},{"id":"victor","nome":"Victor","cor":"#1A73E8","funcao":"gmesas","meta":"ggeral","aptos":[],"fixo":20,"desl":0},{"id":"lele","nome":"Lele","cor":"#E8710A","funcao":"chapa","meta":"ggeral","aptos":[],"desl":6.5},{"id":"alexia","nome":"Alexia","cor":"#F9AB00","funcao":"fritadeira","meta":"chapa","aptos":[],"desl":6.5},{"id":"mila","nome":"Mila","cor":"#C26401","funcao":"fritadeira","meta":"chapa","aptos":[],"desl":6.5},{"id":"noite","nome":"Noite","cor":"#00897B","funcao":"fritadeira","meta":"gmesas","aptos":[],"desl":6.5},{"id":"namorada","nome":"Sol","cor":"#34A853","funcao":"fritadeira","meta":"chapa","aptos":[],"desl":6.5}],"escala":{"2026-12-22":{"turnos":[],"nota":"Fechado (terça)","fechado":true},"2026-12-23":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"victor","f":"fritadeira","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"chapa","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2026-12-24":{"turnos":[],"nota":"Véspera de Natal: fechado","fechado":true},"2026-12-25":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"alexia","f":"chapa","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""}],"nota":"Natal: abre (Yuri abre)","fechado":false},"2026-12-26":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"victor","f":"gmesas","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"chapa","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"garcom","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2026-12-27":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"gmesas","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"victor","f":"fritadeira","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"chapa","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2026-12-28":{"turnos":[{"p":"victor","f":"ggeral","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"chapa","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2026-12-29":{"turnos":[],"nota":"Fechado (terça)","fechado":true},"2026-12-30":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"chapa","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"fritadeira","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2026-12-31":{"turnos":[],"nota":"Réveillon: fechado","fechado":true},"2027-01-01":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"victor","f":"gmesas","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"chapa","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"gmesas","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""}],"nota":"Ano-novo: abre (Yuri abre)","fechado":false},"2027-01-02":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"chapa","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-03":{"turnos":[{"p":"victor","f":"gmesas","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"chapa","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"fritadeira","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-04":{"turnos":[{"p":"victor","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"alexia","f":"garcom","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"chapa","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-05":{"turnos":[],"nota":"Fechado (terça)","fechado":true},"2027-01-06":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"alexia","f":"fritadeira","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"chapa","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-07":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"alexia","f":"chapa","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"fritadeira","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-08":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"chapa","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"alexia","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-09":{"turnos":[{"p":"jp","f":"gmesas","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"yuri","f":"ggeral","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"chapa","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"garcom","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""}],"nota":"JP de volta","fechado":false},"2027-01-10":{"turnos":[{"p":"jp","f":"ggeral","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"victor","f":"gmesas","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"chapa","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"alexia","f":"fritadeira","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-11":{"turnos":[{"p":"jp","f":"ggeral","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"alexia","f":"chapa","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"fritadeira","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-12":{"turnos":[],"nota":"Fechado (terça)","fechado":true},"2027-01-13":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"alexia","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"chapa","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"JP viaja de novo · Yuri responsável até 21/01","fechado":false},"2027-01-14":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"victor","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"alexia","f":"chapa","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"fritadeira","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-15":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"victor","f":"gmesas","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"chapa","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"alexia","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"garcom","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-16":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"gmesas","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"chapa","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-17":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"victor","f":"gmesas","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"chapa","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"fritadeira","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-18":{"turnos":[{"p":"victor","f":"ggeral","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"alexia","f":"chapa","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-19":{"turnos":[],"nota":"Fechado (terça)","fechado":true},"2027-01-20":{"turnos":[{"p":"yuri","f":"ggeral","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"alexia","f":"fritadeira","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"chapa","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-21":{"turnos":[{"p":"victor","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"alexia","f":"chapa","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"fritadeira","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-22":{"turnos":[{"p":"jp","f":"gmesas","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"yuri","f":"ggeral","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"chapa","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"alexia","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"garcom","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""}],"nota":"JP de volta","fechado":false},"2027-01-23":{"turnos":[{"p":"jp","f":"ggeral","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"yuri","f":"gmesas","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"chapa","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"garcom","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-24":{"turnos":[{"p":"jp","f":"gmesas","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"yuri","f":"fritadeira","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"ggeral","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"chapa","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-25":{"turnos":[{"p":"lele","f":"ggeral","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"jp","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"yuri","f":"chapa","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"fritadeira","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-26":{"turnos":[],"nota":"Fechado (terça)","fechado":true},"2027-01-27":{"turnos":[{"p":"jp","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"yuri","f":"ggeral","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"chapa","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-28":{"turnos":[{"p":"jp","f":"gmesas","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"yuri","f":"ggeral","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"chapa","ini":"17:00","fim":"23:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-29":{"turnos":[{"p":"jp","f":"gmesas","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"yuri","f":"ggeral","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"chapa","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"garcom","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-30":{"turnos":[{"p":"jp","f":"gmesas","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"ggeral","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"yuri","f":"chapa","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"garcom","ini":"17:00","fim":"01:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false},"2027-01-31":{"turnos":[{"p":"jp","f":"ggeral","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"lele","f":"gmesas","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"mila","f":"chapa","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"namorada","f":"fritadeira","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""},{"p":"noite","f":"garcom","ini":"17:00","fim":"00:00","treino":false,"carona":false,"obs":""}],"nota":"","fechado":false}},"cfg":{"tetoCom":1000,"tetoSem":1500,"tetoCiclo":{}},"salvoEm":"2026-12-11T18:39:50.481Z"};</script>
+<script>
+// ================= regras fixas =================
+const CHAVE='seutrem-preencher-escala-v2-dez-jan';
+const INICIO='2026-12-22', FIM='2027-01-31', PRIMEIRO_CICLO='2026-12-23';
+const VALOR_TREINO=10, IDA=6.5;
+// Uber da volta, por pessoa: estimativa, muda na tela. Alexia R$ 42 e Lele perto de R$ 22 são valores já pagos; os outros, a confirmar no recibo
+const UBER_PADRAO={lele:22,alexia:42,mila:25,dupla:25};
+const FUN={
+  chapa:     {n:'Chefe de chapa',   c:'Chapa',      v:20, cor:'#E8710A', posto:'chapa'},
+  fritadeira:{n:'Chefe de fritadeira',c:'Fritadeira',v:16, cor:'#F9AB00', posto:'fritadeira'},
+  garcom:    {n:'Garçom',           c:'Garçom',     v:15, cor:'#34A853', posto:'salao'},
+  gmesas:    {n:'Gerente de mesas', c:'Ger. mesas', v:15, cor:'#1A73E8', posto:'salao'},
+  ggeral:    {n:'Gerente geral',    c:'Ger. geral', v:20, cor:'#7B1FA2', posto:'salao'},
+  faxina:    {n:'Faxina',           c:'Faxina',     v:0,  fixo:80, cor:'#00838F', posto:'dia'},
+  blends:    {n:'Produção de blends',c:'Blends',    v:0,  un:0.75, cor:'#6D4C41', posto:'dia'},
+  socio:     {n:'Sócio na casa',    c:'Sócio',      v:0,  cor:'#9AA0A6', posto:'coringa'},
+  gcasa:     {n:'Gerente de casa',  c:'Ger. casa',  v:0,  cor:'#B31412', posto:'coringa'}
+};
+const FUN_ESCOLHA=['chapa','fritadeira','garcom','gmesas','ggeral','faxina','blends','socio'];
+const TAGS=['abertura','fechamento','mesas de dentro','mesas de fora','introdução'];
+const VIAGENS=[['2026-12-18','2027-01-08'],['2027-01-13','2027-01-21']];
+const FECHADOS={'2026-12-24':'Véspera de Natal: fechado','2026-12-31':'Réveillon: fechado'};
+const ESPECIAIS={'2026-12-25':'Natal: abre (Yuri abre)','2027-01-01':'Ano-novo: abre (Yuri abre)'};
+const NOTAS={'2027-01-09':'JP de volta','2027-01-13':'JP viaja de novo · Yuri responsável até 21/01','2027-01-22':'JP de volta'};
+// o faturamento médio fica fora daqui: esta página é pública
+const FAT={};
+const ORDEM=['jp','yuri','victor','lele','alexia','mila','noite','namorada'];
+const INFO={
+  jp:{papel:'Sócio',regras:['Fora de 18/12 a 08/01 e de 13 a 21/01']},
+  yuri:{papel:'Sócio · gerente geral com JP fora',regras:['Abre em 25/12 e 01/01','Nas segundas com o Victor de gerente geral, pode ficar na cozinha']},
+  victor:{papel:'Mesas e gerente geral · R$ 20/h em tudo',regras:['Sem deslocamento: já está na hora dele','Pediu o máximo de dias que der']},
+  lele:{papel:'Chapa · R$ 20 (salão R$ 15)',regras:['Sexta: o combinado era sair até 00:00; em 11/12 ficou até 01:00. Confirmar com ela']},
+  alexia:{papel:'Fritadeira · R$ 16 (chapa R$ 20)',regras:['Não pode de 26/12 a 02/01 nem de 24 a 31/01','Confirmou 23/12','03/01 e os dias com ? de janeiro: ela ficou de rever a agenda','Em dia de paralisação de ônibus, combinar a ida antes']},
+  mila:{papel:'Fritadeira · R$ 16 (chapa R$ 20)',regras:['Não pode às quartas: compromisso fixo','Prefere cozinha; salão só se precisar muito']},
+  noite:{papel:'Fritadeira e mesas · R$ 16 e R$ 15',regras:['Em janeiro não pode segunda nem quarta','Vem e volta com a Sol (um Uber só)','Também faz faxina e blends']},
+  namorada:{papel:'Fritadeira · R$ 16, rumo à chapa',regras:['Livre no período','Vem e volta com a Noite (um Uber só)','Também faz faxina e blends']}
+};
+const faixaDias=(a,b)=>{const r=[];for(let k=a;k<=b;k=mais(k,1))r.push(k);return r;};
+const NAO={ lele:['2026-12-24','2026-12-25','2027-01-01'], alexia:[['2026-12-26','2027-01-02'],['2027-01-24','2027-01-31']] };
+// dia da semana que a pessoa nunca pode: [dia (0 = domingo), de, até, motivo]
+const NAO_SEMANA={ mila:[[3,'2026-12-01','2027-12-31','quarta: compromisso fixo']], noite:[[1,'2027-01-01','2027-01-31','janeiro: não pode segunda'],[3,'2027-01-01','2027-01-31','janeiro: não pode quarta']] };
+const EXTRA={ alexia:['2026-12-23'] };
+// disse que podia (ou que não podia) e ficou de rever: deixa escalar, com aviso
+const CONFIRMAR={ alexia:['2027-01-03','2027-01-06','2027-01-09','2027-01-10','2027-01-14','2027-01-18','2027-01-21'] };
+const TRILHA={ jp:[], yuri:['ggeral'], victor:['gmesas','ggeral'], lele:['chapa','gmesas','ggeral'], alexia:['fritadeira','chapa'], mila:['fritadeira','chapa'], noite:['fritadeira','garcom','gmesas'], namorada:['fritadeira','chapa'] };
+
+// ================= datas =================
+const pad=n=>String(n).padStart(2,'0');
+const iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const deIso=s=>{const [a,m,d]=s.split('-').map(Number);return new Date(a,m-1,d);};
+const mais=(s,n)=>{const d=deIso(s);d.setDate(d.getDate()+n);return iso(d);};
+const br=s=>s.slice(8)+'/'+s.slice(5,7);
+const SEM=['dom','seg','ter','qua','qui','sex','sáb'];
+const reais=v=>'R$ '+Math.round(v).toLocaleString('pt-BR');
+const jpFora=k=>VIAGENS.some(([a,b])=>k>=a&&k<=b);
+const travado=k=>k<INICIO;
+function fechadoPadrao(k){ return deIso(k).getDay()===2 || !!FECHADOS[k]; }
+function tipo(k){ if(ESPECIAIS[k]) return 'esp'; const w=deIso(k).getDay(); return (w===5||w===6||w===0)?'forte':'leve'; }
+function fatEst(k){ const w=deIso(k).getDay(); return (FAT[w]||0)*(ESPECIAIS[k]?1.3:1); }
+function motivoNao(pid,k){
+  if(pid==='jp'&&jpFora(k)) return 'JP viajando';
+  if((NAO[pid]||[]).some(x=>Array.isArray(x)?k>=x[0]&&k<=x[1]:x===k)) return 'disse que não pode';
+  const w=deIso(k).getDay(), f=(NAO_SEMANA[pid]||[]).find(x=>x[0]===w&&k>=x[1]&&k<=x[2]); return f?f[3]:null;
+}
+const extra=(pid,k)=>(EXTRA[pid]||[]).includes(k);
+const confirmar=(pid,k)=>(CONFIRMAR[pid]||[]).includes(k);
+
+// ================= estado =================
+let S;
+const CFG0=()=>({tetoCom:1000,tetoSem:1500,tetoCiclo:{},uber:Object.assign({},UBER_PADRAO)});
+function completar(b){ b.cfg=Object.assign(CFG0(),b.cfg||{}); b.cfg.uber=Object.assign({},UBER_PADRAO,b.cfg.uber||{}); b.cfg.tetoCiclo=b.cfg.tetoCiclo||{};
+  Object.values(b.escala).forEach(e=>e.turnos.forEach(t=>{delete t.fx;delete t.det;delete t.desl;delete t.uber;}));
+  for(let k=INICIO;k<=FIM;k=mais(k,1)) if(!b.escala[k]) b.escala[k]={turnos:[],nota:notaPadrao(k),fechado:fechadoPadrao(k)}; return b; }
+const notaPadrao=k=>FECHADOS[k]||ESPECIAIS[k]||NOTAS[k]||(deIso(k).getDay()===2?'Fechado (terça)':'');
+function base(limpa){ const b=JSON.parse(JSON.stringify(window.__ESTADO)); if(limpa) b.escala={}; return completar(b); }
+function carregar(){ try{ const s=JSON.parse(localStorage.getItem(CHAVE)); if(s&&s.escala&&s.pessoas) return completar(s); }catch(e){} return base(); }
+function salvar(){ S.salvoEm=new Date().toISOString(); localStorage.setItem(CHAVE,JSON.stringify(S)); document.getElementById('salvoInfo').textContent='Salvo neste navegador às '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+' · para abrir em outro aparelho: Guardar na nuvem'; }
+const P=id=>S.pessoas.find(p=>p.id===id)||{id,nome:id,cor:'#999'};
+const dia=k=>S.escala[k]||(S.escala[k]={turnos:[],nota:'',fechado:fechadoPadrao(k)});
+
+// ================= custo =================
+function horas(ini,fim){ const [a,b]=ini.split(':').map(Number),[c,d]=fim.split(':').map(Number); let m=(c*60+d)-(a*60+b); if(m<=0)m+=1440; return m/60; }
+function minFim(fim){ let [h,m]=fim.split(':').map(Number); if(h<6)h+=24; return h*60+m; }
+function valorHora(t){ const p=P(t.p); if(p.socio) return 0; if(t.treino) return VALOR_TREINO; if(p.valores&&p.valores[t.f]!=null) return p.valores[t.f]; if(p.fixo!=null) return p.fixo; return (FUN[t.f]||{}).v||0; }
+const ehFechado=t=>!!(FUN[t.f]||{}).fixo||!!(FUN[t.f]||{}).un;
+function servico(t){ const f=FUN[t.f]||{}; return f.fixo?f.fixo:f.un?(+t.qtd||0)*f.un:horas(t.ini,t.fim)*valorHora(t); }
+function desl(t){ const p=P(t.p); return p.socio?0:(p.desl??IDA); }
+// Uber da volta: Noite e Sol no mesmo dia dividem um carro (conta uma vez, na Noite)
+function uber(t,k){ const p=P(t.p); if(p.socio||!p.desl||t.carona) return 0; const u=S.cfg.uber;
+  if(t.p==='noite') return +u.dupla||0; if(t.p==='namorada') return (k&&dia(k).turnos.some(x=>x.p==='noite'&&!x.carona))?0:(+u.dupla||0); return +u[t.p]||0; }
+// no mesmo dia com dois serviços (blends à tarde e a noite), a ida e a volta contam uma vez só
+function segundo(t,k){ return k&&dia(k).turnos.findIndex(x=>x.p===t.p)<dia(k).turnos.indexOf(t); }
+function custo(t,k){ if(P(t.p).socio) return 0; return servico(t)+(segundo(t,k)?0:desl(t)+uber(t,k)); }
+function custoDia(k){ const e=S.escala[k]; if(!e||e.fechado) return 0; return e.turnos.reduce((s,t)=>s+custo(t,k),0); }
+
+// ================= ciclos =================
+function ciclos(){ const out=[]; for(let q=PRIMEIRO_CICLO;q<=FIM;q=mais(q,7)){ const dias=[]; for(let i=0;i<6;i++){ const k=mais(q,i); if(k<=FIM) dias.push(k); } out.push({ini:q,dias,ter:mais(q,6)}); } return out; }
+function tetoCiclo(c){
+  if(S.cfg.tetoCiclo[c.ini]!=null) return S.cfg.tetoCiclo[c.ini];
+  let t=0; c.dias.forEach(k=>{ if(!dia(k).fechado) t+=(jpFora(k)?S.cfg.tetoSem:S.cfg.tetoCom)/6; }); return t;
+}
+function resumoCiclo(c){ let g=0,f=0,n=0,h=0; c.dias.forEach(k=>{ const e=dia(k); if(e.fechado) return; g+=custoDia(k); f+=fatEst(k); e.turnos.forEach(t=>{ if(!P(t.p).socio){n++;h+=horas(t.ini,t.fim);} }); }); return {g,f,n,h,teto:tetoCiclo(c)}; }
+
+// ================= postos =================
+function postos(k){
+  const e=dia(k), need= tipo(k)==='leve'?{chapa:1,fritadeira:1,salao:1}:{chapa:1,fritadeira:1,salao:2};
+  const tem={chapa:0,fritadeira:0,salao:0,coringa:0}, apr=[];
+  e.turnos.forEach(t=>{ if(t.treino){apr.push(t);return;} if(ehFechado(t)) return; tem[(FUN[t.f]||{}).posto||'coringa']++; });
+  const res=[]; let cor=tem.coringa;
+  for(const x of ['chapa','fritadeira','salao']){ for(let i=0;i<need[x];i++){ let ok=tem[x]>i; if(!ok&&cor>0){cor--;ok=true;} res.push({x,ok}); } }
+  return {res,apr:apr.length};
+}
+const NOME_POSTO={chapa:'chapa',fritadeira:'fritadeira',salao:'salão'};
+
+// ================= desenho =================
+function tudo(){ desenharTopo(); desenharEquipe(); desenharMinis(); desenharMeses(); desenharCiclos(); }
+
+function desenharTopo(){
+  let g=0,t=0,f=0; ciclos().forEach(c=>{ if(c.ini<INICIO) return; const r=resumoCiclo(c); g+=r.g; t+=r.teto; f+=r.f; });
+  const cls=g>t?'var(--vermelho)':(g>t*.9?'#B06000':'var(--verde)');
+  document.getElementById('totTopo').innerHTML=`<div class="t">Previsto 23/12–31/01<b style="color:${cls}">${reais(g)}</b></div><div class="t">Teto do período<b>${reais(t)}</b></div>`;
+  document.getElementById('tetoCom').value=S.cfg.tetoCom; document.getElementById('tetoSem').value=S.cfg.tetoSem; ['lele','alexia','mila','dupla'].forEach(x=>{document.getElementById('ub-'+x).value=S.cfg.uber[x];});
+}
+
+function usoPessoa(pid){
+  const por={}; let n=0,h=0,g=0;
+  Object.keys(S.escala).forEach(k=>{ if(k<INICIO||k>FIM) return; const e=S.escala[k]; if(e.fechado) return; e.turnos.forEach(t=>{ if(t.p!==pid) return; n++; h+=horas(t.ini,t.fim); g+=custo(t,k); const x=por[t.f]||(por[t.f]={n:0,tr:0}); x.n++; if(t.treino) x.tr++; }); });
+  return {n,h,g,por};
+}
+function desenharEquipe(){
+  document.getElementById('equipe').innerHTML=ORDEM.map(pid=>{
+    const p=P(pid), inf=INFO[pid]||{papel:'',regras:[]}, u=usoPessoa(pid);
+    const tri=(TRILHA[pid]||[]).map((f,i)=>{ const ap=(p.aptos||[]).includes(f)||f===p.funcao; return (i?'<span class="ms" style="font-size:14px;color:var(--sub)">arrow_forward</span>':'')+`<span class="fchip ${ap?'apto':''}" style="background:${FUN[f].cor}${ap?'':';opacity:.55'}" title="Toque para marcar ou desmarcar apto" onclick="apto('${pid}','${f}')">${ap?'✓ ':''}${FUN[f].c}${f===p.meta?' ★':''}</span>`; }).join('');
+    const nao=(NAO[pid]||[]).map(k=>`<span class="dt nao">${Array.isArray(k)?br(k[0])+' a '+br(k[1]):br(k)}</span>`).concat((NAO_SEMANA[pid]||[]).map(x=>`<span class="dt nao">${x[3]}</span>`)).join('');
+    const ext=(EXTRA[pid]||[]).map(k=>`<span class="dt sim">★ ${br(k)}</span>`).join('');
+    const por=Object.keys(u.por).map(f=>`${FUN[f]?FUN[f].c:f} ${u.por[f].n}${u.por[f].tr?` (${u.por[f].tr} treino)`:''}`).join(' · ');
+    return `<div class="pes" style="--c:${p.cor}">
+      <div class="topo"><span class="nome" style="color:${p.cor}">${p.nome}</span><span class="papel">${inf.papel}</span></div>
+      ${tri?`<div class="trilha">${tri}</div>`:''}
+      <ul>${inf.regras.map(r=>`<li>${r}</li>`).join('')}</ul>
+      ${nao?`<div class="datas"><span class="lb">Não pode:</span>${nao}</div>`:(pid==='noite'?'':'')}
+      ${ext?`<div class="datas"><span class="lb">Pode a mais:</span>${ext}</div>`:''}
+      ${(CONFIRMAR[pid]||[]).length?`<div class="datas"><span class="lb">Confirmar:</span>${CONFIRMAR[pid].map(k=>`<span class="dt" style="background:#FEF7E0;color:#B06000">? ${br(k)}</span>`).join('')}</div>`:''}
+      ${pid==='jp'?'<div class="datas"><span class="lb">Fora:</span><span class="dt nao">18/12 a 08/01</span><span class="dt nao">13 a 21/01</span></div>':''}
+      <div class="uso">${u.n?`<b>${u.n} turno${u.n>1?'s':''}</b> · ${Math.round(u.h)} h${P(pid).socio?'':' · <b>'+reais(u.g)+'</b>'}<br>${por}`:'Ainda sem turno no período'}</div>
+    </div>`;
+  }).join('');
+}
+function apto(pid,f){ const p=P(pid); if(f===p.funcao){ toast('Esta é a função atual de '+p.nome); return; } p.aptos=p.aptos||[]; const i=p.aptos.indexOf(f); if(i>=0)p.aptos.splice(i,1); else p.aptos.push(f); salvar(); desenharEquipe(); toast(p.nome+(i>=0?' deixou de estar':' está')+' apto em '+FUN[f].c); }
+
+const CORES_CICLO=['#E8F0FE','#FEF7E0'];
+function desenharMinis(){
+  const cs=ciclos(), idx={}; cs.forEach((c,i)=>c.dias.forEach(k=>idx[k]=i));
+  const meses=[[2026,11],[2027,0]];
+  document.getElementById('minis').innerHTML=meses.map(([a,m])=>{
+    const nome=new Date(a,m,1).toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+    let h=`<div class="mini"><h4>${nome[0].toUpperCase()+nome.slice(1)}</h4><div class="g">`+['D','S','T','Q','Q','S','S'].map(x=>`<div class="h">${x}</div>`).join('');
+    const pri=new Date(a,m,1).getDay(); for(let i=0;i<pri;i++) h+='<div></div>';
+    const ult=new Date(a,m+1,0).getDate();
+    for(let d=1;d<=ult;d++){ const k=iso(new Date(a,m,d)), e=S.escala[k]; const fech=e?e.fechado:fechadoPadrao(k);
+      let cls='d', st='';
+      if(fech) cls+=' fech'; else if(idx[k]!=null){ const c=cs[idx[k]], r=resumoCiclo(c); const passou=k>=INICIO&&r.g>r.teto&&r.teto>0; st=`background:${passou?'#FAD2CF':CORES_CICLO[idx[k]%2]}`; }
+      if(jpFora(k)) cls+=' fora'; if(ESPECIAIS[k]) cls+=' esp'; if(k<INICIO) cls+=' velho';
+      if(e&&!e.fechado&&e.turnos.length) cls+=' cheio';
+      h+=`<div class="${cls}" style="${st}" title="${SEM[deIso(k).getDay()]} ${br(k)}${e&&e.nota?' · '+e.nota:''}" onclick="irPara('${k}')">${d}</div>`; }
+    return h+'</div></div>';
+  }).join('');
+  document.getElementById('leg').innerHTML=`<span><i style="background:${CORES_CICLO[0]}"></i><i style="background:${CORES_CICLO[1]}"></i>ciclos (qua a seg)</span><span><i style="background:#FAD2CF"></i>ciclo acima do teto</span><span><i style="background:#E8EAED"></i>fechado</span><span><i style="outline:2px dashed #C5221F;outline-offset:-2px"></i>JP viajando</span>`;
+}
+function desenharMeses(){
+  const M=[['2026-12','Dezembro (23 a 31)'],['2027-01','Janeiro']];
+  document.getElementById('meses').innerHTML=M.map(([m,nome])=>{
+    let g=0,t=0,f=0,n=0,ab=0;
+    for(let k=INICIO;k<=FIM;k=mais(k,1)){ if(!k.startsWith(m)) continue; const e=dia(k); if(e.fechado) continue; ab++; g+=custoDia(k); f+=fatEst(k); t+=(jpFora(k)?S.cfg.tetoSem:S.cfg.tetoCom)/6; if(e.turnos.length) n++; }
+    const pc=t?Math.min(100,g/t*100):0, cor=g>t?'var(--vermelho)':(g>t*.9?'var(--amarelo)':'var(--verde)');
+    return `<div class="mesbox"><div class="l">${nome}</div><div class="n">${reais(g)}</div><div class="barra"><i style="width:${pc}%;background:${cor}"></i></div><div class="l">teto ≈ ${reais(t)}<br>${n} de ${ab} noites abertas preenchidas</div></div>`;
+  }).join('');
+}
+
+function desenharCiclos(){
+  const cs=ciclos(); let num=0;
+  document.getElementById('ciclos').innerHTML=cs.map(c=>{
+    const trava=c.ini<INICIO; if(!trava) num++;
+    const r=resumoCiclo(c), pc=r.teto?r.g/r.teto:0;
+    const cls=r.g>r.teto?'passou':(pc>.9?'quase':'ok');
+    const fora=c.dias.filter(k=>jpFora(k)&&!dia(k).fechado).length, abertos=c.dias.filter(k=>!dia(k).fechado).length;
+    const ult=c.dias[c.dias.length-1];
+    const tit=trava?`Semana atual · ${br(c.ini)} a ${br(ult)} <small>não muda (já combinada)</small>`:`Ciclo ${num} · ${br(c.ini)} a ${br(ult)} <small>${abertos} noites abertas${fora?` · ✈ JP fora em ${fora}`:''}${c.dias.some(k=>ESPECIAIS[k])?' · ★ data especial':''}</small>`;
+    const acoes=trava?'':`<div class="acoes"><button class="mini" onclick="copiarCiclo('${c.ini}')"><span class="ms">content_copy</span>Repetir o ciclo anterior</button><button class="mini perigo" onclick="limparCiclo('${c.ini}')"><span class="ms">ink_eraser</span>Limpar ciclo</button></div>`;
+    return `<section class="ciclo ${trava?'trava':''}" id="c-${c.ini}">
+      <div class="ccab"><div><div class="tit">${tit}</div>${acoes}</div>
+        <div class="cont ${cls}"><div class="v">${reais(r.g)} <small>de <span ${trava?'':`style="cursor:pointer;text-decoration:underline dotted" onclick="mudaTeto('${c.ini}')" title="Toque para mudar o teto deste ciclo"`}>${reais(r.teto)}</span></small></div>
+          <div class="barra"><i style="width:${Math.min(100,pc*100)}%;background:${cls==='ok'?'var(--verde)':cls==='quase'?'var(--amarelo)':'var(--vermelho)'}"></i></div>
+          <div class="l"><span>${r.g<=r.teto?'sobram '+reais(r.teto-r.g):'passou '+reais(r.g-r.teto)}</span><span>${r.n} turnos · ${Math.round(r.h)} h</span></div></div>
+      </div>
+      <div class="dias">${c.dias.map(k=>desenharDia(k,trava)).join('')}</div>
+    </section>`;
+  }).join('');
+}
+function desenharDia(k,trava){
+  const e=dia(k), d=deIso(k), tp=tipo(k);
+  let h=`<div class="dia ${e.fechado?'fech':''}" id="d-${k}"><div class="dcab"><span class="dd">${br(k)}</span><span class="ds">${SEM[d.getDay()]}</span>`;
+  if(!e.fechado) h+=`<span class="tag ${tp}">${tp==='esp'?'especial':tp}</span>`;
+  if(jpFora(k)) h+=`<span class="tag jp">✈ JP fora</span>`;
+  if(!trava) h+=`<button class="lock" title="${e.fechado?'Abrir este dia':'Fechar este dia'}" onclick="alternaFechado('${k}')"><span class="ms">${e.fechado?'lock':'lock_open'}</span></button>`;
+  h+='</div>';
+  if(e.nota) h+=`<div class="nota">${esc(e.nota)}</div>`;
+  if(e.fechado) return h+'</div>';
+  const po=postos(k);
+  h+=`<div class="postos">${po.res.map(x=>`<span class="posto ${x.ok?'ok':'falta'}">${x.ok?'✓':'falta'} ${NOME_POSTO[x.x]}</span>`).join('')}${po.apr?`<span class="posto ok" style="background:#F3E8FD;color:#7B1FA2">+${po.apr} aprendiz</span>`:''}</div>`;
+  e.turnos.forEach((t,i)=>{ const p=P(t.p), f=FUN[t.f]||{c:t.f,cor:'#999'}, m=motivoNao(t.p,k), cf=!m&&confirmar(t.p,k);
+    h+=`<div class="turno ${t.treino?'treino':''} ${m?'conf':''}" style="--c:${p.cor}" ${trava?'':`onclick="editar('${k}',${i})"`} title="${m?'⚠ '+m+' · ':''}${esc(t.obs||'')}">
+      <div class="a"><b style="color:${p.cor}">${p.nome}</b><span>${p.socio?'':reais(custo(t,k))}</span></div>
+      <div class="b"><span style="color:${f.cor};font-weight:500">${t.treino?'treino · ':''}${f.c}</span><span>${t.ini}–${t.fim}${t.f==='blends'?' · '+(t.qtd||0)+' un.':''}${t.carona?' · carona':uber(t,k)&&!segundo(t,k)?' · Uber':''}</span></div>
+      ${t.obs?`<div class="b"><span>${esc(t.obs)}</span></div>`:''}${m?`<div class="b" style="color:var(--vermelho)"><span>⚠ ${m}</span></div>`:''}${cf?`<div class="b" style="color:#B06000"><span>? confirmar com ${p.nome}</span></div>`:''}
+    </div>`; });
+  if(!trava){
+    h+='<div class="add">'+ORDEM.map(pid=>{ const p=P(pid), m=motivoNao(pid,k), ja=e.turnos.some(t=>t.p===pid);
+      return `<button class="av ${m?'nao':''} ${extra(pid,k)?'extra':''} ${confirmar(pid,k)?'talvez':''} ${ja?'ja':''}" style="--c:${p.cor}" title="${m?p.nome+': '+m:(ja?p.nome+' já está neste dia (toque para pôr de novo)':'Pôr '+p.nome+(extra(pid,k)?' (se ofereceu para este dia)':'')+(confirmar(pid,k)?' (confirmar com ela antes)':''))}" ${m?'':`onclick="adicionar('${k}','${pid}')"`}>${p.nome.slice(0,2)}</button>`; }).join('')+'</div>';
+  }
+  h+=`<div class="dtot">noite: <b>${reais(custoDia(k))}</b></div>`;
+  return h+'</div>';
+}
+const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ================= ações =================
+function horarioPadrao(k,pid,f){
+  const w=deIso(k).getDay(), tp=tipo(k);
+  let fim = tp==='leve'?'23:00':(w===0?'00:00':'01:00');
+  return {ini:'17:00',fim};
+}
+function funcaoPadrao(k,pid){
+  const p=P(pid);
+  if(p.socio) return (pid==='yuri'&&jpFora(k))?'ggeral':'socio';
+  const cand=[...new Set([p.funcao,...(p.aptos||[]),...(TRILHA[pid]||[]),...(pid==='victor'?['garcom']:[])])].filter(f=>FUN[f]);
+  const po=postos(k).res.filter(x=>!x.ok).map(x=>x.x);
+  return cand.filter(f=>!FUN[f].fixo&&!FUN[f].un).find(f=>po.includes(FUN[f].posto))||p.funcao||'socio';
+}
+function adicionar(k,pid){
+  const f=funcaoPadrao(k,pid), h=horarioPadrao(k,pid,f);
+  dia(k).turnos.push({p:pid,f,ini:h.ini,fim:h.fim,treino:false,carona:false,obs:''});
+  salvar(); tudo(); flash(k); toast(P(pid).nome+' · '+FUN[f].c+' · '+h.ini+'–'+h.fim+'  (toque no turno para mudar)');
+}
+function alternaFechado(k){ const e=dia(k); if(!e.fechado&&e.turnos.length&&!confirm('Fechar '+br(k)+'? Os '+e.turnos.length+' turnos deste dia saem da conta (ficam guardados se você reabrir).')) return; e.fechado=!e.fechado; salvar(); tudo(); }
+function copiarCiclo(ini){
+  const ant=mais(ini,-7); if(ant<INICIO&&ant!==PRIMEIRO_CICLO){return;}
+  const temAlgo=[0,1,2,3,4,5].some(i=>(S.escala[mais(ini,i)]||{turnos:[]}).turnos.length);
+  if(temAlgo&&!confirm('Este ciclo já tem turnos. Substituir pelo ciclo anterior?')) return;
+  let pulos=[];
+  for(let i=0;i<6;i++){ const k=mais(ini,i), ka=mais(ant,i); if(k>FIM) continue; const e=dia(k), ea=S.escala[ka]; if(e.fechado){ continue; }
+    e.turnos=[]; if(!ea||ea.fechado) continue;
+    ea.turnos.forEach(t=>{ const m=motivoNao(t.p,k); if(m){pulos.push(P(t.p).nome+' em '+br(k)); return;} let n=Object.assign({},t); if(n.p==='yuri'&&n.f==='socio'&&jpFora(k)) n.f='ggeral'; if(n.p==='yuri'&&n.f==='ggeral'&&!jpFora(k)&&jpFora(ka)) n.f='socio'; e.turnos.push(n); });
+  }
+  salvar(); tudo(); irPara(ini); toast(pulos.length?'Copiado. Ficaram de fora (não podem): '+pulos.join(', '):'Ciclo anterior repetido. Ajuste o que mudar.');
+}
+function limparCiclo(ini){ if(!confirm('Apagar todos os turnos deste ciclo?')) return; for(let i=0;i<6;i++){ const k=mais(ini,i); if(S.escala[k]) S.escala[k].turnos=[]; } salvar(); tudo(); irPara(ini); }
+function mudaTeto(ini){ const c=ciclos().find(x=>x.ini===ini), atual=Math.round(tetoCiclo(c)); const v=prompt('Teto deste ciclo em R$ (deixe vazio para voltar ao automático):',S.cfg.tetoCiclo[ini]!=null?atual:''); if(v===null) return; if(v.trim()==='') delete S.cfg.tetoCiclo[ini]; else S.cfg.tetoCiclo[ini]=Number(v.replace(/\D/g,''))||0; salvar(); tudo(); irPara(ini); }
+function mudaCfg(){ S.cfg.tetoCom=Number(document.getElementById('tetoCom').value)||0; S.cfg.tetoSem=Number(document.getElementById('tetoSem').value)||0; salvar(); tudo(); }
+function mudaUber(){ ['lele','alexia','mila','dupla'].forEach(x=>{S.cfg.uber[x]=Number(document.getElementById('ub-'+x).value)||0;}); salvar(); tudo(); }
+function irPara(k){ const el=document.getElementById('d-'+k); if(!el) return; el.closest('.ciclo').scrollIntoView({behavior:'smooth',block:'start'}); flash(k); }
+function flash(k){ const el=document.getElementById('d-'+k); if(!el) return; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+let tt; function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.classList.add('on'); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('on'),3200); }
+
+// ================= editor do turno =================
+let ED=null;
+const HORAS=(()=>{const r=[];for(let h=8;h<=26;h++)for(const m of [0,30]){ if(h===26&&m) break; r.push(pad(h%24)+':'+pad(m)); }return r;})();
+function editar(k,i){ ED={k,i,t:JSON.parse(JSON.stringify(dia(k).turnos[i]))}; desenharEd(); document.getElementById('fundo').classList.add('on'); }
+function fecharEd(){ document.getElementById('fundo').classList.remove('on'); ED=null; }
+function desenharEd(){
+  const t=ED.t, p=P(t.p), m=motivoNao(t.p,ED.k), obs=t.obs||'';
+  const sel=(v,arr)=>arr.map(x=>`<option ${x===v?'selected':''}>${x}</option>`).join('');
+  document.getElementById('modal').innerHTML=`
+    <h3><span style="width:14px;height:14px;border-radius:50%;background:${p.cor};display:inline-block"></span>${p.nome} · ${SEM[deIso(ED.k).getDay()]} ${br(ED.k)}</h3>
+    ${m?`<div class="aviso">⚠ ${m}</div>`:''}
+    <div class="lin"><label>Função</label><div class="funs">${FUN_ESCOLHA.map(f=>`<button style="--c:${FUN[f].cor}" class="${t.f===f?'sel':''}" onclick="mudaFun('${f}')">${FUN[f].c}</button>`).join('')}</div></div>
+    <div class="lin"><label>Das</label><select onchange="ED.t.ini=this.value;desenharEd()">${sel(t.ini,HORAS)}</select><label>às</label><select onchange="ED.t.fim=this.value;desenharEd()">${sel(t.fim,HORAS)}</select>
+      <span style="font-size:12px;color:var(--sub)">${horas(t.ini,t.fim).toFixed(1).replace('.',',').replace(',0','')} h</span></div>
+    ${t.f==='blends'?`<div class="lin"><label>Quantidade</label><input type="number" min="0" step="10" style="width:90px" value="${t.qtd||0}" oninput="ED.t.qtd=Number(this.value)||0;document.getElementById('prevC').innerHTML=prevTxt()"><span>blends a R$ 0,75</span></div>`:''}
+    ${p.socio||ehFechado(t)?'':`<div class="lin"><label><input type="checkbox" ${t.treino?'checked':''} onchange="ED.t.treino=this.checked;desenharEd()"> treino (R$ 10/h, aprendiz ao lado do titular)</label></div>
+    `}${p.socio||p.desl===0?'':`<div class="lin"><label><input type="checkbox" ${t.carona?'checked':''} onchange="ED.t.carona=this.checked;desenharEd()"> carona na volta (sem Uber)</label></div>`}
+    <div class="lin tags"><label>Também</label>${TAGS.map(g=>`<button class="${obs.includes(g)?'sel':''}" onclick="tag('${g}')">${g}</button>`).join('')}</div>
+    <div class="lin"><input style="flex:1" placeholder="Observação (ex.: introdução de chapa)" value="${esc(obs)}" oninput="ED.t.obs=this.value;document.getElementById('prevC').innerHTML=prevTxt()"></div>
+    <div class="prev" id="prevC">${prevTxt()}</div>
+    <div class="lin" style="justify-content:space-between;margin:0"><button class="perigo" onclick="removerT()"><span class="ms">delete</span>Tirar</button>
+      <span><button onclick="proxSemana()" title="Põe o mesmo turno no mesmo dia do próximo ciclo"><span class="ms">redo</span>+ próxima semana</button> <button class="prim" onclick="okEd()">Pronto</button></span></div>`;
+}
+function mudaFun(f){ const t=ED.t, era=ehFechado(t); t.f=f; if(ehFechado(t)){ if(!era){t.ini='13:00';t.fim='17:00';} t.treino=false; if(f==='blends'&&!t.qtd) t.qtd=100; } else if(era){ const h=horarioPadrao(ED.k,t.p,f); t.ini=h.ini; t.fim=h.fim; } desenharEd(); }
+function prevTxt(){ const t=ED.t; if(P(t.p).socio) return 'Sócio: não entra no custo.'; const h=horas(t.ini,t.fim), f=FUN[t.f], R2=v=>'R$ '+v.toFixed(2).replace('.',','), b=servico(t), d2=ED.i>dia(ED.k).turnos.findIndex(x=>x.p===t.p), u=d2?0:uber(t,ED.k), d=d2?0:desl(t); return `${f.fixo?'Faxina':f.un?(t.qtd||0)+' blends × R$ 0,75':h.toFixed(1).replace('.0','').replace('.',',')+' h × R$ '+valorHora(t)} = ${R2(b)}${d?' + ida '+R2(d):''}${u?' + Uber '+R2(u):''}${t.carona?' · volta de carona':''} = <b>${R2(b+d+u)}</b>`; }
+function tag(g){ let o=ED.t.obs||''; if(o.includes(g)) o=o.replace(g,'').replace(/^[\s,·]+|[\s,·]+$/g,'').replace(/\s*,\s*,/g,','); else o=(o?o+', ':'')+g; ED.t.obs=o; desenharEd(); }
+function okEd(){ dia(ED.k).turnos[ED.i]=ED.t; const k=ED.k; salvar(); fecharEd(); tudo(); flash(k); }
+function removerT(){ dia(ED.k).turnos.splice(ED.i,1); const k=ED.k; salvar(); fecharEd(); tudo(); flash(k); }
+function proxSemana(){ okEdSilencioso(); const k2=mais(ED.k,7); if(k2>FIM){toast('Passa de 31/01');return;} const e=dia(k2); if(e.fechado){toast(br(k2)+' está fechado');return;} const m=motivoNao(ED.t.p,k2); if(m){toast(P(ED.t.p).nome+' não pode em '+br(k2)+': '+m);return;} e.turnos.push(JSON.parse(JSON.stringify(ED.t))); salvar(); fecharEd(); tudo(); flash(k2); toast('Repetido em '+br(k2)); }
+function okEdSilencioso(){ dia(ED.k).turnos[ED.i]=JSON.parse(JSON.stringify(ED.t)); }
+document.addEventListener('keydown',e=>{ if(!ED) return; if(e.key==='Escape') fecharEd(); if(e.key==='Enter') okEd(); });
+
+// ================= arquivo =================
+function textoArquivo(){
+  const regras={viagens:VIAGENS.map(([de,ate])=>({de,ate})),especiais:Object.keys(ESPECIAIS)}, escala={};
+  Object.keys(S.escala).forEach(k=>{ const e=S.escala[k]; escala[k]=Object.assign({},e,{turnos:e.turnos.map(t=>P(t.p).socio?t:Object.assign({},t,{desl:segundo(t,k)?0:desl(t),uber:segundo(t,k)?0:uber(t,k)},ehFechado(t)?{fx:servico(t),det:FUN[t.f].n+(t.f==='blends'?' · '+(t.qtd||0):'')}:{}))}); });
+  return JSON.stringify({...S,escala,regras},null,1);
+}
+// a nuvem é o banco do sistema de atendimento (um documento só para esta tela): preencher num aparelho e abrir no outro
+const NU={key:'AIzaSyC1lO-j4HILhVBtX_O_KWAoQa8FEHZlvrI',url:'https://firestore.googleapis.com/v1/projects/seu-trem-atendimento-1/databases/(default)/documents/lojas/st1/escalas/preencher-dez-jan'};
+async function nuvem(metodo,corpo){ if(!NU.tk){ const j=await(await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key='+NU.key,{method:'POST',headers:{'Content-Type':'application/json'},body:'{"returnSecureToken":true}'})).json(); if(!j.idToken) throw Error('entrada'); NU.tk=j.idToken; }
+  const r=await fetch(NU.url,{method:metodo,headers:{Authorization:'Bearer '+NU.tk,'Content-Type':'application/json'},body:corpo}); if(r.status===404) return null; if(!r.ok) throw Error('nuvem '+r.status); const j=await r.json(); return {em:j.fields.salvoEm.stringValue,txt:j.fields.txt.stringValue}; }
+const quando=x=>new Date(x).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+async function guardarNuvem(){ try{ const n=await nuvem('GET'); if(n&&n.em!==S.nuvemEm&&!confirm('A nuvem tem outra versão, de '+quando(n.em)+', que não foi aberta aqui. Guardar esta por cima?')) return;
+    const em=new Date().toISOString(); S.nuvemEm=em; const txt=textoArquivo(); await nuvem('PATCH',JSON.stringify({fields:{salvoEm:{stringValue:em},txt:{stringValue:txt}}})); salvar(); toast('Guardado na nuvem: abra em qualquer aparelho por este link'); }catch(e){ toast('Não deu para guardar na nuvem. Aqui no aparelho está salvo.'); } }
+async function buscarNuvem(pediu){ try{ const n=await nuvem('GET'); if(!n){ if(pediu) toast('Ainda não há nada guardado na nuvem'); return; } if(!pediu&&n.em===S.nuvemEm) return;
+    if(!confirm('Abrir a escala guardada na nuvem em '+quando(n.em)+'? Ela substitui a que está neste aparelho.')) return; S=completar(JSON.parse(n.txt)); S.nuvemEm=n.em; salvar(); tudo(); toast('Escala da nuvem aberta'); }catch(e){ if(pediu) toast('Não deu para abrir da nuvem'); } }
+async function salvarArquivo(){
+  // regras: o sistema de atendimento (Equipe e loja > Atualizar pelo arquivo) usa para calcular o mesmo teto e o mesmo custo daqui
+  const txt=textoArquivo();
+  if(window.showSaveFilePicker){ try{ const h=await showSaveFilePicker({suggestedName:'escala - 23 dez a 31 jan.json',types:[{description:'Escala',accept:{'application/json':['.json']}}]}); const w=await h.createWritable(); await w.write(txt); await w.close(); toast('Arquivo salvo'); return; }catch(e){ if(e.name==='AbortError') return; } }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'})); a.download='escala - 23 dez a 31 jan.json'; a.click(); toast('Arquivo baixado');
+}
+function abrirArquivo(inp){ const f=inp.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ try{ const s=JSON.parse(r.result); if(!s.escala||!s.pessoas) throw 0; S=completar(s); salvar(); tudo(); toast('Escala aberta'); }catch(e){ alert('Arquivo inválido'); } }; r.readAsText(f); inp.value=''; }
+function recomecar(){ if(!confirm('Apagar todos os turnos de 22/12 a 31/01 e começar do zero? Tudo o que você preencheu aqui se perde (salve o arquivo antes, se quiser guardar).')) return; S=base(true); salvar(); tudo(); }
+
+S=carregar(); tudo(); buscarNuvem(false);
+</script>
+</body>
+</html>

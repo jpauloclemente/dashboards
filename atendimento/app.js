@@ -4542,7 +4542,7 @@ function telaEscalaCiclo() {
   const sems = [...new Set(ds.map(semDoDia))]; assinarFreelas(sems); const veio = sems.every(s => S.frDocs[s] !== undefined);
   return `<section class="card nt-esc"><div class="entre"><h3>${ic('groups')} Escala do ciclo</h3><span class="sub">${ddmm(ini)} a ${ddmm(ds[5])}</span></div><div class="nt-dias">${ds.map(k => {
     const l = linhasDoDia(k).filter(x => nomeFr(x)).sort((a, b) => String(a.pEnt || '').localeCompare(String(b.pEnt || ''))); const f = extraDia(k).fechado;
-    return `<div class="nt-dia ${k === hoje ? 'hoje' : ''} ${k < hoje ? 'passou' : ''}"><div class="nt-d"><b>${DIAS_DOM[diaDe(k).getDay()].slice(0, 3)}</b> ${ddmm(k)}${k === hoje ? '<i>hoje</i>' : ''}</div>${f ? '<p class="sub">Casa fechada</p>' : l.map(x => `<div class="nt-p"><b>${esc(nomeFr(x))}</b><small>${esc(ehSocioFr(x) ? 'Sócio' : fnFr(x.funcao))}${x.extra ? ' · treino' : ''}</small>${x.pEnt ? `<span>${x.pEnt}${x.pSai ? ' às ' + x.pSai : ''}</span>` : ''}</div>`).join('') || `<p class="sub">${veio ? 'Ninguém escalado' : 'Carregando…'}</p>`}</div>`; }).join('')}</div></section>`;
+    return `<div class="nt-dia ${k === hoje ? 'hoje' : ''} ${k < hoje ? 'passou' : ''}"><div class="nt-d"><b>${DIAS_DOM[diaDe(k).getDay()].slice(0, 3)}</b> ${ddmm(k)}${k === hoje ? '<i>hoje</i>' : ''}</div>${f ? '<p class="sub">Casa fechada</p>' : l.map(x => `<div class="nt-p"><b>${esc(nomeFr(x))}</b><small>${esc(x.det || (ehSocioFr(x) ? 'Sócio' : fnFr(x.funcao)))}${x.extra ? ' · treino' : ''}</small>${x.pEnt ? `<span>${x.pEnt}${x.pSai ? ' às ' + x.pSai : ''}</span>` : ''}</div>`).join('') || `<p class="sub">${veio ? 'Ninguém escalado' : 'Carregando…'}</p>`}</div>`; }).join('')}</div></section>`;
 }
 // ================= Relatórios (Gestão, v54) =================
 function telaRelatorios() {
@@ -6014,7 +6014,7 @@ const minutosFreela = (a, b) => { const x = minDe(a), y = minDe(b); if (x == nul
 const txtHoras = m => Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0');
 function contaFreela(l) {
   const min = minutosFreela(l.ent, l.sai); const veio = !!l.ent;
-  const horas = Math.round(min / 60 * l.vh * 100) / 100; const desl = veio && l.desloc !== false ? (+l.vd || 0) : 0;
+  const horas = l.fixoC != null ? (veio && l.sai ? +l.fixoC || 0 : 0) : Math.round(min / 60 * l.vh * 100) / 100; const desl = veio && l.desloc !== false ? (+l.vd || 0) : 0;
   return { min, horas, desl, total: Math.round((horas + desl) * 100) / 100, prev: minutosFreela(l.pEnt, l.pSai), aberto: veio && !l.sai };
 }
 // v34 (JP, 04/12/2026): a grade da semana virou o calendário do mês, no estilo da folhinha (domingo a sábado, domingos
@@ -6039,7 +6039,8 @@ function novaLinhaFr(c, funcao, dia, nome, extra) {
 // v51: sócio não custa; quem tem valor próprio combinado (vhC, vdC, do arquivo da escala) segue o dele
 const valFr = l => { if (l.socio || l.funcao === 'socio') return { vh: 0, vd: 0 }; if (l.ent) return { vh: +l.vh || 0, vd: +l.vd || 0 }; const v = freelaValores(); return { vh: l.vhC != null ? +l.vhC : l.extra ? v.treino : (v[l.funcao] || v.outro), vd: l.vdC != null ? +l.vdC : v.desloc }; };
 const semDoDiaFr = dia => (((S.frDocs[semDoDia(dia)] || {}).semFreela) || {})[dia] || {};
-const prevFreela = l => { const p = minutosFreela(l.pEnt, l.pSai); const x = valFr(l); return p ? Math.round(p / 60 * x.vh * 100) / 100 + (l.desloc !== false ? x.vd : 0) : 0; };
+// v55: fixoC = valor fechado do serviço (faxina, produção de blends), sem conta de horas; det = o que a equipe lê na escala
+const prevFreela = l => { const p = minutosFreela(l.pEnt, l.pSai); const x = valFr(l); if (l.fixoC != null && !l.socio) return (+l.fixoC || 0) + (l.desloc !== false ? x.vd : 0); return p ? Math.round(p / 60 * x.vh * 100) / 100 + (l.desloc !== false ? x.vd : 0) : 0; };
 // o que a noite custa: o real de quem já chegou, o previsto (combinado) de quem ainda não chegou
 const somaNoite = ls => ls.reduce((a, l) => { const k = contaFreela(l); if (l.ent) a.real += k.total; else a.prev += prevFreela(l); return a; }, { real: 0, prev: 0 });
 
@@ -6160,7 +6161,7 @@ function linhaFr(l, sem) {
     <div class="fr-l2"><span class="fr-rot">Real</span>${l.ent ? `<input class="inp" type="time" value="${esc(l.ent)}" data-ch="frCampo" ${at} data-k="ent">` : `<button class="bt verde" data-a="frMarca" ${at} data-c="ent">${ic('login')} Chegou</button>`}
     ${l.ent ? `<span class="fr-rot">às</span>` + (l.sai ? `<input class="inp" type="time" value="${esc(l.sai)}" data-ch="frCampo" ${at} data-k="sai">` : `<button class="bt" data-a="frMarca" ${at} data-c="sai">${ic('logout')} Saiu</button>`) : ''}</div>
     <div class="fr-l3"><label class="fr-ck"><input type="checkbox" ${l.desloc !== false ? 'checked' : ''} data-ch="frCheck" ${at} data-k="desloc"> Deslocamento</label><label class="fr-ck"><input type="checkbox" ${l.refeicao !== false ? 'checked' : ''} data-ch="frCheck" ${at} data-k="refeicao"> Refeição</label>${ehSocioFr(l) ? '' : `<label class="fr-ck" title="Uber da volta pago pela casa: entra no custo da semana, não no que se paga à pessoa"><input type="checkbox" ${l.uber ? 'checked' : ''} data-ch="frUber" ${at}> Uber da casa${l.uber ? ' ' + R(l.uber) : ''}</label>`}
-    <span class="fr-conta">${ehSocioFr(l) ? 'sócio: não entra no custo' : l.ent ? (k.aberto ? `trabalhando desde ${esc(l.ent)}` : `${txtHoras(k.min)} × ${R(l.vh)}${k.desl ? ' + ' + R(k.desl) : ''} = <b>${R(k.total)}</b>`) : (k.prev ? `combinado ${txtHoras(k.prev)} ≈ <b>${R(prevFreela(l))}</b>` : `${esc(fn)} · ${R(valFr(l).vh)}/h`)}</span></div>${l.obs ? `<div class="sub fr-obs">${ic('sticky_note_2')} ${esc(l.obs)}</div>` : ''}${l.extra ? `
+    <span class="fr-conta">${ehSocioFr(l) ? 'sócio: não entra no custo' : l.ent ? (k.aberto ? `trabalhando desde ${esc(l.ent)}` : `${l.fixoC != null ? 'valor fechado ' + R(k.horas) : txtHoras(k.min) + ' × ' + R(l.vh)}${k.desl ? ' + ' + R(k.desl) : ''} = <b>${R(k.total)}</b>`) : (l.fixoC != null ? `${esc(l.det || fn)} · valor fechado <b>${R(prevFreela(l))}</b>` : k.prev ? `combinado ${txtHoras(k.prev)} ≈ <b>${R(prevFreela(l))}</b>` : `${esc(fn)} · ${R(valFr(l).vh)}/h`)}</span></div>${l.obs ? `<div class="sub fr-obs">${ic('sticky_note_2')} ${esc(l.obs)}</div>` : ''}${l.extra ? `
     <button class="bt fr-nota-bt ${l.nota ? 'tem' : ''}" data-a="frNotaAbrir" data-id="${l.id}" aria-expanded="${!!notaAb}">${ic(notaAb ? 'expand_less' : 'edit_note')} Expectativas e análise${l.nota && !notaAb ? ' · escrito' : ''}</button>
     ${notaAb ? `<textarea id="${notaK}" class="inp fr-nota" rows="5" data-f="${notaK}" data-ch="frNota" ${at} placeholder="No começo da noite: o que espero desta pessoa (o que vai treinar, o que observar).&#10;No fim: a análise da noite (como foi, se volta, em que função).">${esc(notaV)}</textarea><div class="sub fr-nota-s">Guarda sozinho quando sai da caixa.</div>` : ''}` : ''}</div>`;
 }
@@ -6401,8 +6402,9 @@ function escLerArquivo(txt) {
       const socio = !!p.socio; const fx = (p.valores || {})[tn.f] != null ? +p.valores[tn.f] : p.fixo != null ? +p.fixo : null;
       const ub = (rg.uber || {})[tn.p]; const fimMin = minDe(pSai) < 360 ? minDe(pSai) + 1440 : minDe(pSai);
       itens.push({ dia, nome: String(p.nome || '').trim(), funcao: socio && tn.f === 'socio' ? 'socio' : ESC_FN[tn.f] || 'outro', pEnt, pSai, extra: !socio && !!tn.treino, socio,
-        vhC: socio || tn.treino ? null : fx != null ? fx : tn.f === 'gcasa' ? 0 : null, vdC: socio ? null : p.desl === 0 ? 0 : tn.carona ? 10 : p.desl != null ? +p.desl : null,
-        uber: !socio && ub && fimMin > (ub.apos || 1410) ? +ub.v || 0 : 0, obs: String(tn.obs || '').trim().slice(0, 200) });
+        vhC: socio || tn.treino ? null : fx != null ? fx : tn.f === 'gcasa' ? 0 : null, fixoC: !socio && tn.fx != null ? +tn.fx || 0 : null, det: String(tn.det || '').trim().slice(0, 60),
+        vdC: socio ? null : tn.desl != null ? +tn.desl || 0 : p.desl === 0 ? 0 : tn.carona ? 10 : p.desl != null ? +p.desl : null,
+        uber: socio ? 0 : tn.uber != null ? +tn.uber || 0 : ub && fimMin > (ub.apos || 1410) ? +ub.v || 0 : 0, obs: String(tn.obs || '').trim().slice(0, 200) });
     });
   });
   const c = j.cfg || null; const num = v => +v > 0 ? +v : 0;
@@ -6419,7 +6421,7 @@ function escJuntar(c, itens, dias) {
     else { if (l.ent) { usados.add(l.id); return; } if (['funcao', 'pEnt', 'pSai'].some(k => l[k] !== it[k]) || !l.extra !== !it.extra) mudou++; }
     usados.add(l.id); if (l.ent) return;
     Object.assign(l, { nome: nomeFr(l) || it.nome, funcao: it.funcao, pEnt: it.pEnt, pSai: it.pSai, arq: true }); if (it.extra) { l.extra = true; l.nota = l.nota || ''; } else delete l.extra;
-    poe(l, 'socio', it.socio || null); poe(l, 'vhC', it.vhC); if (it.vdC == null) delete l.vdC; else l.vdC = it.vdC; poe(l, 'uber', it.uber); poe(l, 'obs', it.obs);
+    poe(l, 'socio', it.socio || null); poe(l, 'vhC', it.vhC); if (it.vdC == null) delete l.vdC; else l.vdC = it.vdC; poe(l, 'uber', it.uber); poe(l, 'obs', it.obs); poe(l, 'det', it.det); if (it.fixoC == null) delete l.fixoC; else l.fixoC = it.fixoC;
   });
   const ds = Object.keys(dias); const n0 = c.linhas.length; c.linhas = c.linhas.filter(l => !(l.arq && !l.ent && ds.includes(l.dia) && !usados.has(l.id))); saiu = n0 - c.linhas.length;
   c.dias = Object.assign({}, c.dias || {}); ds.forEach(d => { const x = dias[d]; if (x.fechado || x.nota) c.dias[d] = x; else delete c.dias[d]; });
