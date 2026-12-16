@@ -11,7 +11,7 @@ const SEMANA = {
     mila:   { nome: 'Mila', cor: '#C2185B' },
     sol:    { nome: 'Sol', cor: '#1E8E3E' },
     noite:  { nome: 'Noite', cor: '#00796B' },
-    victor: { nome: 'Victor', cor: '#1A73E8', hora: 20, semDesl: true }
+    victor: { nome: 'Victor', cor: '#1A73E8', hora: 20, semDesl: true, nota: 'Recebe R$ 20 por hora no salão porque não recebe deslocamento, nem na ida nem na volta.' }
   },
   funcoes: {
     chapa:      { n: 'Chapa', hora: 20, ic: 'outdoor_grill', sis: 'chapa', faz: ['Fazer os hambúrgueres em levas de 5 a 10', 'Preparar as massas de quesadilla e os cogumelos', 'Puxar o ritmo da cozinha e tocar o sino quando o prato sair'], mat: ['l-chapa1', 'l-chapa2', 'r-chapa'] },
@@ -32,15 +32,14 @@ const SEMANA = {
     { d: '2026-12-18', tema: 'Casa cheia', ic: 'local_fire_department', turnos: [
       { p: 'lele', f: 'chapa', ini: '17:00', fim: '00:00', fech: true }, { p: 'alexia', f: 'fritadeira', ini: '17:00', fim: '00:00', fech: true },
       { p: 'victor', f: 'mesas', ini: '17:00', fim: '00:00', fech: true }, { p: 'yuri', f: 'ggeral' }] },
-    { d: '2026-12-19', tema: 'Casa cheia e treino', ic: 'school', turnos: [
+    { d: '2026-12-19', tema: 'Casa cheia', ic: 'local_fire_department', turnos: [
       { p: 'lele', f: 'chapa', ini: '17:00', fim: '00:00', fech: true }, { p: 'mila', f: 'fritadeira', ini: '17:00', fim: '00:00', fech: true },
-      { p: 'sol', f: 'mesas', det: 'mesas de dentro', ini: '17:00', fim: '00:00', fech: true, treino: true },
-      { p: 'noite', f: 'mesas', det: 'mesas de fora', ini: '17:00', fim: '00:00', fech: true, treino: true, conf: 'Presença a confirmar com a Noite.' }, { p: 'yuri', f: 'ggeral' }] },
+      { p: 'victor', f: 'mesas', ini: '17:00', fim: '00:00', fech: true }, { p: 'yuri', f: 'ggeral' }] },
     { d: '2026-12-20', tema: 'Casa cheia', ic: 'local_fire_department', turnos: [
       { p: 'lele', f: 'chapa', ini: '17:00', fim: '23:00', fech: true }, { p: 'sol', f: 'fritadeira', ini: '17:00', fim: '23:00', fech: true },
       { p: 'noite', f: 'mesas', ini: '17:00', fim: '23:00', fech: true }, { p: 'yuri', f: 'ggeral' }] },
     { d: '2026-12-21', tema: 'Noite leve', ic: 'nights_stay', turnos: [
-      { p: 'victor', f: 'ggeral', ini: '17:00', fim: '23:00', fech: true }, { p: 'yuri', f: 'cozinha' }] }
+      { p: 'victor', f: 'ggeral', ini: '17:00', fim: '00:00' }, { p: 'yuri', f: 'cozinha', agf: '00:00' }] }
   ],
   materiais: {
     'l-geral':  { t: 'Gerente geral', tipo: 'Lâmina A3', g: 'Gerente geral', a: 'lamina-gerente-geral.pdf' },
