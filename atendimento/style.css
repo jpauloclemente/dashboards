@@ -1991,3 +1991,58 @@ html.teclado .frituras,html.teclado .nav-inf{display:none}
 html.teclado #toast{bottom:auto;top:calc(var(--vvt,0px) + var(--vvh,100vh) - 12px);transform:translate(-50%,-100%)}
 /* celular deitado: os botões do alto só com ícone e número, para caber tudo */
 @media (max-height:520px) and (orientation:landscape){body.tv-ajusta .tv-topo .bt-tv{font-size:0;gap:0;padding:4px 10px;min-height:34px}body.tv-ajusta .tv-topo .bt-tv .ms{font-size:20px}body.tv-ajusta .tv-topo .bt-tv b,body.tv-ajusta .tv-topo .bt-tv .badge{font-size:15px;margin-left:4px}}
+
+/* ===== v53 · o app do Seu Trem: as duas caixas (Operação e Gestão) e as áreas da Gestão (16/12/2026) ===== */
+.portal{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 16px calc(24px + env(safe-area-inset-bottom));text-align:center}
+.pt-logo{width:84px;height:84px;border-radius:22px;margin-bottom:14px}
+.portal h1{margin:0 0 2px}
+.pt-duas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px;width:100%;max-width:720px;margin-top:22px}
+.pt-cx{--c:var(--verde);border:1px solid var(--borda);background:var(--sup);border-radius:20px;padding:24px 20px;display:flex;flex-direction:column;align-items:center;gap:8px;cursor:pointer;box-shadow:var(--sombra);border-top:6px solid var(--c)}
+.pt-cx.gestao{--c:var(--azul)}
+.pt-cx b{font-size:24px;font-weight:500}
+.pt-cx .pt-s{color:var(--txt2);font-size:14px;line-height:1.4}
+.pt-cx .pt-pe{margin-top:auto;padding-top:8px;color:var(--c);font-weight:500;font-size:14px;display:flex;align-items:center;gap:6px}
+.pt-cx .pt-pe .ms{font-size:18px}
+.pt-ic{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;color:#fff;background:var(--c,var(--azul))}
+.pt-ic .ms{font-size:34px}
+.pt-mais{margin-top:22px;justify-content:center}
+.marca-bt{border:0;background:none;padding:0;cursor:pointer;font:inherit}
+.ml-grupo{font-size:12px;font-weight:500;color:var(--txt2);padding:14px 14px 4px}
+.topo.ge .aba-atual{flex:0 1 auto}
+.topo.ge{border-bottom:2px solid var(--azul)}
+.ge-ini h1{margin-bottom:4px}
+.ge-g{color:var(--c);margin:22px 0 10px}
+.ge-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:12px}
+.ge-cx{display:flex;align-items:center;gap:14px;text-align:left;border:1px solid var(--borda);background:var(--sup);border-radius:14px;padding:14px;cursor:pointer;min-width:0}
+.ge-ic{flex:none;width:46px;height:46px;border-radius:12px;display:grid;place-items:center;background:var(--c);color:#fff}
+.ge-ic.g{width:56px;height:56px}.ge-ic.g .ms{font-size:30px}
+.ge-t{min-width:0;display:flex;flex-direction:column;gap:2px}
+.ge-t b{font-weight:500;font-size:16px;overflow-wrap:anywhere}
+.ge-t small{color:var(--txt2);font-size:13px;line-height:1.3}
+.ge-t em{font-style:normal;font-size:12px;color:var(--c);font-weight:500}
+@media(hover:hover){.ge-cx:hover,.ge-mat:not(.falta):hover,.pt-cx:hover{background:#f6fafe}}
+.ge-cx:focus-visible,.pt-cx:focus-visible,.ge-mat:focus-visible,.ge-mais:focus-visible{outline:3px solid var(--azul);outline-offset:2px}
+.ge-topo{display:flex;gap:16px;align-items:center;margin-bottom:12px}
+.ge-topo h2{margin:0 0 4px}.ge-topo p{margin:0;line-height:1.45}
+.ge-nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:12px;margin-bottom:12px}
+.ge-nums .card{display:flex;flex-direction:column;gap:2px}
+.ge-nums b{font-size:24px;font-weight:500}.ge-nums small{color:var(--txt2);font-size:12px}
+.ge-blocos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px;align-items:start;margin-bottom:12px}
+.ge-blocos h3,.ge-jor h3{margin-bottom:8px;display:flex;align-items:center;gap:8px}
+.ge-blocos p{margin:0 0 8px;line-height:1.45}
+.ge-passos{background:var(--azul-cl);border-color:transparent}
+.ge-l{margin:0;padding-left:20px;line-height:1.45}.ge-l li{margin-bottom:6px;overflow-wrap:anywhere}
+.ge-mats{display:grid;gap:8px}
+.ge-mat{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid var(--borda);background:var(--sup);border-radius:12px;padding:10px 14px;cursor:pointer;min-height:52px}
+.ge-mat>.ms:first-child{color:var(--vermelho)}.ge-mat>.ms:last-child{color:var(--azul)}
+.ge-mat span:not(.ms){flex:1;min-width:0;display:flex;flex-direction:column}
+.ge-mat b{font-weight:500;overflow-wrap:anywhere}.ge-mat small{color:var(--txt2);font-size:12px}
+.ge-mat.falta{cursor:default;border-style:dashed;color:var(--txt2)}.ge-mat.falta>.ms:first-child{color:var(--txt2)}
+.ge-ciclo{margin:0 0 8px;padding-left:22px;line-height:1.6}
+.ge-jor{border-left:5px solid var(--c);margin-bottom:10px}.ge-jor p{margin:0 0 8px}
+.ge-mais{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:var(--azul-cl);color:var(--azul-esc);border-radius:12px;padding:12px 14px;cursor:pointer;margin-bottom:14px}
+.ge-mais span:not(.ms){flex:1;min-width:0;display:flex;flex-direction:column}.ge-mais small{color:var(--txt)}
+#quadro-fin{position:fixed;left:0;right:0;bottom:0;z-index:10;background:#fff;padding-bottom:env(safe-area-inset-bottom)}
+#quadro-fin iframe{width:100%;height:100%;border:0;display:block}
+@media(max-width:600px){.topo.ge{gap:6px;padding:10px}.topo.ge .longo{display:none}.pt-cx{padding:18px 16px}.pt-cx b{font-size:21px}}
+.topo.ge{flex-wrap:nowrap}.topo.ge .bt{flex:none}.topo.ge .esp{flex:1 1 0}.topo.ge .aba-atual{min-width:0}

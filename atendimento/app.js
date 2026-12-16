@@ -633,6 +633,7 @@ function tique() {
 }
 const DEPOIS = [];
 function posPintura() {
+  quadroFin(); // v53: o painel financeiro da Gestão (17-z)
   if (VIEW === 'cozinha' || (VIEW === 'base' && S.ui.aba === 'cozinha')) ligarArrastar();
   ajustarTV();
   document.querySelectorAll('[data-qr]').forEach(el => { if (el.dataset.feito === el.dataset.qr) return; el.innerHTML = ''; desenharQR(el, el.dataset.qr); el.dataset.feito = el.dataset.qr; });
@@ -5668,7 +5669,7 @@ function telaEquipe() {
     ${campo('WhatsApp da casa', 'lWa', '31 9…', 'tel')}${campo('Endereço de retirada (Uber Flash)', 'lEnd', '')}${campo('Chave PIX', 'lPix', '')}${campo('Nome no PIX', 'lPixNome', '')}${campo('Cidade do PIX', 'lPixCid', '')}
     ${campo('InfiniteTag', 'lTag', 'seutrem')}${campo('Número de mesas', 'lMesas', '14', 'numeric')}${campo('Bebida com o prato entra em (min)', 'lMin', '15', 'numeric')}
     <button class="bt pri" data-a="salvarLoja">${ic('save')} Salvar</button>
-    <p class="sub" style="margin-top:12px">Dados: ${DB.modo === 'nuvem' ? 'nuvem (Firebase)' : 'modo local (ensaio)'} · loja ${esc(LOJA)}</p></div>` : avisoGestor('Dados da loja (WhatsApp, PIX, mesas)')}</div>${telaFreelas()}`;
+    <p class="sub" style="margin-top:12px">Dados: ${DB.modo === 'nuvem' ? 'nuvem (Firebase)' : 'modo local (ensaio)'} · loja ${esc(LOJA)}</p></div>` : avisoGestor('Dados da loja (WhatsApp, PIX, mesas)')}</div>`; // v53: as freelas moram em Gestão > Funcionários
 }
 // JP assume o papel de gestor com o próprio código (só aparece enquanto não há gestor e só para ele)
 A.assumirGestor = () => pedirPIN('Assumir sócio gestor do sistema', SOCIOS, async p => {
@@ -8406,167 +8407,72 @@ async function relatorioParaFiscal(de, ate) {
 const TELAS = {};
 TELAS.lista = telaListaPronta;
 TELAS.escala = telaEscala; // v51: a escala de cada pessoa, pelo link
-TELAS.inicio = () => `<div class="pag-estreita" style="padding-top:40px"><div class="card plano"><h1>${esc(NOME_CURTO)}</h1><p class="sub">Sistema de atendimento</p>
-  <div class="grade" style="margin-top:16px"><a class="bt pri grande" href="?v=base">${ic('desktop_windows')} Plataforma base</a><a class="bt grande" href="?v=cozinha">${ic('tv')} Painel da cozinha</a>
-  <a class="bt grande" href="?v=pedido">${ic('shopping_bag')} Página de pedido (cliente)</a></div>
-  <p class="sub" style="margin-top:16px">O app do garçom abre pelo link da noite, que a base gera.</p></div></div>`;
+TELAS.inicio = () => telaPortal(); // v53: as duas caixas, Operação e Gestão
 
 // ================= jornada da noite (v20, JP 26/11/2026; v43, JP 10/12/2026: trilha viva) =================
-// Tela 1 da base: a noite em 5 etapas que recomeçam no dia seguinte (o mesmo desenho de ciclo dos fluxos de trabalho).
-// Cada passo se marca com um toque (fica o nome e a hora, para todos verem) e traz o atalho do que precisa abrir.
-// v43: cada etapa diz o porquê; o alto da tela mostra o próximo passo e o dia em números (projeção de hoje, mesas,
-// pedidos, compras); o sistema confirma sozinho o que ele consegue ver (noite do dia, mesas fechadas, nenhuma venda de
-// outro dia, compras pegas), mas quem marca é a equipe (R1). Na terça, a rotina da projeção e compras aparece no fim.
-// As marcações moram em jornada/<noite>.
+// A noite em 5 etapas que recomeçam no dia seguinte (o mesmo desenho de ciclo dos fluxos de trabalho).
 const JORNADA = [
   { ic: 'power_settings_new', cor: '#1a73e8', t: 'Ligar a casa', s: 'o sistema acordado antes do primeiro cliente', pq: 'Uma noite nova por dia comercial: é ela que separa o relatório, o caixa e a projeção de cada dia.', itens: [
     ['base', 'Chegar e abrir a base no computador'],
-    ['noite', 'Iniciar a noite de hoje (link novo dos garçons, TV limpa)', { a: 'novaNoite', rot: 'Nova noite' }],
+    ['noite', 'Iniciar a noite de hoje (link novo dos garçons, TV limpa)'],
     ['versao', 'Todos os aparelhos na versão do dia: se aparecer "Saiu uma versão nova", tocar Atualizar'],
-    ['coz', 'Abrir o painel da cozinha no computador e no celular da cozinha', { link: 'cozinha', rot: 'Painel da cozinha' }],
-    ['garcom', 'Abrir o painel do garçom nos celulares e cadastrar os garçons e freelas do dia', { aba: 'noite', rot: 'Link e QR' }],
-    ['wabiz', 'Deixar o computador logado no WhatsApp Business da casa (31 99309-6150): a conta e o delivery saem dele', { link: 'https://web.whatsapp.com', rot: 'WhatsApp Web' }],
-    ['ifood', 'Abrir o gestor do iFood no computador', { link: 'https://gestordepedidos.ifood.com.br', rot: 'iFood' }],
-    ['pixwa', 'Conferir a chave PIX e o WhatsApp da casa em Equipe e loja', { aba: 'equipe', rot: 'Equipe e loja' }]] },
+    ['coz', 'Abrir o painel da cozinha no computador e no celular da cozinha'],
+    ['garcom', 'Abrir o painel do garçom nos celulares e cadastrar os garçons e freelas do dia'],
+    ['wabiz', 'Deixar o computador logado no WhatsApp Business da casa (31 99309-6150): a conta e o delivery saem dele'],
+    ['ifood', 'Abrir o gestor do iFood no computador'],
+    ['pixwa', 'Conferir a chave PIX e o WhatsApp da casa em Equipe e loja']] },
   { ic: 'storefront', cor: '#188038', t: 'Preparar o salão', s: 'o que se toca com a mão', pq: 'O material físico pronto deixa a equipe livre para atender: ninguém procura prancheta com cliente esperando.', itens: [
     ['prRua', 'Prancheta das mesas da rua'], ['prDentro', 'Prancheta das mesas de dentro'], ['prDeliv', 'Prancheta do controle do delivery'],
     ['prCoz', 'Pranchetas da chapa e da fritura (em breve, tablets ligados à tela de preparo)'],
     ['plaq', 'Plaquinha com o QR da conta em todas as mesas'],
     ['maq', 'Maquininha carregada'], ['troco', 'Troco no caixa'],
-    ['compras', 'Compras do dia conferidas: o que não tinha está avisado na lista', { aba: 'projecao', rot: 'Compras' }]] },
+    ['compras', 'Compras do dia conferidas: o que não tinha está avisado na lista']] },
   { ic: 'science', cor: '#9334e6', t: 'Produzir no tamanho certo', s: 'a projeção diz quanto, o teste diz que funciona', pq: 'Preparar pela média das últimas semanas (+15%) é o que faz sobrar pouco e não faltar.', itens: [
-    ['proj', 'Conferir a projeção de hoje e preparar a soja e o grão de bico', { aba: 'projecao', rot: 'Projeção' }],
-    ['teste', 'Modo de teste: abrir 3 mesas e ver todas as telas funcionando (garçom, cozinha, bebidas)', { a: 'modoTeste', rot: 'Modo de teste' }],
+    ['proj', 'Conferir a projeção de hoje e preparar a soja e o grão de bico'],
+    ['teste', 'Modo de teste: abrir 3 mesas e ver todas as telas funcionando (garçom, cozinha, bebidas)'],
     ['som', 'Som do bip ligado e tela sempre acesa na TV da cozinha'],
     ['abertura', 'Abertura do front ou do back, conforme a função do dia: conferir o material físico e executar']] },
   { ic: 'room_service', cor: '#e8710a', t: 'Servir e registrar', s: 'nada se produz nem se cobra fora do sistema', pq: 'Tudo o que sai, sai pela tela: assim o relatório da noite serve para as notas, o caixa e o ranking.', itens: [
-    ['leva', 'Cozinha na ordem da tela: ADICIONAR o que chega, marcar item a item e espiar a Próxima leva (o que ainda não coube na TV)', { aba: 'cozinha', rot: 'Cozinha' }],
-    ['segurar', 'Drink agora, comida depois: "segurar" no prato e "Liberar agora" quando a mesa pedir', { aba: 'mesas', rot: 'Mesas' }],
+    ['leva', 'Cozinha na ordem da tela: ADICIONAR o que chega, marcar item a item e espiar a Próxima leva (o que ainda não coube na TV)'],
+    ['segurar', 'Drink agora, comida depois: "segurar" no prato e "Liberar agora" quando a mesa pedir'],
     ['pixfoto', 'Todo PIX da mesa com a foto do comprovante (botão embaixo do QR)'],
     ['divide', 'Conta dividida pelo Receber: a parte da vez já vem pronta; duas formas, cada uma com o seu valor'],
-    ['consumo', 'Consumo interno e perdas sempre em dia (prancheta ou na hora, quando alguém avisar)', { ci: 1, rot: 'Consumo interno' }]] },
+    ['consumo', 'Consumo interno e perdas sempre em dia (prancheta ou na hora, quando alguém avisar)']] },
   { ic: 'dark_mode', cor: '#202124', t: 'Fechar e aprender', s: 'o fechamento de hoje é a projeção de amanhã', pq: 'Cada noite fechada vira o ranking do dia, e é dele que sai quanto preparar na próxima semana.', itens: [
     ['mesas', 'Todas as mesas e comandas fechadas'],
     ['virar', 'Nenhuma venda de outro dia nesta noite (sem o aviso "Vire a noite")'],
-    ['relat', 'Ler o relatório e o resumo da noite (IA)', { aba: 'noite', rot: 'Relatório' }],
-    ['caixa', 'Fechar o caixa: PIX no extrato, maquininha e dinheiro de cada garçom', { aba: 'noite', rot: 'Conferência' }],
+    ['relat', 'Ler o relatório e o resumo da noite (IA)'],
+    ['caixa', 'Fechar o caixa: PIX no extrato, maquininha e dinheiro de cada garçom'],
     ['notas', 'Lançar as notas e exportar a conversa do fiscal para o fechamento'],
     ['areas', 'Conferir o fechamento das áreas (material físico) e executar'],
     ['carregar', 'Celulares e maquininha para carregar'],
     ['fim', 'Encerrar o expediente']] }
 ];
-let jorOff = null, jorNoite = null; S.jornada = null;
-function assinarJornada(id) { if (jorNoite === id) return; jorNoite = id; if (jorOff) jorOff(); S.jornada = null; jorOff = DB.listenDoc('jornada', id, d => { S.jornada = d; renderDados(); }); }
-function jorMesasAbertas() { return Object.values(S.mesas).filter(m => !m.vinculo && !m.grupo).length + Object.values(S.mesas).filter(m => m.grupo).length; }
-function jorListaHoje() { const d = pcDoc(diaComercial(agora())); return d ? pcTotais(d) : null; }
-// a projeção de hoje, calculada uma vez por mudança dos dados (o ranking, a ficha e o calendário)
-let jorPjMemo = { k: null, v: null };
-function jorProjHoje() {
-  if (S.rank === undefined) return null;
-  const hoje = diaComercial(agora()); const k = [S.rank, FICHA_DB, typeof PJ_CAL === 'undefined' ? 0 : PJ_CAL, hoje];
-  if (jorPjMemo.k && jorPjMemo.k.every((x, i) => x === k[i])) return jorPjMemo.v;
-  let v = null; try { const pj = pjProjetar(); const d = pj.dias.find(x => x.dia === hoje); v = d ? { fechado: d.fechado, soja: pjPrep(d.med.soja), gb: pjPrep(d.med.gb), fator: d.fator, usados: d.usados.length } : { foraDoCiclo: true }; } catch (e) { console.warn('jornada/projeção', e); }
-  jorPjMemo = { k, v }; return v;
+// v53 (JP, 16/12/2026): a Jornada deixou de ser uma lista para marcar e virou um padrão da casa, em Gestão > Fluxos de trabalho.
+// Aqui fica só a leitura: as 5 etapas, o porquê de cada uma e os passos.
+function textoJornada() {
+  return JORNADA.map((e, i) => `<div class="card ge-jor" style="--c:${e.cor}"><h3>${ic(e.ic)} ${i + 1} · ${esc(e.t)}</h3><p class="sub">${esc(e.s)}</p><p>${esc(e.pq)}</p><ul class="ge-l">${e.itens.map(x => `<li>${esc(x[1])}</li>`).join('')}</ul></div>`).join('');
 }
-// o que o sistema consegue confirmar sozinho: true (visto), false (ainda não) ou null (só a equipe sabe)
-function autoJornada(k) {
-  const n = cfg().noite || {}; const hoje = diaComercial(agora());
-  if (k === 'noite') return noiteAberta() && diaDaNoite(n) >= hoje;
-  if (k === 'mesas') return noiteAberta() ? jorMesasAbertas() === 0 : null;
-  if (k === 'virar') { if (!noiteAberta()) return null; const dn = diaDaNoite(n); return !vendasPorDiaAberta().some(([d]) => d > dn); }
-  if (k === 'compras') { const t = jorListaHoje(); return t && t.itens ? t.pegos === t.itens : null; }
-  return null;
-}
-function dicaJornada(k) {
-  const n = cfg().noite || {};
-  if (k === 'noite') return n.inicio ? 'noite atual: ' + dataBR(n.inicio) + ' às ' + hora(n.inicio) : 'nenhuma noite aberta';
-  if (k === 'mesas') { const ab = jorMesasAbertas(); return ab ? ab + ' aberta(s) agora' : 'nenhuma aberta'; }
-  if (k === 'consumo') { const c = consumoValidos().length; return c ? c + ' lançamento(s) nesta noite' : ''; }
-  if (k === 'leva') { const nl = levaAtual(filaDe('cozinha')).length; return nl ? nl + ' pedido(s) em produção agora' : ''; }
-  if (k === 'garcom') return (cfg().pessoas || []).filter(p => p.papel === 'garcom').length + ' gerente(s) de mesas na equipe';
-  if (k === 'compras') { const t = jorListaHoje(); return t ? `${t.pegos} de ${t.itens} itens pegos na lista de hoje` : 'sem lista para hoje'; }
-  if (k === 'proj') { const p = jorProjHoje(); if (!p) return ''; if (p.foraDoCiclo) return 'hoje está fora do ciclo de quarta a segunda'; if (p.fechado) return 'a casa fecha hoje: projeção zero'; return `hoje: ${p.soja} de soja · ${p.gb} de grão de bico (média + 15%)${p.usados ? ' · com fator do calendário' : ''}`; }
-  if (k === 'virar') { const dd = vendasPorDiaAberta(); return dd.length > 1 ? 'vendas por dia: ' + dd.map(([d, q]) => diaBR(d) + ' ' + q).join(' · ') : ''; }
-  return '';
-}
-// os números do dia, no alto da trilha
-function jorHojeHtml() {
-  const hoje = diaComercial(agora()); const p = jorProjHoje(); const t = jorListaHoje(); const nPed = pedidosDaTrilha().length; const ab = noiteAberta() ? jorMesasAbertas() : 0;
-  const pill = (i, v, r, cor) => `<div class="jr-pl" style="--c:${cor}">${ic(i)}<b>${v}</b><small>${r}</small></div>`;
-  return `<div class="jr-hoje">${pill('today', rotDia(hoje), 'dia comercial', '#1a73e8')}
-    ${p && !p.foraDoCiclo ? (p.fechado ? pill('event_busy', 'fechado', 'projeção de hoje', '#5f6368') : pill('insights', `${p.soja} · ${p.gb}`, 'soja · grão de bico hoje', '#9334e6')) : ''}
-    ${pill('table_restaurant', ab, ab === 1 ? 'mesa aberta' : 'mesas abertas', '#188038')}
-    ${pill('chat', nPed, 'pedidos do WhatsApp', '#e8710a')}
-    ${t ? pill('shopping_cart', `${t.pegos}/${t.itens}`, 'compras de hoje', '#b06000') : ''}</div>`;
-}
-// na terça (casa fechada), a rotina da semana: Guia do sistema, parte 10
-function jorTercaHtml() {
-  if (pjDsem(diaComercial(agora())) !== 2) return '';
-  const ps = [['receipt_long', 'Fiscal', 'as notas com loja e hora'], ['insights', 'Conferir', 'a semana prevista'], ['inventory_2', 'Estoque', 'o que tem de cada insumo'], ['playlist_add', 'Montar lista', 'revisar e salvar'], ['send', 'Links', 'um para cada comprador']];
-  return `<div class="card jr-terca"><div class="entre"><div><div class="jr-et-t"><span class="jr-ic p" style="--c:#1a73e8">${ic('event_repeat')}</span>Hoje é terça: a rotina da semana</div><div class="sub">A casa fecha; a semana de quarta a segunda se prepara aqui.</div></div><button class="bt pri" data-a="jAba" data-c="projecao">${ic('insights')} Projeção e compras</button></div>
-    <div class="jr-terca-ps">${ps.map(([i, t, s], k) => `<div><span>${ic(i)}<i>${k + 1}</i></span><b>${t}</b><small>${s}</small></div>`).join('')}</div></div>`;
-}
-function telaJornada() {
-  assinarJornada(noiteId()); assinarRank(); assinarFicha(); assinarCompras(); assinarListaCfg(); assinarProjecao();
-  const ch = (S.jornada && S.jornada.checks) || {};
-  const prog = JORNADA.map(e => ({ feitos: e.itens.filter(i => ch[i[0]]).length, total: e.itens.length }));
-  const agoraE = Math.max(0, prog.findIndex(p => p.feitos < p.total)); const fim = prog.every(p => p.feitos === p.total);
-  const sel = S.ui.jEtapa != null ? S.ui.jEtapa : (fim ? 4 : agoraE); const e = JORNADA[sel];
-  const tot = prog.reduce((s, p) => s + p.total, 0), fe = prog.reduce((s, p) => s + p.feitos, 0); const n = cfg().noite || {};
-  const pct = Math.round(fe / tot * 100);
-  // o próximo passo: o primeiro não marcado da etapa de agora
-  const prox = fim ? null : JORNADA[agoraE].itens.find(i => !ch[i[0]]);
-  const proxHtml = prox ? `<div class="jr-prox"><small>${ic('near_me')} Próximo passo · etapa ${agoraE + 1}, ${esc(JORNADA[agoraE].t)}</small><b>${esc(prox[1])}</b>${dicaJornada(prox[0]) ? `<span class="sub">${esc(dicaJornada(prox[0]))}</span>` : ''}
-      <div class="linha"><button class="bt pri" data-a="jCheck" data-c="${prox[0]}">${ic('check')} Feito</button>${prox[2] ? `<button class="bt ton" data-a="jAcao" data-c="${prox[0]}">${esc(prox[2].rot)}${prox[2].link ? ' ' + ic('open_in_new') : ''}</button>` : ''}</div></div>`
-    : `<div class="jr-prox ok"><small>${ic('celebration')} Noite encerrada</small><b>Todos os ${tot} passos feitos. Amanhã a trilha recomeça na etapa 1, com a nova noite.</b></div>`;
-  let h = `<div class="card jr-topo"><div class="jr-anel-g" style="--p:${pct}"><div><b>${pct}%</b><small>${fe} de ${tot}</small></div></div>
-      <div class="jr-topo-t"><h2 style="margin:0">Jornada da noite</h2><div class="sub">${n.inicio ? 'Noite de ' + dataBR(n.inicio) : 'Nenhuma noite aberta'} · 5 etapas que recomeçam todo dia</div>${proxHtml}</div></div>
-    ${jorHojeHtml()}
-    <div class="jr-ciclo" data-rola="jornada">${JORNADA.map((x, i) => { const p = prog[i]; const ok = p.feitos === p.total; const pp = Math.round(p.feitos / p.total * 100);
-      return `<button class="jr-et ${i === sel ? 'on' : ''} ${ok ? 'ok' : ''} ${i === agoraE && !fim ? 'agora' : ''}" data-a="jEtapa" data-c="${i}" style="--c:${x.cor};--p:${pp}"><span class="jr-anel"><span class="jr-ic">${ic(ok ? 'check' : x.ic)}<span class="jr-num">${i + 1}</span></span></span><b>${esc(x.t)}</b><small>${p.feitos}/${p.total}${i === agoraE && !fim ? ' · agora' : ''}</small></button>${i < 4 ? '<span class="jr-seta">' + ic('arrow_forward') + '</span>' : `<span class="jr-seta volta" title="Recomeça amanhã">${ic('replay')}</span>`}`; }).join('')}</div>
-    <div class="card jr-etapa" style="--c:${e.cor}"><div class="entre"><div><div class="jr-et-t"><span class="jr-ic p">${ic(e.ic)}</span>${sel + 1} · ${esc(e.t)}</div><div class="sub">${esc(e.s)}</div></div>
-      ${prog[sel].feitos < prog[sel].total ? `<button class="bt txt" data-a="jTudo" data-c="${sel}">${ic('done_all')} Marcar tudo</button>` : `<span class="tag ok">etapa pronta</span>`}</div>
-      <div class="jr-pq">${ic('lightbulb')}<span>${esc(e.pq)}</span></div>
-      <div class="jr-itens">${e.itens.map(([k, txt, ac]) => { const c = ch[k]; const dica = dicaJornada(k); const au = c ? null : autoJornada(k);
-        return `<div class="jr-it ${c ? 'feito' : ''} ${au === true ? 'visto' : ''}"><button class="jr-ck" data-a="jCheck" data-c="${k}" aria-label="Marcar">${ic(c ? 'check_circle' : 'radio_button_unchecked')}</button>
-          <div class="jr-tx" data-a="jCheck" data-c="${k}"><span>${esc(txt)}</span>${c ? `<small>✓ ${esc(c.por)} · ${hora(c.em)}</small>` : dica ? `<small>${esc(dica)}</small>` : ''}${au === true ? `<em class="jr-visto">${ic('visibility')} o sistema confirma: toque para marcar</em>` : au === false && ['virar', 'noite'].includes(k) ? `<em class="jr-falta">${ic('error')} ainda não</em>` : ''}</div>
-          ${ac ? `<button class="bt ton jr-ac" data-a="jAcao" data-c="${k}">${esc(ac.rot)}${ac.link ? ' ' + ic('open_in_new') : ''}</button>` : ''}</div>`; }).join('')}</div>
-      <div class="entre" style="margin-top:10px">${sel > 0 ? `<button class="bt txt" data-a="jEtapa" data-c="${sel - 1}">${ic('arrow_back')} Etapa ${sel}</button>` : '<span></span>'}${sel < 4 ? `<button class="bt" data-a="jEtapa" data-c="${sel + 1}">Etapa ${sel + 2} ${ic('arrow_forward')}</button>` : `<span class="sub">${ic('replay')} Amanhã recomeça na etapa 1, com a nova noite.</span>`}</div></div>
-    ${jorTercaHtml()}
-    <p class="sub">Toque no passo para marcar: o nome e a hora ficam para toda a equipe ver. O "o sistema confirma" é só um aviso: quem marca é a equipe. Materiais de abertura e fechamento de cada área seguem no papel.</p>`;
-  return h;
-}
-A.jEtapa = d => { S.ui.jEtapa = +d.c; render(); };
-A.jAba = d => { S.ui.aba = d.c; S.ui.mesa = null; salvarUI(); window.scrollTo(0, 0); render(); };
-A.jCheck = d => { const k = d.c; const id = noiteId(); return DB.mutate('jornada', id, c => { c = c || { noiteId: id, checks: {} }; c.checks = c.checks || {}; if (c.checks[k]) delete c.checks[k]; else c.checks[k] = { por: quem(), em: agora() }; return c; }); };
-A.jTudo = d => { const e = JORNADA[+d.c]; const id = noiteId(); return DB.mutate('jornada', id, c => { c = c || { noiteId: id, checks: {} }; c.checks = c.checks || {}; e.itens.forEach(([k]) => { if (!c.checks[k]) c.checks[k] = { por: quem(), em: agora() }; }); return c; }); };
-A.jAcao = d => {
-  let ac = null; JORNADA.forEach(e => e.itens.forEach(i => { if (i[0] === d.c) ac = i[2]; })); if (!ac) return;
-  if (ac.a === 'novaNoite') return A.novaNoite();
-  if (ac.a === 'modoTeste') return acaoModoTeste();
-  if (ac.ci) { S.ui.aba = 'mesas'; S.ui.mesa = CI_ID; salvarUI(); window.scrollTo(0, 0); render(); return; }
-  if (ac.aba) { S.ui.aba = ac.aba; S.ui.mesa = null; salvarUI(); window.scrollTo(0, 0); render(); return; }
-  if (ac.link) window.open(ac.link === 'cozinha' ? BQ + 'v=cozinha' : ac.link, '_blank');
-};
 
 TELAS.base = () => {
   if (S.cfg === undefined) return '<div class="carregando">Carregando…</div>';
   if (!S.cfg) return telaConfigInicial();
   // No celular, a base completa é só para o sócio (JP, 23/11/2026)
-  if (!S.eu) return telaLogin('Plataforma base', CELULAR ? SOCIOS : ACESSO_TOTAL, CELULAR ? '<p class="sub" style="color:var(--azul-esc)">No celular, a base completa abre só com código de sócio.</p>' : '');
-  if (CELULAR && !SOCIOS.includes(S.eu.papel)) return `<div class="pag-estreita" style="padding-top:48px"><div class="card plano" style="text-align:center"><h1>${ic('smartphone')} Base no celular: só sócio</h1><p class="sub">Use a base no computador ou o app do garçom pelo link da noite.</p><button class="bt" data-a="sair">${ic('logout')} Trocar de pessoa</button></div></div>`;
+  if (!MUNDO) return telaPortal(); // v53: primeiro as duas caixas
+  if (MUNDO === 'gestao') return telaGestao();
+  const volta = `<button class="bt txt" data-a="mundo" data-c="">${ic('arrow_back')} Voltar</button>`;
+  if (!S.eu) return telaLogin('Operação', CELULAR ? SOCIOS : ACESSO_TOTAL, (CELULAR ? '<p class="sub" style="color:var(--azul-esc)">No celular, a base completa abre só com código de sócio.</p>' : '') + volta);
+  if (CELULAR && !SOCIOS.includes(S.eu.papel)) return `<div class="pag-estreita" style="padding-top:48px"><div class="card plano" style="text-align:center"><h1>${ic('smartphone')} Base no celular: só sócio</h1><p class="sub">Use a base no computador ou o app do garçom pelo link da noite.</p><button class="bt" data-a="sair">${ic('logout')} Trocar de pessoa</button> ${volta}</div></div>`;
   assinarFicha(); if (FICHA_DB && FICHA_DB.resumoPendente && !resumoRefeito && ACESSO_TOTAL.includes(S.eu.papel)) { resumoRefeito = true; salvarFicha(f => { delete f.resumoPendente; }, 'resumo recalculado depois da importação do fiscal'); }
   rankEmDia(); // ETAPA 3B: nenhuma noite sem registro (monta, uma vez por sessão, as noites fechadas sem ranking)
-  if (S.ui.aba === 'compras') S.ui.aba = 'projecao'; // v26 tirou Compras e tarefas; v41: vive em Projeção e compras
-  if (S.ui.aba === 'bebidas') S.ui.aba = 'areas';
-  const aba = S.ui.aba || 'jornada';
-  const nPg = pedidosDaTrilha().filter(d => ['frete', 'pagamento'].includes(colunaPedido(d))).length;
   if (S.ui.aba === 'bebidas') S.ui.aba = 'areas'; // a aba Bebidas virou Áreas (v24)
-  const abas = [['jornada', 'route', 'Jornada'], ['mesas', 'table_restaurant', 'Mesas ao vivo'], ['cozinha', 'skillet', 'Cozinha'], ['areas', 'dashboard', 'Áreas', filaDe('bar').length + despachoLista().length], ['whatsapp', 'chat', 'WhatsApp do dia', nPg], ['ifood', 'delivery_dining', 'iFood'], ['noite', 'dark_mode', 'Noite e relatório'], ['projecao', 'insights', 'Projeção e compras'], ['cardapio', 'menu_book', 'Cardápio'], ['ficha', 'receipt_long', 'Ficha técnica'], ['equipe', 'group', 'Equipe e loja']];
+  // v53: na Operação só o que se usa com a loja aberta; projeção, cardápio, ficha, equipe e a Jornada moram na Gestão (17-z)
+  const aba = ['mesas', 'cozinha', 'areas', 'whatsapp', 'ifood', 'noite'].includes(S.ui.aba) ? S.ui.aba : 'mesas'; S.ui.aba = aba;
+  const nPg = pedidosDaTrilha().filter(d => ['frete', 'pagamento'].includes(colunaPedido(d))).length;
+  const abas = [['mesas', 'table_restaurant', 'Mesas ao vivo'], ['cozinha', 'skillet', 'Cozinha'], ['areas', 'dashboard', 'Áreas', filaDe('bar').length + despachoLista().length], ['whatsapp', 'chat', 'WhatsApp do dia', nPg], ['ifood', 'delivery_dining', 'iFood'], ['noite', 'dark_mode', 'Noite e relatório']];
   let corpo;
   if (aba !== 'noite') assinarConsumo(noiteId());
-  if (aba === 'jornada') corpo = `<div class="pag-estreita" style="padding:0;max-width:980px">${telaJornada()}</div>`;
-  else if (aba === 'mesas') corpo = S.ui.mesa ? `<div class="pag-estreita" style="padding:0">${S.ui.mesa === CI_ID ? telaConsumo() : telaMesa(S.ui.mesa)}</div>` : `<div class="entre"><h2>Mesas ao vivo</h2><span class="sub">Acesso total: abra qualquer mesa. Tudo fica registrado com o seu nome.</span></div>` + telaSlots();
+  if (aba === 'mesas') corpo = S.ui.mesa ? `<div class="pag-estreita" style="padding:0">${S.ui.mesa === CI_ID ? telaConsumo() : telaMesa(S.ui.mesa)}</div>` : `<div class="entre"><h2>Mesas ao vivo</h2><button class="bt" data-a="faltaAbrir">${ic('production_quantity_limits')} Acabou um item</button></div>` + telaSlots();
   else if (aba === 'cozinha') { const fc = faixaContas(); return topoBase(abas, aba) + (fc ? `<div class="pag" style="padding-bottom:0">${fc}</div>` : '') + `<div class="tv" style="min-height:0">${telaFilaCozinha(true)}</div>`; }
   // Bebidas na base (JP, 24/11/2026): a mesma fila do bar do app do garçom, para o sócio ver e ajudar a preparar
   // Áreas (v24): bebidas (a mesma fila do app do garçom), frituras e despachante, cada um no seu painel
@@ -8574,11 +8480,6 @@ TELAS.base = () => {
   else if (aba === 'whatsapp') corpo = telaWhatsApp();
   else if (aba === 'ifood') corpo = `<div class="pag-estreita" style="padding:0;max-width:760px">${telaIfood()}</div>`;
   else if (aba === 'noite') { if (!S.ui.noiteVer || !(ehNoiteReal(S.ui.noiteVer) || S.ui.noiteVer === 'sem-noite')) { S.ui.noiteVer = noiteDoRelatorio(); } assinarVendas(S.ui.noiteVer); assinarConf(S.ui.noiteVer); assinarConsumo(S.ui.noiteVer); corpo = telaNoite(); }
-  // (v26) a aba Compras e tarefas saiu do sistema (JP, 28/11/2026); v41: volta como Projeção e compras (JP, 09/12/2026)
-  else if (aba === 'projecao') corpo = `<div class="pag-estreita" style="padding:0;max-width:980px">${telaProjecao()}</div>`;
-  else if (aba === 'cardapio') corpo = telaCardapio();
-  else if (aba === 'ficha') corpo = telaFicha();
-  else corpo = telaEquipe();
   return topoBase(abas, aba) + `<div class="pag">${faixaNoite()}${faixaContas()}${corpo}</div>`;
 };
 // v39 (JP, 05/12/2026): "prefiro um menu com 3 listrinhas no canto superior; ao clicar abre uma aba lateral com todas as
@@ -8588,8 +8489,9 @@ function topoBase(abas, aba) {
   const lat = S.ui.menuLat ? `<div class="menu-fundo" data-a="menuLat"></div><aside class="menu-lat" role="navigation" aria-label="Menu da base">
       <div class="ml-topo"><span class="logo">ST</span><b>${esc(NOME_CURTO)}</b><span class="esp" style="flex:1"></span><button class="bt-ic" data-a="menuLat" aria-label="Fechar o menu">${ic('close')}</button></div>
       ${abas.map(([k, i, l, b]) => `<button class="ml-item ${k === aba ? 'on' : ''}" data-a="aba" data-c="${k}">${ic(i)}<span>${l}</span>${b ? `<span class="badge">${b}</span>` : ''}</button>`).join('')}
+      <div class="ml-grupo">App do Seu Trem</div><button class="ml-item" data-a="mundo" data-c="">${ic('apps')}<span>Operação ou Gestão</span></button>
       <div class="ml-pe">${ic('account_circle')} ${esc(S.eu.nome)}</div></aside>` : '';
-  return `<div class="topo"><button class="bt-ic menu-bt" data-a="menuLat" aria-label="Abrir o menu" title="Menu">${ic('menu')}${somaB && !S.ui.menuLat ? `<span class="badge">${somaB}</span>` : ''}</button><div class="marca"><span class="logo">ST</span><b class="longo">${esc(NOME_CURTO)}</b></div>
+  return `<div class="topo"><button class="bt-ic menu-bt" data-a="menuLat" aria-label="Abrir o menu" title="Menu">${ic('menu')}${somaB && !S.ui.menuLat ? `<span class="badge">${somaB}</span>` : ''}</button><button class="marca marca-bt" data-a="mundo" data-c="" title="Operação ou Gestão" aria-label="Voltar às duas caixas"><span class="logo">ST</span><b class="longo">Operação</b></button>
     <div class="aba-atual">${ic(atual[1])} <span>${atual[2]}</span></div>
     <span class="esp"></span>${chipNoite()}${pilulaRede()}${MODO_TESTE ? '' : `<button class="bt bt-teste" data-a="modoTeste" title="Modo de teste (código de sócio)">${ic('science')}<span>Modo de teste</span></button>`}<span class="quem">${ic('account_circle')} <span class="longo">${esc(S.eu.nome)}</span> <button class="bt-ic" data-a="sair" title="Trocar de pessoa">${ic('logout')}</button></span></div>${lat}`;
 }
@@ -8623,6 +8525,194 @@ TELAS.cozinha = () => {
   return `<div class="tv" data-ajusta>${telaFilaCozinha(false)}</div>`;
 };
 
+// ================= o app do Seu Trem: Operação e Gestão (v53, JP 16/12/2026) =================
+// "Depois da abertura vão aparecer duas caixas: operação e gestão." Operação é o que se usa com a loja aberta. Gestão é o
+// que conduz o negócio e só abre para JP: o código do sócio gestor a cada entrada e, por trás, a conta Google dele.
+// Este arquivo é público (GitHub): nenhum número, nome ou texto interno da empresa entra aqui. O conteúdo da Gestão mora no
+// Firebase do financeiro (financeiro-continuo, nós /gestao e /fin), que pelas regras só a conta Google de JP lê.
+// O conteúdo se edita em ..\gestao\gestao-conteudo.json e sobe com ..\gestao\gestao-subir.js.
+const GE_CFG = { apiKey: 'AIzaSyAJcRXyCULv4MJVh27gAHLH4wT5BUN7K4s', authDomain: 'financeiro-continuo.firebaseapp.com', databaseURL: 'https://financeiro-continuo-default-rtdb.firebaseio.com', projectId: 'financeiro-continuo', messagingSenderId: '13998400673', appId: '1:13998400673:web:ceb5961d6b1bf0b1dfbce0' };
+const GE_OCIOSO = 15 * 60000; // sem toque por 15 min, a Gestão se fecha sozinha (o computador da loja é de todos)
+const GESTAO = [
+  ['Dinheiro', '#188038', [['financeiro', 'account_balance', 'Financeiro', 'Caixa, lucro, vendas e decisões'], ['projecao', 'insights', 'Projeção e compras', 'Quanto preparar e o que comprar'], ['ficha', 'receipt_long', 'Ficha técnica', 'Custo, CMV e montagem de cada prato']]],
+  ['Pessoas e padrões', '#9334e6', [['fluxos', 'school', 'Fluxos de trabalho', 'Padrões da casa e treinamento por função'], ['funcionarios', 'badge', 'Funcionários', 'Escala, calendário e trilhas'], ['equipe', 'group', 'Equipe e loja', 'Cadastro, códigos e dados da loja']]],
+  ['Atrair e encantar', '#e8710a', [['canais', 'hub', 'Canais de aquisição', 'iFood, WhatsApp e salão'], ['anuncios', 'campaign', 'Anúncios', 'Instagram e campanhas'], ['cardapio', 'menu_book', 'Cardápios', 'Preços, itens e artes'], ['circuito', 'map', 'Circuito gastronômico vegano', 'As casas, a rota e os embaixadores'], ['club', 'loyalty', 'Club e avaliações', 'Benefícios e reputação'], ['eventos', 'celebration', 'Eventos e lançamentos', 'Datas, experiências e novidades'], ['ladob', 'lunch_dining', 'Lado B', 'A segunda marca da casa']]],
+  ['Casa e expansão', '#1a73e8', [['equipamentos', 'construction', 'Equipamentos e sistemas', 'Uso, limpeza e manutenção'], ['sanitario', 'health_and_safety', 'Sanitário', 'Higiene, documentos e melhorias'], ['marca', 'verified', 'Registro de marca', 'O nome e a logo protegidos'], ['franquias', 'storefront', 'Franquias', 'O modelo pronto para replicar']]]
+];
+const GE_AREA = {}; GESTAO.forEach(([g, cor, l]) => l.forEach(([k, i, t, s]) => { GE_AREA[k] = { k, ic: i, t, s, cor, g }; }));
+
+// ---------- em que lado a pessoa está (vale enquanto o app está aberto; recarregar não volta para as caixas) ----------
+let MUNDO = (() => { const p = PARAMS.get('ir'); let s = ''; try { s = sessionStorage.getItem('st-mundo') || ''; } catch (e) {} return s || (p === 'op' || p === 'gestao' ? p : ''); })();
+let GE_ABERTA = false, GE_TOQUE = 0, GE_SEM_GOOGLE = false;
+function mudaMundo(m) { MUNDO = m; try { sessionStorage.setItem('st-mundo', m); } catch (e) {} }
+function fecharGestao() {
+  if (!GE_ABERTA && !G.off.length) return;
+  GE_ABERTA = false; GE_SEM_GOOGLE = false; F.pinG = ''; S.ui.codigos = null; S.ui.g = null; S.ui.menuLat = false;
+  G.off.splice(0).forEach(f => f()); G.cont = undefined; G.fin = undefined; G.finCb = null; if (G.estado === 'dentro') G.estado = 'conta';
+  if (MODAL) fecharModal();
+  S.eu = carregarEu(); // volta a pessoa que estava na Operação deste aparelho
+}
+A.mundo = d => {
+  if (VIEW !== 'base') { location.href = BQ + 'v=base&ir=' + (d.c || 'op'); return; }
+  fecharGestao(); S.ui.menuLat = false; S.ui.mesa = null; mudaMundo(d.c || ''); window.scrollTo(0, 0);
+  if (d.c === 'gestao') gPreparar();
+  render();
+};
+['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { GE_TOQUE = agora(); }, true));
+function gOcioso() { if (GE_ABERTA && agora() - GE_TOQUE > GE_OCIOSO) { fecharGestao(); toast('Gestão fechada por falta de uso'); render(); } }
+setInterval(gOcioso, 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) gOcioso(); });
+
+function telaPortal() {
+  const cx = (k, i, t, s, pe) => `<button class="pt-cx ${k}" data-a="mundo" data-c="${k}"><span class="pt-ic">${ic(i)}</span><b>${t}</b><span class="pt-s">${s}</span><span class="pt-pe">${pe}</span></button>`;
+  return `<div class="portal"><img class="pt-logo" src="img/icone-192.png" alt=""><h1>${esc(NOME_CURTO)}</h1><p class="sub">Para onde vamos?</p>
+    <div class="pt-duas">${cx('op', 'room_service', 'Operação', 'A noite do restaurante: mesas, cozinha, bar, WhatsApp, iFood e o fechamento', `${ic('arrow_forward')} Entrar`)}
+    ${cx('gestao', 'monitoring', 'Gestão', 'O negócio: financeiro, pessoas, padrões, canais e expansão', `${ic('lock')} Só com autorização do JP`)}</div>
+    ${VIEW === 'inicio' ? `<div class="linha pt-mais"><a class="bt txt" href="${BQ}v=cozinha">${ic('tv')} Painel da cozinha</a><a class="bt txt" href="${BQ}v=pedido">${ic('shopping_bag')} Página de pedido</a></div>` : ''}</div>`;
+}
+
+// ---------- a conta Google e o banco da Gestão ----------
+// estado: '' (carregando), 'entrar', 'conta' (logado, sem ler), 'dentro' (lendo), 'negado', 'erro'
+const G = { estado: '', u: null, cont: undefined, fin: undefined, finCb: null, off: [], fb: null, msg: '' };
+let gPrep = null;
+function gPreparar() {
+  if (gPrep) return gPrep;
+  gPrep = (async () => {
+    const b = 'https://www.gstatic.com/firebasejs/10.12.2/';
+    const [ap, db, au] = await Promise.all([import(b + 'firebase-app.js'), import(b + 'firebase-database.js'), import(b + 'firebase-auth.js')]);
+    const app = ap.initializeApp(GE_CFG, 'gestao');
+    // No celular a conta fica guardada; no computador ela vale só enquanto o navegador estiver aberto
+    const auth = au.initializeAuth(app, { persistence: CELULAR ? [au.indexedDBLocalPersistence, au.browserLocalPersistence] : au.browserSessionPersistence, popupRedirectResolver: au.browserPopupRedirectResolver });
+    auth.languageCode = 'pt-BR'; G.fb = { db, au, auth, banco: db.getDatabase(app) };
+    au.onAuthStateChanged(auth, u => { G.u = u; if (u) { G.estado = 'conta'; if (GE_ABERTA) gLer(); } else { G.off.splice(0).forEach(f => f()); G.cont = undefined; G.fin = undefined; if (G.estado !== 'negado') G.estado = 'entrar'; } render(); });
+  })().catch(e => { console.warn('gestão', e); gPrep = null; G.estado = 'erro'; G.msg = 'Sem conexão com o banco da Gestão.'; render(); });
+  return gPrep;
+}
+function gLer() {
+  if (!GE_ABERTA || !G.fb || !G.u || G.off.length) return;
+  const { db, banco } = G.fb;
+  G.off.push(db.onValue(db.ref(banco, 'gestao/conteudo'), s => { G.cont = s.val() || null; G.estado = 'dentro'; G.msg = ''; render(); },
+    () => { const m = (G.u && G.u.email) || 'Esta conta'; G.off.splice(0); G.estado = 'negado'; G.msg = m + ' não tem acesso à Gestão.'; G.fb.au.signOut(G.fb.auth); render(); }));
+}
+function gLerFin() {
+  if (G.finOn || !G.fb || G.estado !== 'dentro') return; G.finOn = true;
+  const { db, banco } = G.fb; const off = db.onValue(db.ref(banco, 'fin/atual'), s => { G.fin = s.val(); if (G.finCb) G.finCb(G.fin); }, () => toast('O financeiro não abriu. Recarregue a página.'));
+  G.off.push(() => { off(); G.finOn = false; });
+}
+// O painel financeiro (financeiro/index.html, a mesma fonte do financeiro-continuo.web.app) recebe os números por aqui
+window.__gestaoFin = cb => { if (!GE_ABERTA) return false; G.finCb = cb; if (G.fin) cb(G.fin); return true; };
+A.gGoogle = async () => {
+  if (!G.fb) { gPreparar(); return; }
+  const { au, auth } = G.fb; const p = new au.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); G.msg = '';
+  try { await au.signInWithPopup(auth, p); }
+  catch (e) { if (/popup-closed|cancelled-popup/.test(e.code || '')) return; G.msg = /popup-blocked/.test(e.code || '') ? 'O navegador segurou a janela do Google. Toque de novo e permita pop-ups.' : /unauthorized-domain/.test(e.code || '') ? 'Este endereço ainda não está autorizado no Firebase do financeiro.' : 'Não entrou (' + (e.code || e.message) + ').'; render(); }
+};
+A.gSemGoogle = () => { GE_SEM_GOOGLE = true; render(); };
+A.gSairGoogle = async () => { if (G.fb) await G.fb.au.signOut(G.fb.auth); fecharGestao(); mudaMundo(''); toast('Conta Google desligada deste aparelho'); render(); };
+A.gEntrar = async () => {
+  const p = await pessoaPorPin(F.pinG, temGestor() ? ['gestor'] : SOCIOS); F.pinG = '';
+  if (!p) { toast('Só o código do sócio gestor abre a Gestão'); render(); return; }
+  GE_ABERTA = true; GE_TOQUE = agora(); S.eu = p; S.ui.g = null; if (G.u) gLer(); render();
+};
+function telaPortaoGestao() {
+  gPreparar();
+  const corpo = !GE_ABERTA ? `<p class="sub">Código do sócio gestor</p>${inputPin('pinG', 'gEntrar', 'text-align:center;font-size:28px;letter-spacing:.4em;max-width:220px;margin:12px auto')}<div><button class="bt pri grande" data-a="gEntrar">Abrir a Gestão</button></div>`
+    : `<p class="sub">Falta a sua conta Google: é ela que abre os números e os textos guardados no banco.</p>${G.msg ? `<p class="falta-av" style="margin:10px 0">${esc(G.msg)}</p>` : ''}
+      ${G.estado === 'conta' || G.estado === '' ? '<p class="sub">Abrindo…</p>' : `<div><button class="bt pri grande" data-a="gGoogle">${ic('login')} Entrar com Google</button></div>`}
+      <div style="margin-top:10px"><button class="bt txt" data-a="gSemGoogle">Seguir sem o Google (só cardápio, ficha, projeção, escala e equipe)</button></div>`;
+  return `<div class="pag-estreita" style="padding-top:48px"><div class="card plano" style="text-align:center"><div class="pt-ic ge" style="margin:0 auto 12px">${ic('monitoring')}</div><h1>Gestão</h1>${corpo}
+    <div style="margin-top:14px"><button class="bt txt" data-a="mundo" data-c="">${ic('arrow_back')} Voltar</button></div></div></div>`;
+}
+
+// ---------- telas da Gestão ----------
+A.gArea = d => { S.ui.g = d.c || null; S.ui.menuLat = false; S.ui.gMais = false; window.scrollTo(0, 0); render(); };
+A.gMais = () => { S.ui.gMais = !S.ui.gMais; render(); };
+function telaGestao() {
+  if (!GE_ABERTA || (G.estado !== 'dentro' && !GE_SEM_GOOGLE)) return telaPortaoGestao();
+  const a = GE_AREA[S.ui.g]; if (a && a.k === 'financeiro') gLerFin();
+  return topoGestao(a) + `<div class="pag" ${a ? `data-area="${a.k}"` : ''}>${a ? corpoGestao(a) : telaGestaoInicio()}</div>`;
+}
+function topoGestao(a) {
+  const it = (k, i, t, on) => `<button class="ml-item ${on ? 'on' : ''}" data-a="gArea" data-c="${k}">${ic(i)}<span>${t}</span></button>`;
+  const lat = S.ui.menuLat ? `<div class="menu-fundo" data-a="menuLat"></div><aside class="menu-lat" role="navigation" aria-label="Menu da gestão">
+      <div class="ml-topo"><span class="logo">ST</span><b>Gestão</b><span style="flex:1"></span><button class="bt-ic" data-a="menuLat" aria-label="Fechar o menu">${ic('close')}</button></div>
+      ${it('', 'apps', 'Todas as áreas', !a)}${GESTAO.map(([g, , l]) => `<div class="ml-grupo">${g}</div>${l.map(([k, i, t]) => it(k, i, t, a && a.k === k)).join('')}`).join('')}
+      <div class="ml-grupo">Sair</div><button class="ml-item" data-a="mundo" data-c="op">${ic('room_service')}<span>Ir para a Operação</span></button><button class="ml-item" data-a="mundo" data-c="">${ic('lock')}<span>Fechar a Gestão</span></button>${G.u ? `<button class="ml-item" data-a="gSairGoogle">${ic('logout')}<span>Desligar a conta Google daqui</span></button>` : ''}</aside>` : '';
+  return `<div class="topo ge"><button class="bt-ic menu-bt" data-a="menuLat" aria-label="Abrir o menu" title="Menu">${ic('menu')}</button>
+    ${a ? `<button class="bt-ic" data-a="gArea" data-c="" aria-label="Todas as áreas" title="Todas as áreas">${ic('arrow_back')}</button>` : `<div class="marca"><span class="logo">ST</span></div>`}
+    <div class="aba-atual">${ic(a ? a.ic : 'monitoring')} <span>${a ? a.t : 'Gestão'}</span></div><span class="esp"></span>${pilulaRede()}
+    <button class="bt" data-a="mundo" data-c="" title="Fechar a Gestão e voltar às duas caixas">${ic('lock')}<span class="longo"> Fechar</span></button></div>${lat}`;
+}
+const gCont = k => (G.cont && G.cont.areas && G.cont.areas[k]) || null;
+function telaGestaoInicio() {
+  return `<div class="ge-ini"><h1>Gestão do Seu Trem</h1>${GESTAO.map(([g, cor, l]) => `<h3 class="ge-g" style="--c:${cor}">${g}</h3>
+    <div class="ge-grade">${l.map(([k, i, t, s]) => `<button class="ge-cx" style="--c:${cor}" data-a="gArea" data-c="${k}"><span class="ge-ic">${ic(i)}</span><span class="ge-t"><b>${t}</b><small>${s}</small></span></button>`).join('')}</div>`).join('')}</div>`;
+}
+function corpoGestao(a) {
+  const k = a.k;
+  const estreita = h => `<div class="pag-estreita" style="padding:0;max-width:980px">${h}</div>`;
+  if (k === 'financeiro') return GE_SEM_GOOGLE && G.estado !== 'dentro' ? gPedeGoogle() : '<div class="carregando">Abrindo os números…</div>';
+  if (k === 'fluxos') return estreita(telaFluxos());
+  // áreas que já têm ferramenta viva no sistema: a ferramenta na frente e o registro da pasta num toque
+  const viva = { projecao: () => estreita(telaProjecao()), ficha: telaFicha, equipe: telaEquipe, funcionarios: telaFreelas, cardapio: telaCardapio }[k];
+  if (!viva) return estreita(gIntro(a));
+  const c = gCont(k); if (!c) return viva();
+  return `<button class="ge-mais" data-a="gMais">${ic('folder_open')}<span><b>O que temos registrado</b><small>${esc(c.resumo || '')}</small></span>${ic(S.ui.gMais ? 'expand_less' : 'expand_more')}</button>${S.ui.gMais ? `<div style="margin-bottom:16px">${estreita(gIntro(a, true))}</div>` : ''}${viva()}`;
+}
+const gPedeGoogle = () => `<div class="card plano pag-estreita" style="text-align:center"><p>Esta área fica guardada no banco que só a sua conta Google lê.</p><button class="bt pri" data-a="gGoogle">${ic('login')} Entrar com Google</button>${G.msg ? `<p class="sub">${esc(G.msg)}</p>` : ''}</div>`;
+// Uma área apresentada de maneira simples: para que serve, onde estamos, o que vem agora, materiais
+function gIntro(a, curta) {
+  if (G.estado !== 'dentro') return gPedeGoogle();
+  const c = gCont(a.k); if (!c) return `<div class="vazio">Nada registrado nesta área ainda.</div>`;
+  const li = l => `<ul class="ge-l">${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+  return `${curta ? '' : `<div class="card ge-topo" style="--c:${a.cor}"><span class="ge-ic g">${ic(a.ic)}</span><div><h2>${esc(a.t)}</h2><p>${esc(c.resumo || '')}</p></div></div>`}
+    ${(c.numeros || []).length ? `<div class="ge-nums">${c.numeros.map(n => `<div class="card"><b>${esc(n.v)}</b><span>${esc(n.r)}</span>${n.obs ? `<small>${esc(n.obs)}</small>` : ''}</div>`).join('')}</div>` : ''}
+    <div class="ge-blocos">${(c.blocos || []).map(b => `<div class="card"><h3>${ic(b.ic || 'label')} ${esc(b.t)}</h3>${b.x ? `<p>${esc(b.x)}</p>` : ''}${b.l ? li(b.l) : ''}</div>`).join('')}
+    ${(c.passos || []).length ? `<div class="card ge-passos"><h3>${ic('flag')} O que vem agora</h3>${li(c.passos)}</div>` : ''}</div>
+    ${(c.links || []).length ? `<div class="linha" style="margin:12px 0">${c.links.filter(l => /^https:\/\//.test(l.u)).map(l => `<a class="bt ton" href="${esc(l.u)}" target="_blank" rel="noopener">${ic('open_in_new')} ${esc(l.t)}</a>`).join('')}</div>` : ''}
+    ${(c.materiais || []).length ? `<div class="card"><h3>${ic('download')} Materiais</h3>${gMateriais(c.materiais)}</div>` : ''}
+    <p class="sub">Registro de ${esc((c.em || G.cont.atualizado || '').split('-').reverse().join('/'))}, vindo do dossiê da pasta.</p>`;
+}
+
+// ---------- Fluxos de trabalho: funções e padrões, cada um com a sua lista de materiais ----------
+function telaFluxos() {
+  const fx = (G.cont && G.cont.fluxos) || null; if (G.estado !== 'dentro') return gPedeGoogle(); if (!fx) return '<div class="vazio">Nada registrado ainda.</div>';
+  const lista = (l, tipo) => `<div class="ge-grade">${(l || []).map((f, i) => { const n = (f.materiais || []).filter(m => m.arq).length; return `<button class="ge-cx" style="--c:${esc(f.cor || '#5f6368')}" data-a="gFluxo" data-c="${tipo}" data-i="${i}"><span class="ge-ic">${ic(f.ic || 'description')}</span><span class="ge-t"><b>${esc(f.t)}</b><small>${esc(f.s || '')}</small><em>${n ? n + (n > 1 ? ' materiais' : ' material') : 'materiais a criar'}</em></span></button>`; }).join('')}</div>`;
+  return `<div class="card ge-topo" style="--c:#9334e6"><span class="ge-ic g">${ic('school')}</span><div><h2>Fluxos de trabalho</h2><p>${esc(fx.resumo || '')}</p></div></div>
+    <h3 class="ge-g" style="--c:#9334e6">Treinamento por função</h3>${lista(fx.funcoes, 'funcoes')}
+    <h3 class="ge-g" style="--c:#9334e6">Padrões da casa</h3>${lista(fx.padroes, 'padroes')}`;
+}
+A.gFluxo = d => {
+  const f = (((G.cont || {}).fluxos || {})[d.c] || [])[+d.i]; if (!f) return;
+  abrirModal({ largo: true, render: () => `<div class="entre"><h2 style="margin:0">${esc(f.t)}</h2><button class="bt-ic" data-a="fecharModal" aria-label="Fechar">${ic('close')}</button></div><p class="sub">${esc(f.s || '')}</p>
+    <h3>${ic('download')} Materiais para baixar</h3>${gMateriais(f.materiais || [])}
+    ${(f.etapas || []).length ? `<h3 style="margin-top:18px">${ic('replay')} O ciclo</h3><ol class="ge-ciclo">${f.etapas.map(e => `<li>${esc(e)}</li>`).join('')}</ol><p class="sub">${ic('replay')} Terminou, recomeça na etapa 1.</p>` : ''}
+    ${f.texto === 'jornada' ? `<h3 style="margin-top:18px">${ic('route')} O caminho da noite</h3>${textoJornada()}` : ''}` });
+};
+function gMateriais(l) {
+  const arq = (G.cont && G.cont.arquivos) || {};
+  if (!l.length) return '<p class="sub">Nenhum material ainda.</p>';
+  return `<div class="ge-mats">${l.map(m => { const x = m.arq && arq[m.arq]; return x ? `<button class="ge-mat" data-a="gBaixar" data-c="${esc(m.arq)}">${ic(/\.pdf$/i.test(x.nome) ? 'picture_as_pdf' : 'description')}<span><b>${esc(m.t)}</b><small>${esc([m.o, x.nome.split('.').pop().toUpperCase(), x.kb > 1023 ? (x.kb / 1024).toFixed(1).replace('.', ',') + ' MB' : x.kb + ' KB'].filter(Boolean).join(' · '))}</small></span>${ic('download')}</button>` : `<div class="ge-mat falta">${ic('hourglass_empty')}<span><b>${esc(m.t)}</b><small>${esc(m.o || 'ainda por criar')}</small></span></div>`; }).join('')}</div>`;
+}
+A.gBaixar = async d => {
+  const x = ((G.cont || {}).arquivos || {})[d.c]; if (!x || !G.fb) return; toast('Baixando ' + x.nome + '…');
+  const s = await G.fb.db.get(G.fb.db.ref(G.fb.banco, 'gestao/arquivos/' + d.c)); const b64 = s.val(); if (!b64) { toast('Arquivo não encontrado no banco'); return; }
+  const bin = atob(b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const tipo = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', txt: 'text/plain;charset=utf-8' }[x.nome.split('.').pop().toLowerCase()] || 'application/octet-stream';
+  const url = URL.createObjectURL(new Blob([u8], { type: tipo })); const a = document.createElement('a'); a.href = url; a.download = x.nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+};
+
+// ---------- o painel financeiro dentro do app ----------
+// Vive fora do #app: a tela se redesenha a cada mudança e o painel não pode recarregar junto.
+function quadroFin() {
+  const quer = VIEW === 'base' && MUNDO === 'gestao' && GE_ABERTA && S.ui.g === 'financeiro' && G.estado === 'dentro'; let q = $('#quadro-fin');
+  if (!quer) { if (q) { q.remove(); G.finCb = null; } return; }
+  if (!q) { q = document.createElement('div'); q.id = 'quadro-fin'; q.innerHTML = '<iframe src="financeiro/index.html?dentro=1" title="Financeiro"></iframe>'; document.body.appendChild(q);
+    // o toque dentro do painel também conta como uso
+    q.firstChild.addEventListener('load', () => { try { ['pointerdown', 'keydown', 'scroll'].forEach(ev => q.firstChild.contentWindow.addEventListener(ev, () => { GE_TOQUE = agora(); }, true)); } catch (e) {} }); }
+  const t = $('.topo'); q.style.top = (t ? Math.round(t.getBoundingClientRect().bottom) : 56) + 'px';
+}
+window.addEventListener('resize', () => { if ($('#quadro-fin')) quadroFin(); });
 // --- página da mesa (cliente) ---
 TELAS.mesa = () => {
   const id = PARAMS.get('m'), k = PARAMS.get('k');
@@ -9069,7 +9159,7 @@ function avisarVersao() {
 // ================= início =================
 async function iniciar() {
   abertura(); // por cima do "Carregando…", enquanto o banco conecta
-  try { DB = window.FIREBASE_CONFIG ? await dbNuvem(window.FIREBASE_CONFIG) : dbLocal(); DB.aoEstado = aoEstadoRede; if (MODO_TESTE) window.__st = { DB, S, congelar: v => DB.teste && DB.teste.congelar(v), reconectar: () => DB.reconectar('teste', true) }; }
+  try { DB = window.FIREBASE_CONFIG ? await dbNuvem(window.FIREBASE_CONFIG) : dbLocal(); DB.aoEstado = aoEstadoRede; if (MODO_TESTE) window.__st = { DB, S, G, congelar: v => DB.teste && DB.teste.congelar(v), reconectar: () => DB.reconectar('teste', true) }; }
   catch (e) { console.error(e); $('#app').innerHTML = `<div class="vazio">Não consegui conectar à nuvem (${esc(e.code || e.message)}). Confira a internet e recarregue.</div>`; return; }
   document.body.classList.toggle('tv', VIEW === 'cozinha');
   document.body.classList.toggle('teste', MODO_TESTE); document.documentElement.classList.toggle('teste', MODO_TESTE);
