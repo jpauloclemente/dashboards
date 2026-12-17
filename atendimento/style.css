@@ -1316,16 +1316,17 @@ body.tv-ajusta .tv-vazia{height:auto;min-height:40vh}
 @media(min-width:821px){.tv-split.desp-vazio{grid-template-columns:minmax(0,1fr) minmax(220px,24%)}}
 .kc .klinhas{display:flex;flex-direction:column;gap:8px;min-width:0}
 .kc.largo{grid-column:span 2}.kc.largo3{grid-column:span 3}
-/* v60 (JP, 17/12/2026): mais de 4 itens para preparar, o card abre para o lado em listas de 4 em 4; o combo segue numa caixa roxa que
-   se estende para a coluna do lado; o "junto no pedido" se encaixa embaixo da última coluna */
-.kc .klinhas.kcols{display:grid;grid-template-columns:repeat(var(--nc,2),minmax(0,1fr));column-gap:0;row-gap:10px}
-.kc .kpcol{display:flex;flex-direction:column;gap:8px;min-width:0;padding:0 12px;border-left:2px dotted #dadce0}
-.kc .kpcol:nth-child(3n+1){border-left:0;padding-left:0}
-.kc .kpcol:last-child,.kc .kpcol:nth-child(3n){padding-right:0}
-.kc .kpcol>.kjunto{margin-top:2px}
-.kc .bloco.combo.cont-d{border-right:0;border-top-right-radius:0;border-bottom-right-radius:0;margin-right:-14px;padding-right:14px}
-.kc .bloco.combo.cont-e{border-left:0;border-top-left-radius:0;border-bottom-left-radius:0;margin-left:-14px;padding-left:14px}
-@media (orientation:portrait){.kc .klinhas.kcols{grid-template-columns:minmax(0,1fr);row-gap:8px}.kc .kpcol{border-left:0;padding:0}.kc .bloco.combo.cont-d,.kc .bloco.combo.cont-e{margin:0;border:2px solid var(--roxo);border-radius:8px}}
+/* v61 (JP, 17/12/2026): o card em seções (combo, avulsos com o "junto no pedido"). No card largo, cada seção se reparte em colunas
+   equilibradas: a caixa roxa do combo fecha um retângulo em volta de todas; o avulso fica à esquerda e o "junto" à frente dele */
+.kc .kgr{display:flex;flex-direction:column;gap:8px;min-width:0}
+.kc.largo .kgr,.kc.largo3 .kgr{display:block;column-count:2;column-gap:20px;column-rule:2px dotted #dadce0}
+.kc.largo3 .kgr{column-count:3}
+.kc.largo .kgr>*,.kc.largo3 .kgr>*{break-inside:avoid;margin-bottom:8px}
+.kc.largo .kgr>:last-child,.kc.largo3 .kgr>:last-child{margin-bottom:0}
+.kc.largo .kgr>.kl.sep,.kc.largo3 .kgr>.kl.sep{margin-top:0}
+.kc .kgr.com-junto>.kjunto{border-top:0;padding-top:0}
+.kc.largo .kgr.com-junto>.kjunto,.kc.largo3 .kgr.com-junto>.kjunto{padding-top:4px}
+.kc:not(.largo):not(.largo3) .kgr.com-junto>.kjunto{border-top:2px dashed #dadce0;padding-top:6px}
 /* v60: simetria. Cards de altura parecida na mesma fileira ficam com a altura do maior e o FEITO alinha embaixo */
 .fila.fila-encaixe>.kc.estica{align-self:stretch}
 .kc.estica>.klinhas{flex-grow:1}
@@ -2117,8 +2118,8 @@ html.sem-barra{scrollbar-width:none}html.sem-barra::-webkit-scrollbar{display:no
 body.tv-ajusta .tv[data-foco] .fila,body.tv-ajusta .tv[data-foco].apertada .fila{grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));column-gap:8px;padding:8px}
 body.tv-ajusta .tv-exibe .fila{column-gap:10px;padding:10px}
 body.tv-ajusta .tv[data-foco] .kc,body.tv-ajusta .tv-exibe .kc{border-width:5px;padding:6px 9px 8px;gap:5px;border-radius:12px}
-body.tv-ajusta .tv[data-foco] .kc .klinhas,body.tv-ajusta .tv-exibe .kc .klinhas,body.tv-ajusta .tv[data-foco] .kc .kpcol,body.tv-ajusta .tv-exibe .kc .kpcol{gap:3px}
-body.tv-ajusta .tv[data-foco] .kc .klinhas.kcols,body.tv-ajusta .tv-exibe .kc .klinhas.kcols{column-gap:0}
+body.tv-ajusta .tv[data-foco] .kc .klinhas,body.tv-ajusta .tv-exibe .kc .klinhas,body.tv-ajusta .tv[data-foco] .kc .kgr,body.tv-ajusta .tv-exibe .kc .kgr{gap:3px}
+body.tv-ajusta .tv[data-foco] .kc.largo .kgr>*,body.tv-ajusta .tv-exibe .kc.largo .kgr>*,body.tv-ajusta .tv[data-foco] .kc.largo3 .kgr>*,body.tv-ajusta .tv-exibe .kc.largo3 .kgr>*{margin-bottom:3px}
 body.tv-ajusta .tv[data-foco] .kc .kh .tag,body.tv-ajusta .tv-exibe .kc .kh .tag{padding:1px 5px;font-size:11px}
 body.tv-ajusta .tv[data-foco] .kc .novo-tag{display:none}
 body.tv-ajusta .tv[data-foco] .kc .kh,body.tv-ajusta .tv-exibe .kc .kh{gap:6px;flex-wrap:nowrap}
