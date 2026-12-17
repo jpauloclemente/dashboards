@@ -1,0 +1,370 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Seu Trem//Escala//PT
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Seu Trem · escala de Mila
+X-WR-TIMEZONE:America/Sao_Paulo
+REFRESH-INTERVAL;VALUE=DURATION:PT6H
+X-PUBLISHED-TTL:PT6H
+BEGIN:VEVENT
+UID:mila-2026-12-19-fritadeira@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261219T200000Z
+DTEND:20261220T030000Z
+SUMMARY:Seu Trem hoje: Fritadeira\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-19&p=mila\n\nSábado\
+ , 19/12 · Mila\nFritadeira: 17:00 às 00:00 + fechamento\nValor: 7 h ×
+  R$ 16 = R$ 112\,00 + fechamento a R$ 16/h\nIda R$ 6\,50 · volta de Ube
+ r por nossa conta\n1 refeição no dia\n\nCom você:\n- Lele: Chapa\, 17
+ :00 às 00:00 + fechamento\n- Victor: Mesas\, 17:00 às 00:00 + fechamen
+ to\n- Yuri: Gerente geral
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-19&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2026-12-25-fritadeira@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261225T200000Z
+DTEND:20261226T040000Z
+SUMMARY:Seu Trem hoje: Fritadeira\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-25&p=mila\n\nSexta\, 
+ 25/12 · Mila\nFritadeira: 17:00 às 01:00\nValor: 8 h × R$ 16 = R$ 128
+ \,00\nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no dia
+ \n\nCom você:\n- Yuri: Gerente geral\, 17:00 às 01:00\n- Alexia: Chapa
+ \, 17:00 às 01:00\n- Noite: Mesas\, 17:00 às 23:00\n- Sol: Fritadeira\
+ , 17:00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-25&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2026-12-26-fritadeira@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261226T200000Z
+DTEND:20261227T040000Z
+SUMMARY:Seu Trem hoje: Fritadeira\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-26&p=mila\n\nSábado\
+ , 26/12 · Mila\nFritadeira: 17:00 às 01:00\nValor: 8 h × R$ 16 = R$ 1
+ 28\,00\nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no d
+ ia\n\nCom você:\n- Yuri: Gerente geral\, 17:00 às 01:00\n- Victor: Mes
+ as\, 17:00 às 01:00\n- Lele: Chapa\, 17:00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-26&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2026-12-27-chapa@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261227T200000Z
+DTEND:20261228T030000Z
+SUMMARY:Seu Trem hoje: Chapa\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-27&p=mila\n\nDomingo\
+ , 27/12 · Mila\nChapa: 17:00 às 00:00\nValor: 7 h × R$ 20 = R$ 140\,0
+ 0\nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no dia\n\
+ nCom você:\n- Yuri: Gerente geral\, 17:00 às 00:00\n- Lele: Mesas\, 17
+ :00 às 00:00\n- Victor: Fritadeira\, 17:00 às 00:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-27&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2026-12-28-chapa@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261228T200000Z
+DTEND:20261229T020000Z
+SUMMARY:Seu Trem hoje: Chapa\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-28&p=mila\n\nSegunda\
+ , 28/12 · Mila\nChapa: 17:00 às 23:00\nValor: 6 h × R$ 20 = R$ 120\,0
+ 0\nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no dia\n\
+ nCom você:\n- Noite: Mesas\, 17:00 às 23:00\n- Sol: Fritadeira\, 17:00
+  às 23:00\n- Yuri: Gerente geral\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-28&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2027-01-01-chapa@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270101T200000Z
+DTEND:20270102T040000Z
+SUMMARY:Seu Trem hoje: Chapa\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-01&p=mila\n\nSexta\, 
+ 01/01 · Mila\nChapa: 17:00 às 01:00\nValor: 8 h × R$ 20 = R$ 160\,00\
+ nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no dia\n\nC
+ om você:\n- Yuri: Gerente geral\, 17:00 às 01:00\n- Victor: Mesas\, 17
+ :00 às 01:00\n- Sol: Fritadeira\, 17:00 às 01:00\n- Noite: Mesas\, 17:
+ 00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-01&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2027-01-02-fritadeira@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270102T200000Z
+DTEND:20270103T040000Z
+SUMMARY:Seu Trem hoje: Fritadeira\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-02&p=mila\n\nSábado\
+ , 02/01 · Mila\nFritadeira: 17:00 às 01:00\nValor: 8 h × R$ 16 = R$ 1
+ 28\,00\nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no d
+ ia\n\nCom você:\n- Yuri: Gerente geral\, 17:00 às 01:00\n- Lele: Chapa
+ \, 17:00 às 01:00\n- Victor: Mesas\, 17:00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-02&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2027-01-03-fritadeira@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270103T200000Z
+DTEND:20270104T030000Z
+SUMMARY:Seu Trem hoje: Fritadeira\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-03&p=mila\n\nDomingo\
+ , 03/01 · Mila\nFritadeira: 17:00 às 00:00\nValor: 7 h × R$ 16 = R$ 1
+ 12\,00\nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no d
+ ia\n\nCom você:\n- Victor: Mesas\, 17:00 às 00:00\n- Lele: Chapa\, 17:
+ 00 às 00:00\n- Yuri: Gerente geral\, 17:00 às 00:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-03&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2027-01-04-chapa@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270104T200000Z
+DTEND:20270105T020000Z
+SUMMARY:Seu Trem hoje: Chapa\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-04&p=mila\n\nSegunda\
+ , 04/01 · Mila\nChapa: 17:00 às 23:00\nValor: 6 h × R$ 20 = R$ 120\,0
+ 0\nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no dia\n\
+ nCom você:\n- Alexia: Fritadeira\, 17:00 às 23:00\n- Yuri: Gerente ger
+ al\, 17:00 às 23:00\n- Victor: Mesas\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-04&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2027-01-07-fritadeira@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270107T200000Z
+DTEND:20270108T020000Z
+SUMMARY:Seu Trem hoje: Fritadeira\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-07&p=mila\n\nQuinta\,
+  07/01 · Mila\nFritadeira: 17:00 às 23:00\nValor: 6 h × R$ 16 = R$ 96
+ \,00\nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no dia
+ \n\nCom você:\n- Yuri: Gerente geral\, 17:00 às 23:00\n- Alexia: Chapa
+ \, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-07&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2027-01-09-fritadeira@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270109T200000Z
+DTEND:20270110T040000Z
+SUMMARY:Seu Trem hoje: Fritadeira\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-09&p=mila\n\nSábado\
+ , 09/01 · Mila\nFritadeira: 17:00 às 01:00\nValor: 8 h × R$ 16 = R$ 1
+ 28\,00\nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no d
+ ia\n\nCom você:\n- Yuri: Gerente geral\, 17:00 às 01:00\n- Lele: Chapa
+ \, 17:00 às 01:00\n- Victor: Mesas\, 17:00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-09&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2027-01-11-fritadeira@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270111T200000Z
+DTEND:20270112T020000Z
+SUMMARY:Seu Trem hoje: Fritadeira\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-11&p=mila\n\nSegunda\
+ , 11/01 · Mila\nFritadeira: 17:00 às 23:00\nValor: 6 h × R$ 16 = R$ 9
+ 6\,00\nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no di
+ a\n\nCom você:\n- Alexia: Chapa\, 17:00 às 23:00\n- Yuri: Gerente gera
+ l\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-11&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2027-01-14-chapa@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270114T200000Z
+DTEND:20270115T020000Z
+SUMMARY:Seu Trem hoje: Chapa\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-14&p=mila\n\nQuinta\,
+  14/01 · Mila\nChapa: 17:00 às 23:00\nValor: 6 h × R$ 20 = R$ 120\,00
+ \nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no dia\n\n
+ Com você:\n- Victor: Gerente geral\, 17:00 às 23:00\n- Noite: Mesas\, 
+ 17:00 às 23:00\n- Sol: Fritadeira\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-14&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2027-01-17-chapa@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270117T200000Z
+DTEND:20270118T030000Z
+SUMMARY:Seu Trem hoje: Chapa\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-17&p=mila\n\nDomingo\
+ , 17/01 · Mila\nChapa: 17:00 às 00:00\nValor: 7 h × R$ 20 = R$ 140\,0
+ 0\nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no dia\n\
+ nCom você:\n- Victor: Gerente geral\, 17:00 às 00:00\n- Noite: Mesas\,
+  17:00 às 00:00\n- Sol: Fritadeira\, 17:00 às 00:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-17&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2027-01-21-fritadeira@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270121T200000Z
+DTEND:20270122T020000Z
+SUMMARY:Seu Trem hoje: Fritadeira\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-21&p=mila\n\nQuinta\,
+  21/01 · Mila\nFritadeira: 17:00 às 23:00\nValor: 6 h × R$ 16 = R$ 96
+ \,00\nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no dia
+ \n\nCom você:\n- Victor: Gerente geral\, 17:00 às 23:00\n- Alexia: Cha
+ pa\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-21&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2027-01-23-fritadeira@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270123T200000Z
+DTEND:20270124T040000Z
+SUMMARY:Seu Trem hoje: Fritadeira\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-23&p=mila\n\nSábado\
+ , 23/01 · Mila\nFritadeira: 17:00 às 01:00\nValor: 8 h × R$ 16 = R$ 1
+ 28\,00\nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no d
+ ia\n\nCom você:\n- JP: Gerente geral\, 17:00 às 01:00\n- Yuri: Mesas\,
+  17:00 às 01:00\n- Lele: Chapa\, 17:00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-23&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:mila-2027-01-30-fritadeira@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270130T200000Z
+DTEND:20270131T040000Z
+SUMMARY:Seu Trem hoje: Fritadeira\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-30&p=mila\n\nSábado\
+ , 30/01 · Mila\nFritadeira: 17:00 às 01:00\nValor: 8 h × R$ 16 = R$ 1
+ 28\,00\nIda R$ 6\,50 · volta de Uber por nossa conta\n1 refeição no d
+ ia\n\nCom você:\n- JP: Mesas\, 17:00 às 01:00\n- Lele: Chapa\, 17:00 
+ às 01:00\n- Yuri: Gerente geral\, 17:00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-30&p=
+ mila
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+END:VCALENDAR

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Escala da semana · Seu Trem</title>
+<title>Escala · Seu Trem</title>
 <meta name="theme-color" content="#174EA6">
 <meta name="apple-mobile-web-app-title" content="Escala ST">
 <link rel="manifest" href="manifest.json">
@@ -89,51 +89,63 @@ dialog::backdrop{background:rgba(32,33,36,.6)}
 @media(max-width:960px){.cal{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:620px){.cal{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.dia{padding:12px;min-height:218px}.custo{grid-template-columns:1fr}.glo{grid-template-columns:1fr 1fr}.topo .bt{padding:10px 14px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+.hb{margin-top:16px}.hb .bt{flex:0 0 auto}
+.cic{display:flex;gap:8px;overflow-x:auto;padding:18px 2px 6px;scrollbar-width:thin}
+.cic button{flex:1 0 auto;min-height:52px;border:1px solid var(--li);background:#fff;border-radius:14px;padding:8px 14px;text-align:left;color:var(--tx)}.cic b,.cic small{display:block;white-space:nowrap}.cic small{color:var(--sub);font-size:12px;font-weight:400}
+.cic [aria-current]{background:var(--azul);border-color:var(--azul);color:#fff}.cic [aria-current] small{color:#fff}
+.ir button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--li);background:#fff;color:var(--tx)}
+.cc{margin-top:22px}.cc h3{margin:0 0 10px;font-size:18px;display:flex;gap:10px;align-items:center}
+.cal.mini{margin-top:0}.mini .dia{min-height:0;padding:12px;box-shadow:0 1px 3px rgba(60,64,67,.25)}.mini .n{font-size:24px}.mini .toq{display:none}
+.dia.fec{background:#F1F3F4;cursor:default;color:var(--sub)}.dia.fec:hover{transform:none;box-shadow:0 1px 3px rgba(60,64,67,.25)}.dia.fec .tema{background:#fff;color:var(--sub)}
+.td{display:flex;gap:10px;align-items:center;border-bottom:1px solid #ECEFF1;padding:6px 0}.td button{flex:1;min-width:0;border:0;background:none;text-align:left;padding:6px 0;min-height:44px;color:var(--tx)}.td small{display:block;color:var(--sub);font-size:13px;font-weight:400}.td .bt{padding:8px 14px}
+.agd{background:var(--azul-c);color:var(--azul-e)}
 </style>
 </head>
 <body>
 <div class="hero"><div class="w">
   <div class="topo"><img class="logo" src="icones/icone-192.png" alt="" width="40" height="40"><b>Seu Trem</b><button class="bt" id="btMat"><span class="ms">menu_book</span>Materiais de apoio</button></div>
-  <h1>Escala da semana<br><span id="tit"></span></h1>
-  <p>Toque no seu dia, escolha o seu nome e veja horário, função e valor. É uma proposta: confirme com o João no WhatsApp.</p>
+  <h1>Escala do Seu Trem<br><span id="tit"></span></h1>
+  <p>Todos os ciclos até 31 de janeiro. Toque no seu dia, escolha o seu nome e veja horário, função e valor. Se estiver tudo certo, responda "combinado" ao João no WhatsApp.</p>
+  <div class="acoes hb"><a class="bt" id="btPdf" href="escala-seu-trem-todos-os-ciclos.pdf" download><span class="ms">picture_as_pdf</span>Baixar a escala em PDF</a></div>
 </div></div>
 <main class="w">
   <div class="cal" id="cal"></div>
+  <nav class="cic" id="cic" aria-label="Escolher o ciclo"></nav>
   <section class="custo" id="custo"></section>
-  <h2>A semana de cada um</h2><p class="exp">Seus dias, o que você faz e quanto recebe. Mande para a sua agenda no botão da sua caixa.</p>
-  <nav class="ir" id="ir" aria-label="Ir direto para uma pessoa"></nav>
+  <h2>Os seus dias</h2><p class="exp">Toque no seu nome para ver todos os ciclos, o que você recebe e pôr na agenda.</p>
+  <nav class="ir" id="ir" aria-label="Ver todos os dias de uma pessoa"></nav>
+  <h2 id="hp"></h2><p class="exp">O que você faz e quanto recebe neste ciclo.</p>
   <div class="pes" id="pes"></div>
+  <h2>Todos os ciclos</h2><p class="exp">De quarta a segunda; terça a casa fecha. Toque num dia para ver os detalhes.</p>
+  <div id="todos"></div>
 </main>
-<footer class="rod"><div class="w"><h2 style="margin-top:28px">Valores por função</h2><p class="exp">A hora vale pela função do dia. O fechamento conta na mesma hora, até você sair.</p><div class="glo" id="glo"></div><div class="inc" id="inc"></div><p class="exp" style="margin:20px 0 0" id="at"></p></div></footer>
+<footer class="rod"><div class="w"><h2 style="margin-top:28px">Valores por função</h2><p class="exp">A hora vale pela função do dia e conta até a sua saída real. Os valores da página são a previsão.</p><div class="glo" id="glo"></div><div class="inc" id="inc"></div><p class="exp" style="margin:20px 0 0" id="at"></p></div></footer>
 <dialog id="dlg"><div class="dc"><h2 id="dt"></h2><button class="x" aria-label="Fechar" id="fx"><span class="ms">close</span></button></div><div class="db" id="db"></div></dialog>
-<script src="semana.js?v=2"></script>
+<script src="semana.js?v=3"></script>
+<script src="ciclos.js?v=1"></script>
+<script src="agenda.js?v=1"></script>
 <script>
-const $=i=>document.getElementById(i), S=SEMANA, ic=(n)=>`<span class="ms" aria-hidden="true">${n}</span>`;
-const R=v=>'R$ '+v.toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+,)/g,'.');
-const DS=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
-const dt=d=>{const[a,m,x]=d.split('-').map(Number);return new Date(a,m-1,x)}, br=d=>d.slice(8)+'/'+d.slice(5,7), sem=d=>DS[dt(d).getDay()];
-const hoje=new Date(Date.now()-6*36e5).toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});
-const P=k=>S.pessoas[k], F=k=>S.funcoes[k];
-const hz=t=>t.quando||(t.ini?`${t.ini} às ${t.fim}${t.fech?' + fechamento':''}`:'');
-const fnome=t=>t.det&&!P(t.p).socio?t.det[0].toUpperCase()+t.det.slice(1):F(t.f).n;
-const inteiro=n=>n%1?R(n):'R$ '+n;
-function txtConta(t){const r=contaTurno(t); if(!r)return ''; if(r.tipo==='fixo')return `${R(r.base)} pela faxina`; if(r.tipo==='un')return `${t.qtd} blends × ${R(F(t.f).un)} = ${R(r.base)}`; return `${r.horas} h × ${inteiro(r.hora)} = ${R(r.base)}`;}
-function txtVolta(t){return P(t.p).semDesl?'':`Ida ${R(S.valores.ida)} · volta de Uber por nossa conta`;}
-$('tit').textContent=S.titulo; $('at').textContent='Atualizado em '+S.atualizado+'. Pagamento no primeiro dia útil da semana seguinte.';
-// calendário
-$('cal').innerHTML=S.dias.map((d,i)=>`<button class="dia ${d.d===hoje?'hoje':''}" data-d="${i}" aria-label="${sem(d.d)}, ${br(d.d)}: ver a escala"><span class="s">${sem(d.d)}${d.d===hoje?'<span class="hj">Hoje</span>':''}</span><span class="n">${+d.d.slice(8)}</span><span class="tema">${ic(d.ic)}${d.tema}</span><span class="gente">${d.turnos.map(t=>`<span class="l" style="--c:${P(t.p).cor}"><i class="bola"></i><span><b>${P(t.p).nome}</b> <small>${F(t.f).n.replace('Produção de blends','Blends')}${t.treino?', treino':''}</small></span></span>`).join('')}</span><span class="toq">Ver o meu dia</span></button>`).join('');
-// custo
-(()=>{const g={h:0,t:0,d:0,i:0,f:0};let n=0;const q=new Set();S.dias.forEach(d=>d.turnos.forEach(t=>{const r=contaTurno(t);if(!r)return;n++;q.add(t.p);g[t.treino?'t':r.tipo==='hora'?'h':'d']+=r.base;g.i+=r.ida;g.f+=r.fech}));
-const tot=Object.values(g).reduce((a,b)=>a+b,0);const L=[['h','Noites na função','#1A73E8'],['d','Faxina e blends','#188038'],['f','1 h de fechamento por turno','#F29900'],['t','Treino','#9334E6'],['i','Ida','#5F6368']].filter(x=>g[x[0]]);
-$('custo').innerHTML=`<div><div class="r">Total com freelas no ciclo</div><div class="v">${R(tot)}</div><div class="r">${q.size} pessoas · ${n} turnos · previsão</div></div><div><div class="faixa">${L.map(([k,,c])=>`<i style="width:${g[k]/tot*100}%;background:${c}"></i>`).join('')}</div><div class="leg">${L.map(([k,t,c])=>`<span style="--c:${c}"><i class="bola"></i>${t} <b>${R(g[k])}</b></span>`).join('')}</div><div class="r" style="margin-top:10px">${ic('local_taxi')} O Uber da volta entra à parte, pelo valor do recibo. O fechamento se acerta pela hora real de saída.</div></div>`;})();
-// pessoas
-const meus=p=>S.dias.flatMap((d,i)=>d.turnos.filter(t=>t.p===p).map(t=>({d,i,t})));
-const ordem=['lele','alexia','mila','sol','noite','victor','yuri'].filter(p=>meus(p).length);
-const time=(d,p)=>d.turnos.filter(t=>t.p!==p);
-$('pes').innerHTML=ordem.map(p=>{const m=meus(p),s=m.reduce((a,x)=>{const r=contaTurno(x.t);return r?a+r.base+r.ida:a},0),fe=m.some(x=>x.t.fech);
-return `<article class="p" id="p-${p}" style="--c:${P(p).cor}"><header><span class="av">${P(p).nome[0]}</span><div><h3>${P(p).nome}</h3><small>${m.length} ${m.length===1?'dia':'dias'} na semana</small></div>${P(p).socio?'':`<div class="tt"><b>${R(s)}</b>${fe?'+ fechamento':'na semana'}</div>`}</header>${P(p).nota?`<div class="nt">${P(p).nota}</div>`:''}${m.map(({d,t})=>`<div class="tn"><div class="a"><div class="dt"><small>${sem(d.d).slice(0,3)}</small><b>${+d.d.slice(8)}</b></div><div><div class="fn">${ic(F(t.f).ic)}${fnome(t)}${t.treino?'<span class="sl">treino</span>':''}${t.conf?'<span class="sl">a confirmar</span>':''}</div>${P(p).socio?`<div class="hr">${t.extra||'Com '+time(d,p).map(x=>`${P(x.p).nome} (${fnome(x).toLowerCase()}, ${hz(x)})`).join(', ')+'.'}</div>`:`<div class="hr">${hz(t)}</div><div class="cta"><b>${txtConta(t)}</b>${t.fech?` + ${inteiro(contaTurno(t).hora)}/h no fechamento`:''}</div><div class="cta">${[txtVolta(t),'1 refeição'].filter(Boolean).join(' · ')}</div>`}</div></div></div>`).join('')}<footer><button class="bt pri" data-ag="${p}">${ic('event_available')}Pôr na minha Google Agenda</button></footer></article>`}).join('');
-$('ir').innerHTML=ordem.map(p=>`<a href="#p-${p}" style="--c:${P(p).cor}"><i class="bola"></i>${P(p).nome}</a>`).join('');
-// glossário
+const $=i=>document.getElementById(i), {S,C,P,F,ORDEM,dt,br,sem,R,inteiro,hz,fnome,ida,meus,total,time,txtConta,txtVolta,gUrl}=AG, ic=n=>`<span class="ms" aria-hidden="true">${n}</span>`;
+const hoje=new Date(Date.now()-6*36e5).toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'}), ATUAL=AG.cicloDe(hoje);
+let ci=ATUAL; const qd=n=>n===ATUAL?(C[n].ini<=hoje?'agora':'a seguir'):'';
+$('at').textContent='Atualizado em '+S.atualizado+'. Pagamento no primeiro dia útil da semana seguinte.';
+const gente=d=>d.fechado?'<span class="gente"><small>Fechado</small></span>':`<span class="gente">${d.turnos.map(t=>`<span class="l" style="--c:${P(t.p).cor}"><i class="bola"></i><span><b>${P(t.p).nome}</b> <small>${F(t.f).n.replace('Produção de blends','Blends')}${t.treino?', treino':''}${t.conf?' ?':''}</small></span></span>`).join('')}</span>`;
+const cxd=i=>{const d=S.dias[i];return `<button class="dia ${d.d===hoje?'hoje':''} ${d.fechado?'fec':''}" ${d.fechado?'disabled':`data-d="${i}"`} aria-label="${sem(d.d)}, ${br(d.d)}: ver a escala"><span class="s">${sem(d.d)}${d.d===hoje?'<span class="hj">Hoje</span>':''}</span><span class="n">${+d.d.slice(8)}</span><span class="tema">${ic(d.ic)}${d.tema}</span>${gente(d)}${d.fechado?'':'<span class="toq">Ver o meu dia</span>'}</button>`};
+function pinta(){const c=C[ci];
+$('tit').textContent=c.t+(qd(ci)?' · '+qd(ci):'');
+$('cal').innerHTML=c.dias.map(cxd).join('');
+$('cic').innerHTML=C.map(x=>`<button data-c="${x.n}" ${x.n===ci?'aria-current="true"':''}><b>${x.t}</b><small>${qd(x.n)?'ciclo atual':'ciclo '+(x.n+1)}</small></button>`).join('');
+// custo do ciclo
+const g={h:0,t:0,d:0,i:0,f:0};let n=0;const q=new Set();c.dias.forEach(i=>S.dias[i].turnos.forEach(t=>{const r=contaTurno(t);if(!r)return;n++;q.add(t.p);g[t.treino?'t':r.tipo==='hora'?'h':'d']+=r.base;g.i+=ida(t);g.f+=r.fech}));
+const tot=Object.values(g).reduce((a,b)=>a+b,0),L=[['h','Noites na função','#1A73E8'],['d','Faxina e blends','#188038'],['f','1 h de fechamento por turno','#F29900'],['t','Treino','#9334E6'],['i','Ida','#5F6368']].filter(x=>g[x[0]]);
+$('custo').innerHTML=`<div><div class="r">Total com freelas no ciclo</div><div class="v">${R(tot)}</div><div class="r">${q.size} pessoas · ${n} turnos · previsão</div></div><div><div class="faixa">${L.map(([k,,k2])=>`<i style="width:${g[k]/tot*100}%;background:${k2}"></i>`).join('')}</div><div class="leg">${L.map(([k,t,k2])=>`<span style="--c:${k2}"><i class="bola"></i>${t} <b>${R(g[k])}</b></span>`).join('')}</div><div class="r" style="margin-top:10px">${ic('local_taxi')} O Uber da volta entra à parte, pelo valor do recibo. O fechamento se acerta pela hora real de saída.</div></div>`;
+$('hp').textContent=`Ciclo de ${c.t}: cada um`;
+$('pes').innerHTML=ORDEM.filter(p=>meus(p,ci).length).map(p=>{const m=meus(p,ci),fe=m.some(x=>x.t.fech);
+return `<article class="p" id="p-${p}" style="--c:${P(p).cor}"><header><span class="av">${P(p).nome[0]}</span><div><h3>${P(p).nome}</h3><small>${m.length} ${m.length===1?'dia':'dias'} no ciclo</small></div>${P(p).socio?'':`<div class="tt"><b>${R(total(p,ci))}</b>${fe?'+ fechamento':'no ciclo'}</div>`}</header>${P(p).nota?`<div class="nt">${P(p).nota}</div>`:''}${m.map(({d,t})=>linha(d,t,p)).join('')}<footer><button class="bt pri" data-t="${p}">${ic('event_available')}Todos os meus dias e agenda</button></footer></article>`}).join('')}
+function linha(d,t,p){return `<div class="tn"><div class="a"><div class="dt"><small>${sem(d.d).slice(0,3)}</small><b>${+d.d.slice(8)}</b></div><div><div class="fn">${ic(F(t.f).ic)}${fnome(t)}${t.treino?'<span class="sl">treino</span>':''}${t.conf?'<span class="sl">a confirmar</span>':''}</div>${P(p).socio?`<div class="hr">${t.extra||'Com '+time(d,p).map(x=>`${P(x.p).nome} (${fnome(x).toLowerCase()}${hz(x)?', '+hz(x):''})`).join(', ')+'.'}</div>`:`<div class="hr">${hz(t)}</div><div class="cta"><b>${txtConta(t)}</b>${t.fech?` + ${inteiro(contaTurno(t).hora)}/h no fechamento`:''}</div><div class="cta">${[txtVolta(t),'1 refeição'].filter(Boolean).join(' · ')}</div>`}</div></div></div>`}
+$('ir').innerHTML=ORDEM.map(p=>`<button data-t="${p}" style="--c:${P(p).cor}"><i class="bola"></i>${P(p).nome}</button>`).join('');
+$('todos').innerHTML=C.map(c=>`<section class="cc"><h3>${c.t}${qd(c.n)?`<span class="hj">${qd(c.n)}</span>`:''}</h3><div class="cal mini">${c.dias.map(cxd).join('')}</div></section>`).join('');
+// valores
 const G=[['outdoor_grill','Chapa','R$ 20','por hora'],['lunch_dining','Fritadeira','R$ 16','por hora'],['table_restaurant','Mesas','R$ 15','por hora'],['supervisor_account','Gerente geral','R$ 20','por hora'],['school','Treino','R$ 10','por hora, quando houver'],['cleaning_services','Faxina','R$ 80','por pessoa'],['blender','Blends','R$ 0,75','por unidade']];
 $('glo').innerHTML=G.map(g=>`<div>${ic(g[0])}<small style="display:block">${g[1]}</small><b>${g[2]}</b><small>${g[3]}</small></div>`).join('');
 $('inc').innerHTML=[['directions_bus','Ida: R$ 6,50','O ônibus de cada pessoa, por dia.'],['local_taxi','Volta: Uber integral','Guarde o recibo e mande no WhatsApp. Sol e Noite voltam juntas.'],['restaurant','1 refeição por dia','Por conta da casa.'],['directions_car','Com carona na volta: R$ 10','É o valor pago pelo deslocamento do dia.']].map(x=>`<div>${ic(x[0])}<span><b>${x[1]}</b>${x[2]}</span></div>`).join('');
@@ -141,29 +153,28 @@ $('inc').innerHTML=[['directions_bus','Ida: R$ 6,50','O ônibus de cada pessoa, 
 const D=$('dlg'); const abre=(t,h)=>{$('dt').innerHTML=t;$('db').innerHTML=h;if(!D.open)D.showModal();D.scrollTop=0}; $('fx').onclick=()=>D.close(); D.onclick=e=>{if(e.target===D)D.close()};
 const matLista=ids=>ids.map(k=>{const m=S.materiais[k];return `<a class="mt" href="materiais/${m.a}" download>${ic(m.tipo==='Leitura'?'menu_book':'map')}<span><b>${m.t}</b><small>${m.tipo} · PDF</small></span>${ic('download')}</a>`}).join('');
 function cxDia(i){const d=S.dias[i];abre(`${sem(d.d)}, ${br(d.d)}`,`<p class="exp" style="margin:0">Quem é você?</p><div class="quem">${d.turnos.filter(t=>t.p!=='jp').map(t=>`<button style="--c:${P(t.p).cor}" data-q="${i},${t.p}"><span class="av">${P(t.p).nome[0]}</span>${P(t.p).nome}</button>`).join('')}</div>`)}
-function cxPessoa(i,p){const d=S.dias[i],t=d.turnos.find(x=>x.p===p),f=F(t.f),so=P(p).socio,r=contaTurno(t);
+function cxPessoa(i,p){const d=S.dias[i],t=d.turnos.find(x=>x.p===p); if(!t)return cxDia(i); const f=F(t.f),r=contaTurno(t);
 const l=(c,b,s)=>`<div class="ln">${ic(c)}<div><b>${b}</b>${s?`<small>${s}</small>`:''}</div></div>`;
-abre(`${P(p).nome} · ${sem(d.d)}, ${br(d.d)}`,`<div style="--c:${P(p).cor}">${t.conf?`<div class="avs">${t.conf}</div>`:''}${t.extra?`<div class="avs">${t.extra}</div>`:''}${hz(t)?l('schedule',hz(t),t.fech?'O fechamento vai até a casa ficar pronta.':''):''}
+abre(`${P(p).nome} · ${sem(d.d)}, ${br(d.d)}`,`<div style="--c:${P(p).cor}">${t.conf?`<div class="avs">${t.conf}</div>`:''}${t.extra?`<div class="avs">${t.extra}</div>`:''}${t.obs?`<div class="avs">${t.obs}</div>`:''}${hz(t)?l('schedule',hz(t),t.fech?'O fechamento vai até a casa ficar pronta.':''):''}
 <div class="ln">${ic(f.ic)}<div><b>${fnome(t)}${t.treino?' · treino':''}</b><ul>${f.faz.map(x=>`<li>${x}</li>`).join('')}</ul></div></div>
-${r?l('payments',txtConta(t),t.fech?`Mais ${inteiro(r.hora)} por hora de fechamento.`:'')+(P(p).semDesl?l('info',P(p).nota,''):l('directions_bus',`Ida: ${R(r.ida)}`,'')+l('local_taxi','Volta: Uber integral por nossa conta',(p==='sol'||p==='noite')?'Sol e Noite voltam juntas.':'Mande o recibo no WhatsApp.'))+l('restaurant','1 refeição no dia',''):''}
-${l('groups','Com você',time(d,p).map(x=>`${P(x.p).nome}: ${fnome(x)}${hz(x)?', '+hz(x):''}`).join('<br>'))}
+${r?l('payments',txtConta(t),t.fech?`Mais ${inteiro(r.hora)} por hora de fechamento.`:'')+(P(p).semDesl?l('info',P(p).nota,''):t.carona?l('directions_car','Volta de carona: R$ 10 de deslocamento',''):l('directions_bus',`Ida: ${R(r.ida)}`,'')+l('local_taxi','Volta: Uber integral por nossa conta',(p==='sol'||p==='noite')?'Sol e Noite voltam juntas.':'Mande o recibo no WhatsApp.'))+l('restaurant','1 refeição no dia',''):''}
+${time(d,p).length?l('groups','Com você',time(d,p).map(x=>`${P(x.p).nome}: ${fnome(x)}${hz(x)?', '+hz(x):''}`).join('<br>')):''}
 ${f.mat.length?`<div class="mg">Para estudar antes</div>${matLista(f.mat)}`:''}
-<div class="acoes"><a class="bt pri" target="_blank" rel="noopener" href="${gUrl(d,t)}">${ic('event_available')}Pôr na Google Agenda</a><button class="bt" data-d="${i}">${ic('arrow_back')}Outro nome</button></div></div>`)}
+<div class="acoes"><a class="bt pri" target="_blank" rel="noopener" href="${gUrl(d,t)}">${ic('event_available')}Pôr este dia na Google Agenda</a><button class="bt" data-t="${p}">${ic('calendar_month')}Todos os meus dias</button><button class="bt" data-d="${i}">${ic('arrow_back')}Outro nome</button></div></div>`)}
 $('btMat').onclick=()=>{const g={};Object.entries(S.materiais).forEach(([k,m])=>(g[m.g]=g[m.g]||[]).push(k));abre('Materiais de apoio','<p class="exp" style="margin:0">A lâmina é o mapa da função em uma página. A leitura explica com calma, para ler em casa.</p>'+['Chapa','Fritadeira','Mesas','Gerente geral'].map(x=>`<div class="mg">${x}</div>${matLista(g[x])}`).join(''))};
-// agenda
-function evento(d,t){const p=P(t.p),n=d.d.replace(/-/g,''),prox=x=>{const y=dt(x);y.setDate(y.getDate()+1);return y.getFullYear()+String(y.getMonth()+1).padStart(2,'0')+String(y.getDate()).padStart(2,'0')};
-let a,b; if(t.quando){a=n;b=prox(d.d)} else {const h0=t.ini||t.ag||'17:00', w=dt(d.d).getDay(), h1=t.fim||t.agf||(w===5||w===6?'00:00':'23:00');a=n+'T'+h0.replace(':','')+'00';b=(h1<'08:00'?prox(d.d):n)+'T'+h1.replace(':','')+'00'}
-const r=contaTurno(t), li=x=>`- ${P(x.p).nome}: ${fnome(x)}${x.treino?' (treino)':''}${hz(x)?', '+hz(x):''}${x.conf?' (a confirmar)':''}`;
-const tx=[`${fnome(t)}${t.treino?' (treino)':''}${hz(t)?': '+hz(t):''}`]; if(t.conf)tx.push(t.conf); if(t.extra)tx.push(t.extra);
-if(r){tx.push('',`Valor: ${txtConta(t)}${t.fech?' + fechamento a '+inteiro(r.hora)+'/h':''}`); if(txtVolta(t))tx.push(txtVolta(t)); if(p.nota)tx.push(p.nota); tx.push('1 refeição no dia');}
-tx.push('',p.socio?'Quem trabalha com você:':'Com você:',...time(d,t.p).map(li),'','Escala: https://jpauloclemente.github.io/dashboards/escala/');
-return {a,b,ti:`Seu Trem · ${fnome(t)}${t.treino?' (treino)':''}`,tx:tx.join('\n')}}
-function gUrl(d,t){const e=evento(d,t);return 'https://calendar.google.com/calendar/render?action=TEMPLATE&ctz=America/Sao_Paulo&text='+encodeURIComponent(e.ti)+'&dates='+e.a+'/'+e.b+'&details='+encodeURIComponent(e.tx)+'&location='+encodeURIComponent('Seu Trem')}
-function ics(p){const es=x=>x.replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/([,;])/g,'\\$1'),u=x=>new Date(`${x.slice(0,4)}-${x.slice(4,6)}-${x.slice(6,8)}T${x.slice(9,11)}:${x.slice(11,13)}:00-03:00`).toISOString().replace(/[-:]|\.\d+/g,'');
-const dob=l=>{const e=new TextEncoder();let o='',n=0;for(const c of l){const k=e.encode(c).length;if(n+k>73){o+='\r\n ';n=1}o+=c;n+=k}return o};
-return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Seu Trem//Escala//PT','CALSCALE:GREGORIAN',...meus(p).flatMap(({d,t})=>{const e=evento(d,t),h=e.a.includes('T');return ['BEGIN:VEVENT',`UID:${p}-${d.d}@seutrem`,'DTSTAMP:'+new Date().toISOString().replace(/[-:]|\.\d+/g,''),h?'DTSTART:'+u(e.a):'DTSTART;VALUE=DATE:'+e.a,h?'DTEND:'+u(e.b):'DTEND;VALUE=DATE:'+e.b,'SUMMARY:'+es(e.ti),'DESCRIPTION:'+es(e.tx),'LOCATION:Seu Trem','END:VEVENT'].map(dob)}),'END:VCALENDAR'].join('\r\n')+'\r\n'}
-function cxAgenda(p){abre(`Agenda · ${P(p).nome}`,`<p class="exp" style="margin:0">Toque em cada dia: a Google Agenda abre com tudo preenchido, é só salvar.</p>${meus(p).map(({d,t})=>`<a class="mt" target="_blank" rel="noopener" href="${gUrl(d,t)}">${ic('event')}<span><b>${sem(d.d)}, ${br(d.d)}</b><small>${fnome(t)}${hz(t)?' · '+hz(t):''}</small></span>${ic('add')}</a>`).join('')}<div class="mg">Todos os dias de uma vez</div><p class="exp" style="margin:4px 0 0">Baixe o arquivo. No computador, importe em Google Agenda &gt; Configurações &gt; Importar. No iPhone, abra o arquivo para pôr no Calendário.</p><div class="acoes"><button class="bt" data-ics="${p}">${ic('download')}Baixar a semana inteira</button></div>`)}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-d],[data-q],[data-ag],[data-ics]');if(!b)return;const x=b.dataset;if(x.d)cxDia(+x.d);else if(x.q){const[i,p]=x.q.split(',');cxPessoa(+i,p)}else if(x.ag)cxAgenda(x.ag);else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([ics(x.ics)],{type:'text/calendar;charset=utf-8'}));a.download=`escala-seu-trem-${x.ics}.ics`;a.click()}});
+// todos os dias de uma pessoa + agenda (um lembrete por dia, com o link da escala daquele dia)
+function cxTodos(p){const m=meus(p).filter(x=>x.d.d>=hoje),web=location.host==='localhost:5189'?'jpauloclemente.github.io/dashboards/escala/':location.host+location.pathname.replace(/[^/]*$/,''),feed=`webcal://${web}agenda/${p}.ics`,apple=/iPhone|iPad|Macintosh/.test(navigator.userAgent);
+const soma=m.reduce((a,x)=>{const r=contaTurno(x.t);return r?a+r.base+ida(x.t):a},0);
+const todos=`<a class="bt pri" href="${apple?feed:'https://calendar.google.com/calendar/u/0/r?cid='+encodeURIComponent(feed)}" ${apple?'':'target="_blank" rel="noopener"'}>${ic('event_available')}Pôr todos os dias de uma vez</a>`;
+abre(`${P(p).nome} · todos os dias`,`<p class="exp" style="margin:0">${m.length} dias até 31/01${P(p).socio?'':` · previsão de <b>${R(soma)}</b>, com a ida${m.some(x=>x.t.fech)?', mais o fechamento':''}`}</p>
+<div class="avs agd"><b>${ic('notifications_active')} Lembrete na agenda</b><br>Toque em <b>Lembrar</b> em cada dia e salve. No dia, a sua agenda avisa para conferir a escala e traz o link que abre direto na sua função.</div>
+${C.map(c=>{const k=m.filter(x=>x.d.c===c.n);return k.length?`<div class="mg">${c.t}</div>${k.map(({d,i,t})=>`<div class="td"><button data-q="${i},${p}"><b>${sem(d.d).slice(0,3)} ${br(d.d)}</b><small>${fnome(t)}${hz(t)?' · '+hz(t):''}${t.conf?' · a confirmar':''}</small></button><a class="bt" target="_blank" rel="noopener" aria-label="Pôr ${br(d.d)} na Google Agenda" href="${gUrl(d,t)}">${ic('event')}Lembrar</a></div>`).join('')}`:''}).join('')}
+<div class="mg">Todos de uma vez</div><p class="exp" style="margin:4px 0 0">${apple?'Abre o Calendário e pede para assinar: todos os dias entram e se atualizam quando a escala muda.':'Pelo computador: a Google Agenda pergunta se quer adicionar, e todos os dias entram e se atualizam quando a escala muda. No celular Android, use o botão Lembrar de cada dia.'}</p><div class="acoes">${todos}<a class="bt" href="agenda/${p}.ics" download>${ic('download')}Baixar o arquivo da agenda</a></div>`)}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-d],[data-q],[data-t],[data-c]');if(!b)return;const x=b.dataset;if(x.c){ci=+x.c;pinta();scrollTo({top:0,behavior:'smooth'})}else if(x.d)cxDia(+x.d);else if(x.q){const[i,p]=x.q.split(',');cxPessoa(+i,p)}else cxTodos(x.t)});
+// link do lembrete: ?dia=2026-12-23&p=lele abre direto o dia da pessoa
+const qs=new URLSearchParams(location.search),iq=S.dias.findIndex(d=>d.d===qs.get('dia')),pq=qs.get('p');
+if(iq>=0)ci=S.dias[iq].c; pinta();
+if(iq>=0&&!S.dias[iq].fechado){S.pessoas[pq]?cxPessoa(iq,pq):cxDia(iq)}else if(S.pessoas[pq]&&pq!=='jp')cxTodos(pq);
 </script>
 </body>
 </html>

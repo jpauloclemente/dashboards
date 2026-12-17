@@ -1,0 +1,625 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Seu Trem//Escala//PT
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Seu Trem · escala de Yuri
+X-WR-TIMEZONE:America/Sao_Paulo
+REFRESH-INTERVAL;VALUE=DURATION:PT6H
+X-PUBLISHED-TTL:PT6H
+BEGIN:VEVENT
+UID:yuri-2026-12-16-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261216T210000Z
+DTEND:20261217T020000Z
+SUMMARY:Seu Trem hoje: Gerente geral · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-16&p=yuri\n\nQuarta\,
+  16/12 · Yuri\nGerente geral\nCombinar com a Sol e a Noite o horário d
+ a faxina. A Noite avisou: "consigo ir até as 17h". À noite\, só você
+  e o JP.\n\nCom você:\n- Sol: Faxina\, Horário a combinar com o Yuri\n
+ - Noite: Faxina\, Horário a combinar com o Yuri\n- JP: Gerente geral
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-16&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2026-12-17-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261217T210000Z
+DTEND:20261218T020000Z
+SUMMARY:Seu Trem hoje: Gerente geral · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-17&p=yuri\n\nQuinta\,
+  17/12 · Yuri\nGerente geral\nCombinar com a Sol e a Noite o horário d
+ a produção: 200 blends durante a tarde. À noite\, só você e o JP.\n
+ \nCom você:\n- Sol: Produção de blends\, À tarde\, horário a combin
+ ar com o Yuri\n- Noite: Produção de blends\, À tarde\, horário a com
+ binar com o Yuri\n- JP: Gerente geral
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-17&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2026-12-18-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261218T200000Z
+DTEND:20261219T030000Z
+SUMMARY:Seu Trem hoje: Gerente geral · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-18&p=yuri\n\nSexta\, 
+ 18/12 · Yuri\nGerente geral\n\nCom você:\n- Lele: Chapa\, 17:00 às 00
+ :00 + fechamento\n- Alexia: Fritadeira\, 17:00 às 00:00 + fechamento\n-
+  Victor: Mesas\, 17:00 às 00:00 + fechamento
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-18&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2026-12-19-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261219T200000Z
+DTEND:20261220T030000Z
+SUMMARY:Seu Trem hoje: Gerente geral · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-19&p=yuri\n\nSábado\
+ , 19/12 · Yuri\nGerente geral\n\nCom você:\n- Lele: Chapa\, 17:00 às 
+ 00:00 + fechamento\n- Mila: Fritadeira\, 17:00 às 00:00 + fechamento\n-
+  Victor: Mesas\, 17:00 às 00:00 + fechamento
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-19&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2026-12-20-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261220T200000Z
+DTEND:20261221T020000Z
+SUMMARY:Seu Trem hoje: Gerente geral · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-20&p=yuri\n\nDomingo\
+ , 20/12 · Yuri\nGerente geral\n\nCom você:\n- Lele: Chapa\, 17:00 às 
+ 23:00 + fechamento\n- Sol: Fritadeira\, 17:00 às 23:00 + fechamento\n- 
+ Noite: Mesas\, 17:00 às 23:00 + fechamento
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-20&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2026-12-21-cozinha@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261221T200000Z
+DTEND:20261222T030000Z
+SUMMARY:Seu Trem hoje: Cozinha geral · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-21&p=yuri\n\nSegunda\
+ , 21/12 · Yuri\nCozinha geral\n\nCom você:\n- Victor: Gerente geral\, 
+ 17:00 às 00:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-21&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2026-12-23-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261223T200000Z
+DTEND:20261224T020000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-23&p=yuri\n\nQuarta\,
+  23/12 · Yuri\nGerente geral: 17:00 às 23:00\n\nCom você:\n- Lele: Ch
+ apa\, 17:00 às 23:00\n- Alexia: Fritadeira\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-23&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2026-12-25-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261225T200000Z
+DTEND:20261226T040000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-25&p=yuri\n\nSexta\, 
+ 25/12 · Yuri\nGerente geral: 17:00 às 01:00\n\nCom você:\n- Alexia: C
+ hapa\, 17:00 às 01:00\n- Mila: Fritadeira\, 17:00 às 01:00\n- Noite: M
+ esas\, 17:00 às 23:00\n- Sol: Fritadeira\, 17:00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-25&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2026-12-26-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261226T200000Z
+DTEND:20261227T040000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-26&p=yuri\n\nSábado\
+ , 26/12 · Yuri\nGerente geral: 17:00 às 01:00\n\nCom você:\n- Victor:
+  Mesas\, 17:00 às 01:00\n- Lele: Chapa\, 17:00 às 01:00\n- Mila: Frita
+ deira\, 17:00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-26&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2026-12-27-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261227T200000Z
+DTEND:20261228T030000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-27&p=yuri\n\nDomingo\
+ , 27/12 · Yuri\nGerente geral: 17:00 às 00:00\n\nCom você:\n- Lele: M
+ esas\, 17:00 às 00:00\n- Victor: Fritadeira\, 17:00 às 00:00\n- Mila: 
+ Chapa\, 17:00 às 00:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-27&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2026-12-28-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261228T200000Z
+DTEND:20261229T020000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-28&p=yuri\n\nSegunda\
+ , 28/12 · Yuri\nGerente geral: 17:00 às 23:00\n\nCom você:\n- Mila: C
+ hapa\, 17:00 às 23:00\n- Noite: Mesas\, 17:00 às 23:00\n- Sol: Fritade
+ ira\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-28&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2026-12-30-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20261230T200000Z
+DTEND:20261231T020000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2026-12-30&p=yuri\n\nQuarta\,
+  30/12 · Yuri\nGerente geral: 17:00 às 23:00\n\nCom você:\n- Lele: Ch
+ apa\, 17:00 às 23:00\n- Sol: Fritadeira\, 17:00 às 23:00\n- Noite: Mes
+ as\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2026-12-30&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-01-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270101T200000Z
+DTEND:20270102T040000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-01&p=yuri\n\nSexta\, 
+ 01/01 · Yuri\nGerente geral: 17:00 às 01:00\n\nCom você:\n- Victor: M
+ esas\, 17:00 às 01:00\n- Mila: Chapa\, 17:00 às 01:00\n- Sol: Fritadei
+ ra\, 17:00 às 01:00\n- Noite: Mesas\, 17:00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-01&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-02-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270102T200000Z
+DTEND:20270103T040000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-02&p=yuri\n\nSábado\
+ , 02/01 · Yuri\nGerente geral: 17:00 às 01:00\n\nCom você:\n- Lele: C
+ hapa\, 17:00 às 01:00\n- Mila: Fritadeira\, 17:00 às 01:00\n- Victor: 
+ Mesas\, 17:00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-02&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-03-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270103T200000Z
+DTEND:20270104T030000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-03&p=yuri\n\nDomingo\
+ , 03/01 · Yuri\nGerente geral: 17:00 às 00:00\n\nCom você:\n- Victor:
+  Mesas\, 17:00 às 00:00\n- Lele: Chapa\, 17:00 às 00:00\n- Mila: Frita
+ deira\, 17:00 às 00:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-03&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-04-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270104T200000Z
+DTEND:20270105T020000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-04&p=yuri\n\nSegunda\
+ , 04/01 · Yuri\nGerente geral: 17:00 às 23:00\n\nCom você:\n- Alexia:
+  Fritadeira\, 17:00 às 23:00\n- Mila: Chapa\, 17:00 às 23:00\n- Victor
+ : Mesas\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-04&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-06-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270106T200000Z
+DTEND:20270107T020000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-06&p=yuri\n\nQuarta\,
+  06/01 · Yuri\nGerente geral: 17:00 às 23:00\n\nCom você:\n- Lele: Ch
+ apa\, 17:00 às 23:00\n- Sol: Fritadeira\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-06&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-07-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270107T200000Z
+DTEND:20270108T020000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-07&p=yuri\n\nQuinta\,
+  07/01 · Yuri\nGerente geral: 17:00 às 23:00\n\nCom você:\n- Alexia: 
+ Chapa\, 17:00 às 23:00\n- Mila: Fritadeira\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-07&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-08-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270108T200000Z
+DTEND:20270109T040000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-08&p=yuri\n\nSexta\, 
+ 08/01 · Yuri\nGerente geral: 17:00 às 01:00\n\nCom você:\n- Lele: Cha
+ pa\, 17:00 às 00:00\n- Alexia: Fritadeira\, 17:00 às 01:00\n- Noite: M
+ esas\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-08&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-09-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270109T200000Z
+DTEND:20270110T040000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-09&p=yuri\n\nSábado\
+ , 09/01 · Yuri\nGerente geral: 17:00 às 01:00\n\nCom você:\n- Lele: C
+ hapa\, 17:00 às 01:00\n- Mila: Fritadeira\, 17:00 às 01:00\n- Victor: 
+ Mesas\, 17:00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-09&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-10-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270110T200000Z
+DTEND:20270111T030000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-10&p=yuri\n\nDomingo\
+ , 10/01 · Yuri\nGerente geral: 17:00 às 00:00\n\nCom você:\n- Lele: C
+ hapa\, 17:00 às 00:00\n- Noite: Mesas\, 17:00 às 00:00\n- Sol: Fritade
+ ira\, 17:00 às 00:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-10&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-11-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270111T200000Z
+DTEND:20270112T020000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-11&p=yuri\n\nSegunda\
+ , 11/01 · Yuri\nGerente geral: 17:00 às 23:00\n\nCom você:\n- Alexia:
+  Chapa\, 17:00 às 23:00\n- Mila: Fritadeira\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-11&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-13-mesas@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270113T200000Z
+DTEND:20270114T020000Z
+SUMMARY:Seu Trem hoje: Mesas\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-13&p=yuri\n\nQuarta\,
+  13/01 · Yuri\nMesas: 17:00 às 23:00\n\nCom você:\n- Alexia: Chapa\, 
+ 17:00 às 23:00\n- Sol: Fritadeira\, 17:00 às 23:00\n- Victor: Gerente 
+ geral\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-13&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-22-mesas@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270122T200000Z
+DTEND:20270123T040000Z
+SUMMARY:Seu Trem hoje: Mesas\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-22&p=yuri\n\nSexta\, 
+ 22/01 · Yuri\nMesas: 17:00 às 01:00\n\nCom você:\n- JP: Gerente geral
+ \, 17:00 às 01:00\n- Lele: Chapa\, 17:00 às 00:00\n- Alexia: Fritadeir
+ a\, 17:00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-22&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-23-mesas@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270123T200000Z
+DTEND:20270124T040000Z
+SUMMARY:Seu Trem hoje: Mesas\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-23&p=yuri\n\nSábado\
+ , 23/01 · Yuri\nMesas: 17:00 às 01:00\n\nCom você:\n- JP: Gerente ger
+ al\, 17:00 às 01:00\n- Lele: Chapa\, 17:00 às 01:00\n- Mila: Fritadeir
+ a\, 17:00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-23&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-24-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270124T200000Z
+DTEND:20270125T030000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-24&p=yuri\n\nDomingo\
+ , 24/01 · Yuri\nGerente geral: 17:00 às 00:00\n\nCom você:\n- JP: Mes
+ as\, 17:00 às 00:00\n- Sol: Chapa\, 17:00 às 00:00\n- Noite: Fritadeir
+ a\, 17:00 às 00:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-24&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-25-chapa@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270125T200000Z
+DTEND:20270126T020000Z
+SUMMARY:Seu Trem hoje: Chapa\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-25&p=yuri\n\nSegunda\
+ , 25/01 · Yuri\nChapa: 17:00 às 23:00\n\nCom você:\n- Lele: Gerente g
+ eral\, 17:00 às 23:00\n- JP: Mesas\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-25&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-27-chapa@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270127T200000Z
+DTEND:20270128T020000Z
+SUMMARY:Seu Trem hoje: Chapa\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-27&p=yuri\n\nQuarta\,
+  27/01 · Yuri\nChapa: 17:00 às 23:00\n\nCom você:\n- JP: Mesas\, 17:0
+ 0 às 23:00\n- Lele: Gerente geral\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-27&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-28-chapa@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270128T200000Z
+DTEND:20270129T020000Z
+SUMMARY:Seu Trem hoje: Chapa\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-28&p=yuri\n\nQuinta\,
+  28/01 · Yuri\nChapa: 17:00 às 23:00\n\nCom você:\n- JP: Mesas\, 17:0
+ 0 às 23:00\n- Lele: Gerente geral\, 17:00 às 23:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-28&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-29-mesas@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270129T200000Z
+DTEND:20270130T040000Z
+SUMMARY:Seu Trem hoje: Mesas\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-29&p=yuri\n\nSexta\, 
+ 29/01 · Yuri\nMesas: 17:00 às 01:00\n\nCom você:\n- JP: Gerente geral
+ \, 17:00 às 01:00\n- Lele: Chapa\, 17:00 às 00:00\n- Sol: Fritadeira\,
+  17:00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-29&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:yuri-2027-01-30-ggeral@seutrem
+DTSTAMP:20261217T104620Z
+DTSTART:20270130T200000Z
+DTEND:20270131T040000Z
+SUMMARY:Seu Trem hoje: Gerente geral\, 17:00 · confira a escala
+DESCRIPTION:👉 CONFIRA A ESCALA DE HOJE\, toque no link:\nhttps://jpaul
+ oclemente.github.io/dashboards/escala/?dia=2027-01-30&p=yuri\n\nSábado\
+ , 30/01 · Yuri\nGerente geral: 17:00 às 01:00\n\nCom você:\n- JP: Mes
+ as\, 17:00 às 01:00\n- Lele: Chapa\, 17:00 às 01:00\n- Mila: Fritadeir
+ a\, 17:00 às 01:00
+URL:https://jpauloclemente.github.io/dashboards/escala/?dia=2027-01-30&p=
+ yuri
+LOCATION:Seu Trem
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Confira a escala do Seu Trem de hoje
+TRIGGER:-PT4H
+END:VALARM
+END:VEVENT
+END:VCALENDAR

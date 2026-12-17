@@ -1,7 +1,7 @@
 // A ESCALA DA SEMANA. Para a próxima semana, mude só este arquivo: a página (index.html) e o painel do sistema
 // (node enviar-ao-sistema.js) leem daqui. Valores decididos por JP em 16/12/2026.
 const SEMANA = {
-  titulo: '16 a 21 de dezembro', atualizado: '16/12/2026', inicio: '2026-12-16', fim: '2026-12-21',
+  titulo: '16 a 21 de dezembro', atualizado: '17/12/2026', inicio: '2026-12-16', fim: '2026-12-21',
   valores: { ida: 6.5, treino: 10 },
   pessoas: {
     yuri:   { nome: 'Yuri', cor: '#7B1FA2', socio: true },
