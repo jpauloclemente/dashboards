@@ -3106,7 +3106,7 @@ let NA_TELA = null, TV_AJUSTA = false;
 const naTela = fila => NA_TELA ? fila.filter(c => NA_TELA.has(c.id)) : fila;
 function painelDaTela(tv) {
   const fila = naTela(filaDe('cozinha')); const compacta = !!tv.querySelector('.painel.compacta');
-  [['.painel', telaPainel(fila, compacta)], ['.frituras', telaLidera(fila, compacta)]].forEach(([s, html]) => {
+  [['.painel', telaPainel(fila, compacta)], ['.frituras', telaLidera(fila, compacta)], ['.pa-add-l', botaoAdicionar(filaDe('cozinha'))]].forEach(([s, html]) => {
     const el = tv.querySelector(s); if (!el) return; const lado = (el.querySelector('.fr-fila') || {}).scrollLeft;
     const cx = document.createElement('div'); cx.innerHTML = html; const novo = cx.firstElementChild; if (!novo) { el.remove(); return; }
     novo.style.cssText = el.style.cssText; el.replaceWith(novo); const ff = novo.querySelector('.fr-fila'); if (ff && lado) ff.scrollLeft = lado;
@@ -3133,16 +3133,14 @@ function telaPainel(fila, compacta) {
   const a = somaPainel(atual), e = somaPainel(espera);
   // v50 (JP, 12/12/2026): toda caixa mostra o +N do que chegou, também a que ainda está em 0 (ex.: +2 grão de bico)
   const tile = ([k, i1, rot]) => `<div class="pa-t pa-${k}${e[k] ? ' tem-novo' : ''}">${ic(i1)}<b class="pa-n">${a[k]}</b>${e[k] ? `<button class="pa-mais" data-a="levaTodos" title="Chegou agora: toque em ADICIONAR">+${e[k]}</button>` : ''}<span class="pa-l">${rot}</span></div>`;
-  // o que chegou, do mais novo para o mais antigo, numa linha só
-  const novos = espera.slice().sort((x, y) => (cardInicio(y) || 0) - (cardInicio(x) || 0)).map(c => {
-    const d = somaPainel([c]); const ch = PA_T.filter(([k]) => d[k]).map(([k, , , curto]) => `<span class="pa-d">+${d[k]} ${curto}</span>`).join('');
-    return `<span class="pa-novo"><b>${esc(String(c.ref || '').split(' · ')[0])}</b>${ch}</span>`;
-  }).join('');
-  return `<div class="painel${compacta ? ' compacta' : ''}${espera.length ? ' com-novo' : ''}"><div class="pa-cab"><span class="pa-tit">${ic('skillet')} Demanda da noite</span><span class="sub pa-np">${atual.length} ${atual.length === 1 ? 'pedido' : 'pedidos'}</span>
-    ${espera.length ? `<div class="pa-novos"><span class="pa-ch-t">${ic('notifications_active')} Chegou</span>${novos}</div>${EXIBE ? '' : `<button class="pa-vi" data-a="levaTodos">${ic('add')} ADICIONAR</button>`}`
-      : '<span class="pa-leg"><b>número</b> = o que está em produção · item marcado ou FEITO desconta</span>'}</div>
-    ${(gs => gs.length ? `<div class="pa-grupos">${gs.map(([cls, rot, ts]) => `<div class="pa-g ${cls}" style="--n:${ts.length}"><span class="pa-gt">${rot}</span><div class="pa-grade">${ts.map(tile).join('')}</div></div>`).join('')}</div>` : '<span class="sub">Nada da chapa em produção.</span>')([['ch', 'Na chapa', PA_T.filter(([k]) => !FRIT_COR[k] && (a[k] || e[k]))], ['fr', 'Na fritadeira', PA_T.filter(([k]) => FRIT_COR[k] && (a[k] || e[k]))]].filter(g => g[2].length))}</div>`;
+  // v59 (JP, 17/12/2026): sem a barra de cima (título, faixa "Chegou", legenda): os +N nas caixas bastam. Sem as caixas
+  // da fritadeira: a faixa por pedido (telaLidera) já é a leitura dela. O ADICIONAR foi para o topo, ao lado do "feitos hoje".
+  const ts = PA_T.filter(([k]) => !FRIT_COR[k] && (a[k] || e[k]));
+  if (!ts.length) return `<div class="painel${compacta ? ' compacta' : ''}" hidden></div>`;
+  return `<div class="painel sem-cab${compacta ? ' compacta' : ''}${espera.length ? ' com-novo' : ''}"><div class="pa-grupos"><div class="pa-g ch" style="--n:${ts.length}"><span class="pa-gt">Na chapa</span><div class="pa-grade">${ts.map(tile).join('')}</div></div></div></div>`;
 }
+// O ADICIONAR no topo da chapa: só aparece quando chegou algo (os +N nas caixas); a TV (EXIBE) não tem botão
+function botaoAdicionar(fila) { return `<span class="pa-add-l">${!EXIBE && levaEspera(naTela(fila)).length ? `<button class="pa-add" data-a="levaTodos" title="Põe o que chegou (+N) na demanda">${ic('add')} ADICIONAR</button>` : ''}</span>`; }
 // Gravação por transação (DB.mutate): aparece na tela na hora mesmo com o canal ao vivo travado (R61)
 const mudaDoc = (c, id, patch) => DB.mutate(c, id, x => x ? Object.assign(x, patch) : undefined);
 const poeNaLeva = cs => { const t = agora(); return Promise.all(cs.map(c => mudaDoc('cards', c.id, { naLeva: true, levaEm: t }))); };
@@ -3228,7 +3226,7 @@ function telaFilaCozinha(compacta) {
   const foco = FOCO(); const painel = telaPainel(fila, compacta);
   const faltas = EXIBE ? faltasHoje() : [];
   const topo = EXIBE ? `<div class="tv-topo"><b style="font-size:20px">Chapa</b>${chipProducao('cozinha')}${faltas.length ? `<span class="bt-tv falta-on">${ic('production_quantity_limits')} Acabou: ${esc(faltas.map(f => f.nome || f.txt || '').filter(Boolean).join(', '))}</span>` : ''}<span class="esp" style="flex:1"></span>${!somOk() || !SOM_LIGADO ? botaoSom() : ''}${pilulaRede()}${relogioTV()}<button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button></div>` : `<div class="tv-topo">${foco || !compacta ? `<button class="bt-ic menu-bt" data-a="menuLat" aria-label="Abrir o menu da cozinha" title="Menu da cozinha">${ic('menu')}</button>` : ''}${compacta && !foco ? '' : `<b style="font-size:20px">Chapa</b>`}
-    ${chipProducao('cozinha')}${foco ? `<button class="bt-tv" data-a="feitosRec" title="O que já foi marcado feito, para voltar para a fila">${ic('undo')} Feitos</button>` : ''}<span class="esp" style="flex:1"></span>${botaoProxLeva()}${pilulaRede()}${relogioTV()}</div>${compacta ? '' : menuCozinha()}`;
+    ${chipProducao('cozinha')}${botaoAdicionar(fila)}${foco ? `<button class="bt-tv" data-a="feitosRec" title="O que já foi marcado feito, para voltar para a fila">${ic('undo')} Feitos</button>` : ''}<span class="esp" style="flex:1"></span>${botaoProxLeva()}${pilulaRede()}${relogioTV()}</div>${compacta ? '' : menuCozinha()}`;
   const prod = `${painel}${fila.length ? `<div class="px-topo" hidden></div><div class="fila" id="fila">${fila.map(cardCozinha).join('')}</div><button class="px-pe" data-a="proxLeva" hidden></button>` : '<div class="tv-vazia">Fila vazia</div>'}${telaPausados()}${telaLidera(fila, compacta)}`;
   const rec = receitaNaTela();
   return topo + prod + (compacta && !foco ? telaFeitosRecentes() : '') + rec;

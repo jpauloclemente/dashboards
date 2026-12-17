@@ -2143,3 +2143,10 @@ body.tv-ajusta .lidera.resumo .ld-fila{flex:1;min-width:0;padding-top:0}
 body.tv-ajusta .tv[data-foco] .lidera.resumo .ld-p,body.tv-ajusta .tv-exibe .lidera.resumo .ld-p{padding:3px 10px;border-width:3px;gap:0}
 body.tv-ajusta .lidera.resumo .ld-r{font-size:18px}body.tv-ajusta .lidera.resumo .ld-i{font-size:20px}body.tv-ajusta .lidera.resumo .ld-i small{font-size:16px;font-weight:700}
 body.tv-ajusta .tv-exibe .lidera.resumo .ld-fila{flex-wrap:wrap;overflow:visible}
+
+/* v59 (JP, 17/12/2026): ADICIONAR no topo da chapa, ao lado do "feitos hoje"; some quando nada chegou */
+.pa-add-l{display:contents}
+.pa-add{flex:none;border:0;border-radius:22px;background:var(--laranja);color:#fff;font:inherit;font-weight:900;font-size:16px;letter-spacing:.06em;padding:8px 16px;min-height:44px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap;animation:pa-pulsa 1.6s ease-in-out infinite}
+.pa-add .ms{font-size:22px}
+body.tv-ajusta .tv-topo .pa-add{min-height:38px;padding:6px 14px;font-size:15px}
+.painel.sem-cab .pa-grupos{margin-top:6px}
