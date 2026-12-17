@@ -2983,13 +2983,14 @@ A.cozItem = d => {
 };
 // v50 (JP, 12/12/2026): a nota pode ser de um produto do pedido (u = item, li = linha dele); sem u, vale para o pedido todo
 const notasLinha = (c, bi, li) => (c.notas || []).filter(n => n.u && ((c.blocos || [])[bi] || {}).item === n.u && (n.li || 0) === li);
+const KC_POR_COL = 4, KC_MAX_COL = 3; // v60: até 4 itens numa coluna; o pedido maior abre de 4 em 4, no máximo 3 colunas lado a lado
 function cardCozinha(c) {
   const ag = c.status === 'aguardando'; const t0 = ag ? c.criadoEm : cardInicio(c); const m = minDesde(t0);
   const cor = ag ? 'aguardando' : corCoz(m);
   const tagO = c.origem === 'salao' ? 'salão' : c.origem === 'ifood' ? 'iFood' : 'WhatsApp';
   const alergia = c.blocos.some(b => b.linhas.some(l => l.alergia));
   const troca = c.blocos.some(b => b.linhas.some(l => (l.troca || []).length));
-  let h = `<div class="kc ${cor} ${alergia ? 'com-alergia' : ''} ${troca ? 'com-troca' : ''} ${!ag && !c.naLeva ? 'recem' : ''}" data-card="${c.id}"${ag ? '' : ` data-cor="${t0}"`}><div class="kh"><span class="tag ${c.origem}">${tagO}</span>${c.marca === 'ladob' ? '<span class="tag ladob">Lado B</span>' : ''}<span class="ref">${esc(c.ref)}</span>${!ag && !c.naLeva ? '<span class="tag novo-tag">+ NOVO</span>' : ''}<span class="tempo" data-min="${t0}">${m} min</span></div>`;
+  let h = `<div class="kc ${cor} ${alergia ? 'com-alergia' : ''} ${troca ? 'com-troca' : ''} ${!ag && !c.naLeva ? 'recem' : ''}" data-card="${c.id}" data-w="${Math.min(KC_MAX_COL, Math.ceil(nLinhas(c) / KC_POR_COL)) || 1}"${ag ? '' : ` data-cor="${t0}"`}><div class="kh"><span class="tag ${c.origem}">${tagO}</span>${c.marca === 'ladob' ? '<span class="tag ladob">Lado B</span>' : ''}<span class="ref">${esc(c.ref)}</span>${!ag && !c.naLeva ? '<span class="tag novo-tag">+ NOVO</span>' : ''}<span class="tempo" data-min="${t0}">${m} min</span></div>`;
   if (alergia) h += `<div class="kalerta">${ic('warning')} ALERGIA A GLÚTEN</div>`;
   if (troca) h += `<div class="ktroca-t">${ic('swap_horiz')} TEM TROCA</div>`;
   if (c.nPedido) h += `<div class="npedido">${ordinal(c.nPedido)} pedido com a gente</div>`;
@@ -3003,20 +3004,45 @@ function cardCozinha(c) {
   const marca = !ag && nLinhas(c) > 1; const nF = Object.keys(c.feitos || {}).length;
   const pf = pecasFrit(c), fritL = (bi, li) => pf.filter(p => p.bi === bi && p.li === li); // v52: o que a fritadeira já entregou deste pedido
   const linhaK = (l, sep, bi, li) => `<div class="kl ${sep ? 'sep' : ''}${marca ? ' kl-it' : ''}${marca && linhaFeita(c, bi, li) ? ' ok' : ''}"${marca ? ` data-a="cozItem" data-id="${c.id}" data-k="${bi}-${li}" role="button" title="Tocar marca este item como feito"` : ''}>${marca ? `<span class="ms kl-ck">${linhaFeita(c, bi, li) ? 'check_circle' : 'radio_button_unchecked'}</span>` : ''}${esc(l.ab || l.nome)}${(ps => ps.length && !linhaFeita(c, bi, li) ? (ps.every(p => p.ok) ? `<span class="kfrit">${ic('check_circle')} FRITO</span>` : ps.some(p => p.ok) ? `<span class="kfrit meio">${ic('local_fire_department')} ${ps.filter(p => p.ok).length}/${ps.length}</span>` : '') : '')(fritL(bi, li))}${l.viagem && !tudoV ? `<div class="kviagem">${ic('takeout_dining')} PARA VIAGEM</div>` : ''}${notasLinha(c, bi, li).map(n => `<div class="knota knota-it">${ic('campaign')} ${esc(n.txt)}</div>`).join('')}${l.partir ? `<div class="kpartir">${ic('content_cut')} PARTIR AO MEIO</div>` : ''}${l.trocas.length ? '<br>' + l.trocas.filter(t => !(l.troca || []).includes(t)).map(t => `<span class="kt">${esc(t)}</span>`).join('') : ''}${(l.troca || []).length ? `<div class="kx">${l.troca.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}${l.alergia ? `<br><span class="ka">${esc(l.alergia)}</span>` : ''}</div>`;
-  h += '<div class="klinhas">'; // Prompt 3B, item 1.3: as linhas juntas, para o card alto poder abrir em 2 colunas na TV
-  c.blocos.forEach((b, bi) => {
-    if (b.combo) {
-      let g = null;
-      h += `<div class="bloco combo"><span class="tc">${esc(b.comboAb || 'COMBO')}</span>` + b.linhas.map((l, li) => { const sep = g !== null && l.grupo !== g; g = l.grupo; return linhaK(l, sep, bi, li); }).join('') + '</div>';
-    } else {
-      h += b.linhas.map((l, li) => linhaK(l, false, bi, li)).join('');
-    }
-  });
-  h += '</div>';
   // v40 (JP, 08/12/2026): "pra chapa chegam todos os pedidos: que apareça o pedido completo, brownie, alfajor e bebidas
   // também". Os itens do bar do mesmo pedido aparecem no card, discretos, com o ✓ quando o bar já fez.
   const junto = juntoNoPedido(c);
-  if (junto.length) h += `<div class="kjunto"><span class="kj-t">${ic('local_bar')} junto no pedido</span>${junto.map(x => `<span class="kj-i${x.ok ? ' ok' : ''}">${x.ok ? ic('check') : ''}${esc(x.l.ab || x.l.nome)}</span>`).join('')}</div>`;  if (ag) h += `<div class="aviso-pg">${ic('hourglass_top')} Aguardando pagamento<small>a base confirma e o tempo começa</small></div>`;
+  const hJunto = junto.length ? `<div class="kjunto"><span class="kj-t">${ic('local_bar')} junto no pedido</span>${junto.map(x => `<span class="kj-i${x.ok ? ' ok' : ''}">${x.ok ? ic('check') : ''}${esc(x.l.ab || x.l.nome)}</span>`).join('')}</div>` : '';
+  const nL = nLinhas(c);
+  if (nL <= KC_POR_COL) {
+    h += '<div class="klinhas">';
+    c.blocos.forEach((b, bi) => {
+      if (b.combo) {
+        let g = null;
+        h += `<div class="bloco combo"><span class="tc">${esc(b.comboAb || 'COMBO')}</span>` + b.linhas.map((l, li) => { const sep = g !== null && l.grupo !== g; g = l.grupo; return linhaK(l, sep, bi, li); }).join('') + '</div>';
+      } else {
+        h += b.linhas.map((l, li) => linhaK(l, false, bi, li)).join('');
+      }
+    });
+    h += '</div>' + hJunto;
+  } else {
+    // v60 (JP, 17/12/2026): "passou de 4 itens para preparar, amplia o card lateralmente, com listas de 4 em 4 produtos". O combo
+    // mantém a caixa roxa, que se estende para a coluna do lado; o "junto no pedido" se encaixa embaixo da última coluna, se houver lugar.
+    const ls = []; c.blocos.forEach((b, bi) => b.linhas.forEach((l, li) => ls.push({ l, b, bi, li })));
+    const cols = []; for (let i = 0; i < ls.length; i += KC_POR_COL) cols.push(ls.slice(i, i + KC_POR_COL));
+    h += `<div class="klinhas kcols" style="--nc:${Math.min(cols.length, KC_MAX_COL)}">`;
+    cols.forEach((col, ci) => {
+      h += '<div class="kpcol">'; let i = 0;
+      while (i < col.length) {
+        const x = col[i];
+        if (!x.b.combo) { h += linhaK(x.l, false, x.bi, x.li); i++; continue; }
+        let j = i; while (j < col.length && col[j].bi === x.bi) j++;
+        const seg = col.slice(i, j), ult = seg[seg.length - 1];
+        h += `<div class="bloco combo${x.li > 0 ? ' cont-e' : ''}${ult.li < x.b.linhas.length - 1 ? ' cont-d' : ''}">${x.li === 0 ? `<span class="tc">${esc(x.b.comboAb || 'COMBO')}</span>` : ''}`
+          + seg.map((y, k) => linhaK(y.l, k > 0 && y.l.grupo !== seg[k - 1].l.grupo, y.bi, y.li)).join('') + '</div>';
+        i = j;
+      }
+      if (ci === cols.length - 1 && col.length < KC_POR_COL) h += hJunto;
+      h += '</div>';
+    });
+    h += '</div>' + (cols[cols.length - 1].length < KC_POR_COL ? '' : hJunto);
+  }
+  if (ag) h += `<div class="aviso-pg">${ic('hourglass_top')} Aguardando pagamento<small>a base confirma e o tempo começa</small></div>`;
   else {
     if (c.pgPendente) h += `<div class="linha"><span class="tag aviso">pagamento a confirmar na base</span></div>`;
     if (!c.naLeva) h += `<button class="kleva" data-a="levaTodos" title="Pôr o que chegou na demanda do painel">${ic('add')} ADICIONAR</button>`;
@@ -3226,10 +3252,11 @@ function telaFilaCozinha(compacta) {
   const foco = FOCO(); const painel = telaPainel(fila, compacta);
   const faltas = EXIBE ? faltasHoje() : [];
   const topo = EXIBE ? `<div class="tv-topo"><b style="font-size:20px">Chapa</b>${chipProducao('cozinha')}${faltas.length ? `<span class="bt-tv falta-on">${ic('production_quantity_limits')} Acabou: ${esc(faltas.map(f => f.nome || f.txt || '').filter(Boolean).join(', '))}</span>` : ''}<span class="esp" style="flex:1"></span>${!somOk() || !SOM_LIGADO ? botaoSom() : ''}${pilulaRede()}${relogioTV()}<button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button></div>` : `<div class="tv-topo">${foco || !compacta ? `<button class="bt-ic menu-bt" data-a="menuLat" aria-label="Abrir o menu da cozinha" title="Menu da cozinha">${ic('menu')}</button>` : ''}${compacta && !foco ? '' : `<b style="font-size:20px">Chapa</b>`}
-    ${chipProducao('cozinha')}${botaoAdicionar(fila)}${foco ? `<button class="bt-tv" data-a="feitosRec" title="O que já foi marcado feito, para voltar para a fila">${ic('undo')} Feitos</button>` : ''}<span class="esp" style="flex:1"></span>${botaoProxLeva()}${pilulaRede()}${relogioTV()}</div>${compacta ? '' : menuCozinha()}`;
+    ${chipProducao('cozinha')}${botaoAdicionar(fila)}<span class="esp" style="flex:1"></span>${botaoProxLeva()}${pilulaRede()}${relogioTV()}</div>${compacta ? '' : menuCozinha()}`;
   const prod = `${painel}${fila.length ? `<div class="px-topo" hidden></div><div class="fila" id="fila">${fila.map(cardCozinha).join('')}</div><button class="px-pe" data-a="proxLeva" hidden></button>` : '<div class="tv-vazia">Fila vazia</div>'}${telaPausados()}${telaLidera(fila, compacta)}`;
   const rec = receitaNaTela();
-  return topo + prod + (compacta && !foco ? telaFeitosRecentes() : '') + rec;
+  // v60 (JP, 17/12/2026): "o histórico de feitos recentes não tem necessidade, só ocupa espaço": o histórico fica no despacho (histDesp)
+  return topo + prod + rec;
 }
 // Relógio das telas da cozinha com a data do dia (Prompt 3B, item 1.1 · JP 30/11/2026)
 function relogioTV() { return `<span class="tv-rel"><span class="tv-dia" data-dia>${diaTV(agora())}</span><span class="tv-hora" data-relogio>${hora(agora())}</span></span>`; }
@@ -3281,7 +3308,7 @@ function ajustarTV() {
     tv.querySelectorAll('#fila .kc').forEach(c => { c.style.display = ''; });
   }
   if (tv && innerWidth <= innerHeight) { tv.classList.remove('apertada'); const f = tv.querySelector('#fila'); if (f) { f.classList.remove('fila-encaixe'); f.querySelectorAll('.kc').forEach(c => { c.style.gridRow = ''; c.style.gridColumn = ''; c.classList.remove('largo', 'largo3'); }); } delete tv.dataset.zoom; tv = null; }
-  document.body.classList.toggle('tv-ajusta', !!tv); document.documentElement.classList.toggle('sem-barra', !!tv); /* sem a barra de rolagem, que mudava o número de colunas no meio da medida */ TV_AJUSTA = !!tv; if (!tv) { PROX = false; PROX_N = 0; NA_TELA = null; return; }
+  document.body.classList.toggle('tv-ajusta', !!tv); document.documentElement.classList.toggle('sem-barra', !!tv); /* sem a barra de rolagem, que mudava o número de colunas no meio da medida */ TV_AJUSTA = !!tv; if (!tv) { PROX = false; PROX_N = 0; NA_TELA = null; encaixarSolta(); return; }
   const de = document.documentElement; const cabe = () => de.scrollHeight <= innerHeight + 1 && de.scrollWidth <= innerWidth + 1;
   const fila = tv.querySelector('#fila'), desp = tv.querySelector('.desp');
   const esc0 = EXIBE ? innerHeight / 720 : Math.min(1, innerHeight / 720); tv.querySelectorAll('.painel,.px-topo,.px-pe' + (EXIBE ? ',.tv-topo' : '')).forEach(e => { e.style.zoom = esc0 === 1 ? '' : esc0; });
@@ -3333,28 +3360,37 @@ function ajustarTV() {
 // (a ordem da fila segue da esquerda para a direita). Antes, uma linha nova de cards começava abaixo do card mais alto.
 // v56: cada pedido vai para o lugar mais alto que estiver livre, da esquerda para a direita. Fica numa coluna se couber ali até o fim
 // do espaço livre; se não, abre em 2 ou em 3 colunas, com as linhas lado a lado. Assim cabe mais pedido com a letra maior.
-function encaixarFila(fila, livre) {
+// v60 (JP, 17/12/2026): a largura vem da contagem de itens (data-w: até 4 itens, 1 coluna; mais, de 4 em 4), em qualquer tela, e não
+// mais da altura. "Simetria visual o máximo possível sem perder eficiência": na mesma fileira, cards de altura parecida (até 20% ou
+// 48 px de diferença) ficam com a altura do maior, com o FEITO alinhado embaixo; um card bem mais alto não estica os outros.
+function encaixarFila(fila) {
   const cs = [...fila.children].filter(e => e.classList.contains('kc') && e.style.display !== 'none');
-  fila.classList.remove('fila-encaixe'); cs.forEach(c => { c.style.gridRow = ''; c.style.gridColumn = ''; c.classList.remove('largo', 'largo3'); });
+  fila.classList.remove('fila-encaixe'); cs.forEach(c => { c.style.gridRow = ''; c.style.gridColumn = ''; c.classList.remove('largo', 'largo3', 'estica'); });
   if (!cs.length) return;
   const esc = (fila.getBoundingClientRect().width / (fila.offsetWidth || 1)) || 1; // zoom efetivo, em qualquer navegador
-  const ncol = getComputedStyle(fila).gridTemplateColumns.split(' ').length, lim = livre ? livre / esc - 24 : Infinity; // 24: a margem da fila
-  const CL = ['', 'largo', 'largo3'], alts = [];
-  for (let w = 1; w <= Math.min(3, ncol); w++) {
-    if (w > 1) cs.forEach(c => { c.classList.remove('largo', 'largo3'); c.classList.add(CL[w - 1]); });
-    alts.push(cs.map(c => c.getBoundingClientRect().height / esc)); if (Math.max(...alts[0]) + 12 <= lim && cs.length <= ncol) break; // tudo cabe numa fileira
-  }
-  fila.classList.add('fila-encaixe'); const col = Array(ncol).fill(0);
+  const ncol = getComputedStyle(fila).gridTemplateColumns.split(' ').length;
+  const CL = ['', 'largo', 'largo3'], ws = cs.map(c => Math.max(1, Math.min(ncol, KC_MAX_COL, +c.dataset.w || 1)));
+  cs.forEach((c, i) => { if (ws[i] > 1) c.classList.add(CL[ws[i] - 1]); });
+  fila.classList.add('fila-encaixe');
+  const alts = cs.map(c => c.getBoundingClientRect().height / esc); // medidos já na largura certa
+  const col = Array(ncol).fill(0), postos = [];
+  const poe = p => { p.c.style.gridColumn = (p.k + 1) + ' / span ' + p.w; p.c.style.gridRow = (p.y + 1) + ' / span ' + p.s; for (let j = p.k; j < p.k + p.w; j++) col[j] = p.y + p.s; };
   cs.forEach((c, i) => {
-    let m = null;
-    for (let w = 1; w <= alts.length; w++) {
-      const s = Math.ceil((alts[w - 1][i] + 12) / 4); let k = 0, y = Infinity;
-      for (let j = 0; j + w <= ncol; j++) { const alto = Math.max(...col.slice(j, j + w)); if (alto < y) { y = alto; k = j; } }
-      const fim = (y + s) * 4; if (!m || fim < m.fim) m = { w, s, k, y, fim }; if (fim - 12 <= lim) break;
-    }
-    c.classList.remove('largo', 'largo3'); if (m.w > 1) c.classList.add(CL[m.w - 1]);
-    c.style.gridColumn = (m.k + 1) + ' / span ' + m.w; c.style.gridRow = (m.y + 1) + ' / span ' + m.s; for (let j = m.k; j < m.k + m.w; j++) col[j] = m.y + m.s;
+    const w = ws[i], s = Math.ceil((alts[i] + 12) / 4); let k = 0, y = Infinity;
+    for (let j = 0; j + w <= ncol; j++) { const alto = Math.max(...col.slice(j, j + w)); if (alto < y) { y = alto; k = j; } }
+    const p = { c, w, s, k, y, s0: s }; poe(p);
+    // simetria: os da mesma fileira (mesmo topo), sem nada embaixo ainda, de altura parecida, igualam pela maior
+    const tol = x => Math.max(12, Math.round(x * .2));
+    const par = postos.filter(q => q.y === y && Math.abs(q.s0 - s) <= tol(Math.max(q.s0, s)) && col.slice(q.k, q.k + q.w).every(v => v === q.y + q.s));
+    if (par.length) { const S2 = Math.max(s, ...par.map(q => q.s)); [p, ...par].forEach(q => { if (q.s !== S2) { q.s = S2; poe(q); } q.c.classList.add('estica'); }); }
+    postos.push(p);
   });
+}
+// v60 (JP, 17/12/2026): "o pedido grande não ia ficar dividido lado a lado pra encaixar melhor nas telas?" Na aba Cozinha da
+// Operação num computador (tela que não é de tablet, então sem o ajuste da v56) a tela rola, mas o pedido grande também abre em
+// colunas (de 4 em 4 itens), como na TV e no tablet.
+function encaixarSolta() {
+  const f = innerWidth > innerHeight && document.querySelector('#app .tv:not([data-ajusta]) #fila'); if (f) encaixarFila(f);
 }
 // girar o tablet muda a tela da chapa (deitado cabe tudo; em pé rola): redesenha em vez de só medir
 window.addEventListener('resize', () => { clearTimeout(tvAjTimer); tvAjTimer = setTimeout(() => { const tv = document.querySelector('#app .tv:not(.et)'); if (tv && tv.hasAttribute('data-foco') !== FOCO()) render(); else ajustarTV(); }, 150); });
@@ -3508,13 +3544,6 @@ A.notaCard = d => {
 // v50 (JP, 12/12/2026): "porção de shitake para hambúrguer ou para porção?": cada fritura diz para onde vai e, no pedido, de qual
 // produto é (XT, TÔSU).
 const FRIT = [['isca', 'shimeji', 'isca p/ burguer', 'iscas p/ burguer'], ['iscaP', 'shimeji', 'porção de iscas', 'porções de iscas'], ['bacon', 'bakery_dining', 'shitake p/ burguer', 'shitake p/ burguer'], ['baconP', 'bakery_dining', 'shitake p/ porção', 'shitake p/ porção'], ['P', 'fastfood', 'fritas P', 'fritas P'], ['M', 'fastfood', 'fritas M', 'fritas M'], ['G', 'fastfood', 'fritas G', 'fritas G'], ['oniB', 'donut_large', 'onion p/ burguer', 'onions p/ burguer'], ['oniP', 'donut_small', 'porção de onion', 'porções de onion']];
-function telaFeitosRecentes() {
-  const f = S.cards.filter(c => c.setor === 'cozinha' && c.status === 'feito').sort((a, b) => b.feitoEm - a.feitoEm).slice(0, 10);
-  if (!f.length) return '';
-  return `<div class="pag"><div class="secao-t">Feitos recentes</div>${f.map(c => `<div class="entre card" style="margin-bottom:6px;padding:10px"><span><span class="tag ${c.origem}">${c.origem}</span> <b>${esc(c.ref)}</b> · ${esc(c.blocos.map(b => b.linhas.map(l => l.nome).join(', ')).join(' / '))}</span><span class="sub">${hora(c.feitoEm)} <button class="bt txt" data-a="reabrir" data-id="${c.id}">Voltar para a fila</button></span></div>`).join('')}</div>`;
-}
-// v56: no tablet a tela não rola; os feitos recentes abrem numa janela
-A.feitosRec = () => abrirModal({ largo: true, render: () => `<div class="entre"><h2>${ic('undo')} Feitos recentes</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>${telaFeitosRecentes() || '<div class="vazio">Nada feito ainda nesta noite.</div>'}` });
 // v30 (etapa 3.2): grava por transação (R61) e devolve à cozinha o pedido inteiro (todos os cards de cozinha dele)
 A.reabrir = d => { const c = S.cards.find(x => x.id === d.id); if (!c) return; return voltarCozinha(c.origem === 'salao' ? [c] : S.cards.filter(x => x.refId === c.refId), c.origem, c.refId); };
 // ---- voltar para a cozinha (Prompt 1B, etapa 3.2; JP, 29/11/2026) ----

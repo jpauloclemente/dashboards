@@ -1316,11 +1316,19 @@ body.tv-ajusta .tv-vazia{height:auto;min-height:40vh}
 @media(min-width:821px){.tv-split.desp-vazio{grid-template-columns:minmax(0,1fr) minmax(220px,24%)}}
 .kc .klinhas{display:flex;flex-direction:column;gap:8px;min-width:0}
 .kc.largo{grid-column:span 2}.kc.largo3{grid-column:span 3}
-.kc.largo .klinhas,.kc.largo3 .klinhas{display:block;column-count:2;column-gap:18px;column-rule:2px dotted #dadce0}
-.kc.largo3 .klinhas{column-count:3}
-.kc.largo .klinhas>*,.kc.largo3 .klinhas>*{margin-bottom:8px}
-.kc.largo .kl,.kc.largo3 .kl{break-inside:avoid}
-.kc.largo .bloco.combo,.kc.largo3 .bloco.combo{-webkit-box-decoration-break:clone;box-decoration-break:clone}
+/* v60 (JP, 17/12/2026): mais de 4 itens para preparar, o card abre para o lado em listas de 4 em 4; o combo segue numa caixa roxa que
+   se estende para a coluna do lado; o "junto no pedido" se encaixa embaixo da última coluna */
+.kc .klinhas.kcols{display:grid;grid-template-columns:repeat(var(--nc,2),minmax(0,1fr));column-gap:0;row-gap:10px}
+.kc .kpcol{display:flex;flex-direction:column;gap:8px;min-width:0;padding:0 12px;border-left:2px dotted #dadce0}
+.kc .kpcol:nth-child(3n+1){border-left:0;padding-left:0}
+.kc .kpcol:last-child,.kc .kpcol:nth-child(3n){padding-right:0}
+.kc .kpcol>.kjunto{margin-top:2px}
+.kc .bloco.combo.cont-d{border-right:0;border-top-right-radius:0;border-bottom-right-radius:0;margin-right:-14px;padding-right:14px}
+.kc .bloco.combo.cont-e{border-left:0;border-top-left-radius:0;border-bottom-left-radius:0;margin-left:-14px;padding-left:14px}
+@media (orientation:portrait){.kc .klinhas.kcols{grid-template-columns:minmax(0,1fr);row-gap:8px}.kc .kpcol{border-left:0;padding:0}.kc .bloco.combo.cont-d,.kc .bloco.combo.cont-e{margin:0;border:2px solid var(--roxo);border-radius:8px}}
+/* v60: simetria. Cards de altura parecida na mesma fileira ficam com a altura do maior e o FEITO alinha embaixo */
+.fila.fila-encaixe>.kc.estica{align-self:stretch}
+.kc.estica>.klinhas{flex-grow:1}
 .tv.apertada .kc .kl br{display:none}
 .tv.apertada .kc .kl .kt:first-of-type{margin-left:8px}
 .tv.apertada .fila{grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr))}
@@ -2109,7 +2117,8 @@ html.sem-barra{scrollbar-width:none}html.sem-barra::-webkit-scrollbar{display:no
 body.tv-ajusta .tv[data-foco] .fila,body.tv-ajusta .tv[data-foco].apertada .fila{grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));column-gap:8px;padding:8px}
 body.tv-ajusta .tv-exibe .fila{column-gap:10px;padding:10px}
 body.tv-ajusta .tv[data-foco] .kc,body.tv-ajusta .tv-exibe .kc{border-width:5px;padding:6px 9px 8px;gap:5px;border-radius:12px}
-body.tv-ajusta .tv[data-foco] .kc .klinhas,body.tv-ajusta .tv-exibe .kc .klinhas{gap:3px}
+body.tv-ajusta .tv[data-foco] .kc .klinhas,body.tv-ajusta .tv-exibe .kc .klinhas,body.tv-ajusta .tv[data-foco] .kc .kpcol,body.tv-ajusta .tv-exibe .kc .kpcol{gap:3px}
+body.tv-ajusta .tv[data-foco] .kc .klinhas.kcols,body.tv-ajusta .tv-exibe .kc .klinhas.kcols{column-gap:0}
 body.tv-ajusta .tv[data-foco] .kc .kh .tag,body.tv-ajusta .tv-exibe .kc .kh .tag{padding:1px 5px;font-size:11px}
 body.tv-ajusta .tv[data-foco] .kc .novo-tag{display:none}
 body.tv-ajusta .tv[data-foco] .kc .kh,body.tv-ajusta .tv-exibe .kc .kh{gap:6px;flex-wrap:nowrap}
