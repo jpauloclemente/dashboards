@@ -2104,3 +2104,42 @@ body.tablet .chip{display:inline-flex;align-items:center;gap:6px}
 .tv[data-foco] .menu-bt .ms{font-size:28px}
 .tv-exibe.apertada .fila{grid-template-columns:repeat(auto-fill,minmax(min(270px,100%),1fr))}
 html.sem-barra{scrollbar-width:none}html.sem-barra::-webkit-scrollbar{display:none}
+
+/* ===== v58 · mais pedidos na tela, com a mesma letra: o espaço sai da moldura, não do pedido (17/12/2026) ===== */
+body.tv-ajusta .tv[data-foco] .fila,body.tv-ajusta .tv[data-foco].apertada .fila{grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));column-gap:8px;padding:8px}
+body.tv-ajusta .tv-exibe .fila{column-gap:10px;padding:10px}
+body.tv-ajusta .tv[data-foco] .kc,body.tv-ajusta .tv-exibe .kc{border-width:5px;padding:6px 9px 8px;gap:5px;border-radius:12px}
+body.tv-ajusta .tv[data-foco] .kc .klinhas,body.tv-ajusta .tv-exibe .kc .klinhas{gap:3px}
+body.tv-ajusta .tv[data-foco] .kc .kh .tag,body.tv-ajusta .tv-exibe .kc .kh .tag{padding:1px 5px;font-size:11px}
+body.tv-ajusta .tv[data-foco] .kc .novo-tag{display:none}
+body.tv-ajusta .tv[data-foco] .kc .kh,body.tv-ajusta .tv-exibe .kc .kh{gap:6px;flex-wrap:nowrap}
+body.tv-ajusta .tv[data-foco] .kc .kh .ref,body.tv-ajusta .tv-exibe .kc .kh .ref{font-size:19px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.tv-ajusta .tv[data-foco] .kc .kh .tempo,body.tv-ajusta .tv-exibe .kc .kh .tempo{white-space:nowrap}
+body.tv-ajusta .tv[data-foco] .kc .bloco.combo,body.tv-ajusta .tv-exibe .kc .bloco.combo{padding:3px 6px}
+body.tv-ajusta .tv[data-foco] .kc .kl.sep,body.tv-ajusta .tv-exibe .kc .kl.sep{margin-top:3px;padding-top:4px;border-top-width:2px}
+body.tv-ajusta .tv[data-foco] .kc .kl.sep.kl-it .kl-ck,body.tv-ajusta .tv-exibe .kc .kl.sep.kl-it .kl-ck{top:4px}
+body.tv-ajusta .tv[data-foco] .kc .kfeito{min-height:54px;font-size:21px;padding:4px 8px}
+body.tv-ajusta .tv[data-foco] .kc>.kmove button{width:56px;min-height:54px}body.tv-ajusta .tv[data-foco] .kc>.kmove .ms{font-size:28px}
+/* painel da demanda: o nome do grupo de pé, ao lado; número e nome da peça mais juntos */
+body.tv-ajusta .tv[data-foco] .painel{padding:4px 10px 6px}
+body.tv-ajusta .tv[data-foco] .pa-cab{height:38px;margin-bottom:5px}
+body.tv-ajusta .tv[data-foco] .pa-g{display:flex;gap:5px;align-items:stretch;padding-left:0;border-left:0}
+body.tv-ajusta .tv[data-foco] .pa-gt{writing-mode:vertical-rl;transform:rotate(180deg);margin:0;font-size:11px;letter-spacing:.02em;text-align:center;white-space:nowrap;background:#202124;color:#fff;border-radius:6px;padding:2px 1px;flex:none}
+body.tv-ajusta .tv[data-foco] .pa-g.fr .pa-gt{background:var(--laranja);color:#fff}
+body.tv-ajusta .tv[data-foco] .pa-grade{flex:1;min-width:0;gap:6px}
+body.tv-ajusta .tv[data-foco] .pa-t{padding:3px 3px 4px;row-gap:0;border-radius:10px}
+body.tv-ajusta .tv[data-foco] .pa-n{font-size:38px}
+/* rodapé e próxima leva mais baixos */
+body.tv-ajusta .tv[data-foco] .px-pe{height:38px}
+body.tv-ajusta .tv[data-foco] .frituras.lidera{padding:3px 10px 5px}body.tv-ajusta .tv[data-foco] .ld-fila{padding-top:3px}body.tv-ajusta .tv[data-foco] .ld-p{padding:2px 9px;border-width:2px}
+body.tv-ajusta .tv[data-foco] .kc .kh .tag.salao,body.tv-ajusta .tv-exibe .kc .kh .tag.salao{display:none}
+/* rodapé da chapa: só a fritadeira, por pedido, na largura toda */
+.frituras.lidera{grid-template-columns:minmax(0,1fr)}
+/* a fritadeira por pedido: título de lado, letra maior; na TV todos os pedidos aparecem (ninguém arrasta), no tablet a fila corre de lado */
+body.tv-ajusta .lidera.resumo .ld-col.f{display:flex;align-items:center;gap:12px}
+body.tv-ajusta .lidera.resumo .ld-t{flex:none;display:grid;grid-template-columns:auto auto;gap:0 6px;font-size:19px;line-height:1.15}
+body.tv-ajusta .lidera.resumo .ld-t>span:not(.ms){grid-column:1/-1;font-size:15px}body.tv-ajusta .lidera.resumo .ld-t em{display:none}
+body.tv-ajusta .lidera.resumo .ld-fila{flex:1;min-width:0;padding-top:0}
+body.tv-ajusta .tv[data-foco] .lidera.resumo .ld-p,body.tv-ajusta .tv-exibe .lidera.resumo .ld-p{padding:3px 10px;border-width:3px;gap:0}
+body.tv-ajusta .lidera.resumo .ld-r{font-size:18px}body.tv-ajusta .lidera.resumo .ld-i{font-size:20px}body.tv-ajusta .lidera.resumo .ld-i small{font-size:16px;font-weight:700}
+body.tv-ajusta .tv-exibe .lidera.resumo .ld-fila{flex-wrap:wrap;overflow:visible}
