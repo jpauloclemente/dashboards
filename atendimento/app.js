@@ -539,7 +539,10 @@ async function dbNuvem(cfg) {
 // ================= estado =================
 const S = { cfg: undefined, mesas: {}, cards: [], delivery: [], vendas: [], fretes: [], eu: null, ui: LS.get('st-ui-' + VIEW, {}), f: {} };
 const F = S.f; // formulários
-function salvarUI() { LS.set('st-ui-' + VIEW, { aba: S.ui.aba }); }
+// v56 (JP, 17/12/2026): guarda também a mesa aberta, para a tela voltar onde estava quando o celular descarta a página. A mesa vale 6 h
+let UI_MESA = S.ui.mesa || null;
+if (S.ui.mesa && !(Date.now() - (S.ui.mesaEm || 0) < 6 * 3600000)) S.ui.mesa = null;
+function salvarUI() { UI_MESA = S.ui.mesa || null; LS.set('st-ui-' + VIEW, { aba: S.ui.aba, mesa: UI_MESA, mesaEm: Date.now() }); }
 let agendado = false;
 // Relógio aberto (campo de hora ou data em foco): a tela espera ele fechar para repintar. No iPhone, repintar com o
 // relógio aberto o fechava no meio da escolha (freelas, JP 04/12/2026). Depois de 2 min em foco, a tela volta a pintar.
@@ -571,6 +574,7 @@ function pintar() {
     if (DEPOIS.length) { const fs = DEPOIS.splice(0); fs.forEach(f => f()); }
     SIG = sigTempo(); return;
   }
+  if (['base', 'garcom'].includes(VIEW) && (S.ui.mesa || null) !== UI_MESA) salvarUI();
   const html = (MODO_TESTE ? faixaTeste() : '') + (TELAS[VIEW] ? TELAS[VIEW]() : TELAS.inicio());
   let nova = false; const sujo = SUJO; SUJO = false;
   if (sujo || html !== ULT_HTML || !app.firstElementChild) {
@@ -643,7 +647,7 @@ const noiteId = () => (cfg().noite && cfg().noite.id) || 'sem-noite';
 
 function assinar(cols) {
   if (cols.includes('config')) DB.listenDoc('config', 'main', d => { S.cfg = d; EXTRAS_CFG = d && Array.isArray(d.extras) ? aplicarAjustesExtras(d.extras, d.ajustesExtras) : null; FIXOS_CFG = (d && d.fixosCfg) || null; montarCardapio(); tentarEu(); renderDados(); });
-  if (cols.includes('mesas')) DB.listen('mesas', a => { const antes = MESAS_OK ? S.mesas : null; S.mesas = {}; a.forEach(m => { S.mesas[m.id] = m; }); if (antes) avisarEntradas(antes, a); MESAS_OK = true; renderDados(); });
+  if (cols.includes('mesas')) DB.listen('mesas', a => { const antes = MESAS_OK ? S.mesas : null; S.mesas = {}; a.forEach(m => { S.mesas[m.id] = m; }); if (antes) avisarEntradas(antes, a); else if (S.ui.mesa && S.ui.mesa !== CI_ID && !S.mesas[S.ui.mesa]) S.ui.mesa = null; MESAS_OK = true; renderDados(); });
   if (cols.includes('cards')) DB.listen('cards', a => { const antes = S.cards.length; S.cards = a; aoMudarCards(antes); renderDados(); });
   if (cols.includes('delivery')) DB.listen('delivery', a => { S.delivery = a; renderDados(); });
   if (cols.includes('fretes')) DB.listen('fretes', a => { S.fretes = a; renderDados(); });
@@ -3094,7 +3098,7 @@ function autoPainel() {
 // (null: cabem todos, ou a tela rola). O painel, as frituras, o Chegou e o ADICIONAR valem só para eles; o pedido que sobe
 // da próxima leva entra como novidade (+N) até o toque em ADICIONAR.
 let NA_TELA = null, TV_AJUSTA = false;
-const naTela = fila => NA_TELA ? fila.filter(c => NA_TELA.has(c.id)) : fila;
+const naTela = fila => NA_TELA && !FOCO() ? fila.filter(c => NA_TELA.has(c.id)) : fila;
 function painelDaTela(tv) {
   const fila = naTela(filaDe('cozinha')); const compacta = !!tv.querySelector('.painel.compacta');
   [['.painel', telaPainel(fila, compacta)], ['.frituras', telaLidera(fila, compacta)]].forEach(([s, html]) => {
@@ -3130,7 +3134,7 @@ function telaPainel(fila, compacta) {
     return `<span class="pa-novo"><b>${esc(String(c.ref || '').split(' · ')[0])}</b>${ch}</span>`;
   }).join('');
   return `<div class="painel${compacta ? ' compacta' : ''}${espera.length ? ' com-novo' : ''}"><div class="pa-cab"><span class="pa-tit">${ic('skillet')} Demanda da noite</span><span class="sub pa-np">${atual.length} ${atual.length === 1 ? 'pedido' : 'pedidos'}</span>
-    ${espera.length ? `<div class="pa-novos"><span class="pa-ch-t">${ic('notifications_active')} Chegou</span>${novos}</div><button class="pa-vi" data-a="levaTodos">${ic('add')} ADICIONAR${espera.length > 1 ? ' ' + espera.length : ''}</button>`
+    ${espera.length ? `<div class="pa-novos"><span class="pa-ch-t">${ic('notifications_active')} Chegou</span>${novos}</div><button class="pa-vi" data-a="levaTodos">${EXIBE ? ic('tablet_android') + ' ADICIONE NO TABLET' : ic('add') + ' ADICIONAR' + (espera.length > 1 ? ' ' + espera.length : '')}</button>`
       : '<span class="pa-leg"><b>número</b> = o que está em produção · item marcado ou FEITO desconta</span>'}</div>
     ${(gs => gs.length ? `<div class="pa-grupos">${gs.map(([cls, rot, ts]) => `<div class="pa-g ${cls}" style="--n:${ts.length}"><span class="pa-gt">${rot}</span><div class="pa-grade">${ts.map(tile).join('')}</div></div>`).join('')}</div>` : '<span class="sub">Nada da chapa em produção.</span>')([['ch', 'Na chapa', PA_T.filter(([k]) => !FRIT_COR[k] && (a[k] || e[k]))], ['fr', 'Na fritadeira', PA_T.filter(([k]) => FRIT_COR[k] && (a[k] || e[k]))]].filter(g => g[2].length))}</div>`;
 }
@@ -3200,15 +3204,16 @@ A.verProducao = d => {
 function telaFilaCozinha(compacta) {
   const fila = filaDe('cozinha');
   setTimeout(autoPainel, 0); // v30: com nada em produção, o primeiro pedido entra direto
-  const painel = telaPainel(fila, compacta); const nDesp = despachoLista().length;
-  const topo = `<div class="tv-topo">${compacta ? '' : `<b style="font-size:20px">Chapa</b>`}
-    ${chipProducao('cozinha')}<span class="esp" style="flex:1"></span>${botaoProxLeva()}${botaoSom()}
+  const foco = FOCO(); const painel = telaPainel(fila, compacta); const nDesp = despachoLista().length;
+  const faltas = EXIBE ? faltasHoje() : [];
+  const topo = EXIBE ? `<div class="tv-topo"><b style="font-size:20px">Chapa</b>${chipProducao('cozinha')}${faltas.length ? `<span class="bt-tv falta-on">${ic('production_quantity_limits')} Acabou: ${esc(faltas.map(f => f.nome || f.txt || '').filter(Boolean).join(', '))}</span>` : ''}<span class="esp" style="flex:1"></span>${!somOk() || !SOM_LIGADO ? botaoSom() : ''}${pilulaRede()}${relogioTV()}<button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button></div>` : `<div class="tv-topo">${foco && compacta ? `<button class="bt-ic menu-bt" data-a="menuLat" aria-label="Abrir o menu" title="Menu">${ic('menu')}</button>` : ''}${compacta && !foco ? '' : `<b style="font-size:20px">Chapa</b>`}
+    ${chipProducao('cozinha')}${foco ? `<button class="bt-tv" data-a="feitosRec" title="O que já foi marcado feito, para voltar para a fila">${ic('undo')} Feitos</button>` : ''}<span class="esp" style="flex:1"></span>${botaoProxLeva()}${botaoSom()}
     ${botaoFalta()}<button class="bt-tv" data-a="receitasTV">${ic('menu_book')} Cardápio</button><button class="bt-tv ${DESPACHO ? 'on' : ''}" data-a="despacho">${ic('package_2')} Despachar${nDesp ? ` <span class="badge">${nDesp}</span>` : ''}</button>
     ${pilulaRede()}${relogioTV()}${compacta ? '' : `<button class="bt-ic" data-a="sair" title="Sair">${ic('logout')}</button>`}</div>`;
   const prod = `${painel}${fila.length ? `<div class="px-topo" hidden></div><div class="fila" id="fila">${fila.map(cardCozinha).join('')}</div><button class="px-pe" data-a="proxLeva" hidden></button>` : '<div class="tv-vazia">Fila vazia</div>'}${telaPausados()}${telaLidera(fila, compacta)}`;
   const rec = receitaNaTela();
-  if (DESPACHO) return topo + `<div class="tv-split${nDesp ? '' : ' desp-vazio'}"><div class="tv-prod">${prod}</div>${telaDespacho()}</div>` + rec;
-  return topo + prod + (compacta ? telaFeitosRecentes() : '') + rec;
+  if (DESPACHO && !EXIBE) return topo + `<div class="tv-split${nDesp ? '' : ' desp-vazio'}"><div class="tv-prod">${prod}</div>${telaDespacho()}</div>` + rec;
+  return topo + prod + (compacta && !foco ? telaFeitosRecentes() : '') + rec;
 }
 // Relógio das telas da cozinha com a data do dia (Prompt 3B, item 1.1 · JP 30/11/2026)
 function relogioTV() { return `<span class="tv-rel"><span class="tv-dia" data-dia>${diaTV(agora())}</span><span class="tv-hora" data-relogio>${hora(agora())}</span></span>`; }
@@ -3229,6 +3234,16 @@ function relogioTV() { return `<span class="tv-rel"><span class="tv-dia" data-di
 // próxima leva no lugar da fila, com o que ela vai pedir, e outro toque volta. Cada tela calcula a sua: depende do tamanho
 // dela. Sem ninguém tocar, volta sozinha para a produção em 45 s, para a TV nunca esconder o que está sendo feito.
 const TV_ZOOMS = [1, .92, .85, .8];
+// ================= a chapa em duas telas (v56, JP 17/12/2026) =================
+// "A TV não precisa de botões: como é maior, chama a atenção de quem está na chapa, que se dirige ao tablet para interagir. Na TV
+// uma visão mais ampla; no tablet, uma visão direcionada para os primeiros pedidos da fila."
+//   EXIBE (?v=cozinha&painel=tv): só exibição, sem botão nos cards; cresce com a tela e encolhe mais os cards, para caber mais pedido.
+//   FOCO (a chapa num tablet, no link da cozinha ou na aba Cozinha da Operação): tudo cabe sem rolar, os primeiros pedidos grandes.
+// O painel da demanda do tablet conta a fila toda (o ADICIONAR vale para as duas telas); o da TV, os pedidos que estão nela (v49).
+// Nas duas, o pedido grande abre em colunas e, se ainda assim não couber, a letra dos cards diminui: nenhum pedido fica cortado.
+const EXIBE = VIEW === 'cozinha' && PARAMS.get('painel') === 'tv';
+const FOCO = () => !EXIBE && TAB_TOQUE && !CELULAR && innerWidth > innerHeight && !!TAB_MED();
+const TV_ZOOMS_EXIBE = [1, .92, .86, .8, .74, .68, .62], TV_ZOOMS_FOCO = [1, .92], TV_ZOOM_MIN = .42;
 let tvAjTimer = null, FILA_TOPO = 0, PROX = false, PROX_N = 0, proxTimer = null;
 const PROX_VOLTA = 45000;
 const nPed = n => n + (n === 1 ? ' pedido' : ' pedidos');
@@ -3248,27 +3263,33 @@ function ajustarTV() {
     tv.querySelectorAll('.px-topo,.px-pe').forEach(e => { e.hidden = true; });
     tv.querySelectorAll('#fila .kc').forEach(c => { c.style.display = ''; });
   }
-  if (tv && innerWidth <= innerHeight) { tv.classList.remove('apertada'); const f = tv.querySelector('#fila'); if (f) { f.classList.remove('fila-encaixe'); f.querySelectorAll('.kc').forEach(c => { c.style.gridRowEnd = ''; c.classList.remove('largo', 'largo3'); }); } delete tv.dataset.zoom; tv = null; }
-  document.body.classList.toggle('tv-ajusta', !!tv); TV_AJUSTA = !!tv; if (!tv) { PROX = false; PROX_N = 0; NA_TELA = null; return; }
+  if (tv && innerWidth <= innerHeight) { tv.classList.remove('apertada'); const f = tv.querySelector('#fila'); if (f) { f.classList.remove('fila-encaixe'); f.querySelectorAll('.kc').forEach(c => { c.style.gridRow = ''; c.style.gridColumn = ''; c.classList.remove('largo', 'largo3'); }); } delete tv.dataset.zoom; tv = null; }
+  document.body.classList.toggle('tv-ajusta', !!tv); document.documentElement.classList.toggle('sem-barra', !!tv); /* sem a barra de rolagem, que mudava o número de colunas no meio da medida */ TV_AJUSTA = !!tv; if (!tv) { PROX = false; PROX_N = 0; NA_TELA = null; return; }
   const de = document.documentElement; const cabe = () => de.scrollHeight <= innerHeight + 1 && de.scrollWidth <= innerWidth + 1;
   const fila = tv.querySelector('#fila'), desp = tv.querySelector('.desp');
-  const esc0 = Math.min(1, innerHeight / 720); tv.querySelectorAll('.painel,.px-topo,.px-pe').forEach(e => { e.style.zoom = esc0 < 1 ? esc0 : ''; });
+  const esc0 = EXIBE ? innerHeight / 720 : Math.min(1, innerHeight / 720); tv.querySelectorAll('.painel,.px-topo,.px-pe' + (EXIBE ? ',.tv-topo' : '')).forEach(e => { e.style.zoom = esc0 === 1 ? '' : esc0; });
+  const alto1 = tv.querySelector('.tv-topo'); if (alto1 && FOCO()) { alto1.style.zoom = ''; for (let x = .95; x >= .7 && alto1.children[0] && [...alto1.children].some(e => e.offsetTop > alto1.children[0].offsetTop + 30); x -= .05) alto1.style.zoom = x; } // o menu do alto numa linha só
+  // a altura livre para os cards: da fila até o que vem embaixo dela (próxima leva, em pausa, fritadeira e despachar)
+  const livre = () => { if (!fila) return 0; const irmaos = [...fila.parentElement.children]; const depois = irmaos.slice(irmaos.indexOf(fila) + 1).filter(x => !x.classList.contains('receita-tv')).reduce((s, x) => s + x.getBoundingClientRect().height, 0); return Math.max(innerHeight * .28, innerHeight - fila.getBoundingClientRect().top - scrollY - depois); };
+  const zooms = EXIBE ? TV_ZOOMS_EXIBE : FOCO() ? TV_ZOOMS_FOCO : TV_ZOOMS;
   // mede com o painel e as frituras completos (a medida não pode depender do resultado dela); no fim, ficam só os da tela
   if (NA_TELA) { NA_TELA = null; painelDaTela(tv); }
   const partes = [...tv.querySelectorAll('.fila,.tv-vazia,.pausados,.frituras,.desp')];
   let z = 1; let fora = [];
   // apertada: os detalhes da linha (+ ISCAS, SEM CEBOLA) seguem ao lado do nome, em vez de descer uma linha
-  const tenta = (zz, ap) => { z = zz * esc0; partes.forEach(ch => { ch.style.zoom = z === 1 ? '' : z; }); tv.classList.toggle('apertada', ap); if (fila) encaixarFila(fila); return cabe(); };
-  if (!tenta(1, false) && !TV_ZOOMS.some(x => tenta(x, true))) {
+  const tenta = (zz, ap) => { z = zz * esc0; partes.forEach(ch => { ch.style.zoom = z === 1 ? '' : z; }); tv.classList.toggle('apertada', ap); if (fila) encaixarFila(fila, livre()); return cabe(); };
+  if (!tenta(1, false) && !zooms.some(x => tenta(x, true))) {
     // não coube no menor tamanho: o despacho rola por dentro; da fila, fica o que cabe inteiro
     if (desp) { desp.style.maxHeight = Math.max(200, innerHeight - desp.getBoundingClientRect().top - scrollY) / z + 'px'; desp.classList.add('rola'); }
     if (fila && !cabe()) {
       const cs = [...fila.children].filter(c => c.classList.contains('kc')); const pe = tv.querySelector('.px-pe');
       fila.classList.add('corta'); pe.hidden = false; pe.innerHTML = '&nbsp;';
-      const alt = () => { const irmaos = [...fila.parentElement.children]; const depois = irmaos.slice(irmaos.indexOf(fila) + 1).filter(x => !x.classList.contains('receita-tv')).reduce((s, x) => s + x.getBoundingClientRect().height, 0); return Math.max(innerHeight * .28, innerHeight - fila.getBoundingClientRect().top - scrollY - depois); };
+      const alt = livre;
+      // v56: o primeiro pedido cabe sempre inteiro. Já em colunas e ainda mais alto que a tela: só os cards encolhem, o painel não
+      const caberPrimeiro = (...prims) => { encaixarFila(fila, alt()); while (z > TV_ZOOM_MIN * esc0 && Math.max(...prims.map(p => p.getBoundingClientRect().bottom)) > fila.getBoundingClientRect().top + alt()) { z = Math.max(TV_ZOOM_MIN * esc0, z - .05 * esc0); fila.style.zoom = z; encaixarFila(fila, alt()); } };
+      caberPrimeiro(cs[0]);
       let h = alt(); const lim = fila.getBoundingClientRect().top + h + 1;
-      const t0 = cs[0].getBoundingClientRect().top + 4; // a primeira fileira aparece sempre (card mais alto que a tela rola por dentro)
-      let n = cs.findIndex(c => { const r = c.getBoundingClientRect(); return r.top > t0 && r.bottom > lim; }); if (n < 0) n = cs.length;
+      let n = cs.findIndex((c, i) => i > 0 && c.getBoundingClientRect().bottom > lim); if (n < 0) n = cs.length; // o que não cabe inteiro vai para a próxima leva
       fora = cs.slice(n);
       if (fora.length) { NA_TELA = new Set(cs.slice(0, n).map(c => c.dataset.card)); painelDaTela(tv); h = alt(); }
       if (PROX && fora.length) {
@@ -3277,7 +3298,7 @@ function ajustarTV() {
         const ids = fora.map(c => c.dataset.card); const cards = S.cards.filter(c => ids.includes(c.id) && prodOk(c)); const s = somaPainel(cards);
         const topo = tv.querySelector('.px-topo'); topo.hidden = false;
         topo.innerHTML = `<b class="px-t">${ic('view_week')} Próxima leva · ${nPed(fora.length)}</b><span class="px-its">${PA_T.filter(([k]) => s[k]).map(([k, i1, rot, curto]) => `<span>${ic(i1)}<b>${s[k]}</b> ${s[k] === 1 ? curto : rot}</span>`).join('')}</span><button class="bt-tv" data-a="proxLeva">${ic('undo')} Voltar à produção</button>`;
-        encaixarFila(fila); h = alt();
+        caberPrimeiro(...fora.slice(0, 6)); h = alt(); // até seis pedidos da próxima leva cabem sem rolar
       } else {
         fora.forEach(c => { c.style.display = 'none'; });
         if (fora.length) pe.innerHTML = `${ic('view_week')}<b>${nPed(fora.length)} na próxima leva</b><span class="px-ref">${fora.map(c => esc((c.querySelector('.ref') || {}).textContent || '')).join(' · ')}</span><span class="px-ver">Ver ${ic('chevron_right')}</span>`; else pe.hidden = true;
@@ -3293,23 +3314,33 @@ function ajustarTV() {
 }
 // Cards encaixados: cada card ocupa só a altura que tem e o seguinte sobe para o espaço livre embaixo do mais curto
 // (a ordem da fila segue da esquerda para a direita). Antes, uma linha nova de cards começava abaixo do card mais alto.
-function encaixarFila(fila) {
+// v56: cada pedido vai para o lugar mais alto que estiver livre, da esquerda para a direita. Fica numa coluna se couber ali até o fim
+// do espaço livre; se não, abre em 2 ou em 3 colunas, com as linhas lado a lado. Assim cabe mais pedido com a letra maior.
+function encaixarFila(fila, livre) {
   const cs = [...fila.children].filter(e => e.classList.contains('kc') && e.style.display !== 'none');
-  fila.classList.remove('fila-encaixe'); cs.forEach(c => { c.style.gridRowEnd = ''; c.classList.remove('largo', 'largo3'); });
+  fila.classList.remove('fila-encaixe'); cs.forEach(c => { c.style.gridRow = ''; c.style.gridColumn = ''; c.classList.remove('largo', 'largo3'); });
   if (!cs.length) return;
   const esc = (fila.getBoundingClientRect().width / (fila.offsetWidth || 1)) || 1; // zoom efetivo, em qualquer navegador
-  const alt = () => cs.map(c => c.getBoundingClientRect().height / esc);
-  let hs = alt();
-  // Card mais alto que meia tela, havendo colunas sobrando: fica 2 (ou 3) colunas de largura, com as linhas lado a lado
-  const vh = innerHeight / esc; const ncol = getComputedStyle(fila).gridTemplateColumns.split(' ').length;
-  let mudou = false;
-  cs.forEach((c, i) => { if (ncol >= 2 && hs[i] > vh * .55) { c.classList.add(ncol >= 3 && hs[i] > vh * 1.1 ? 'largo3' : 'largo'); mudou = true; } });
-  if (mudou) hs = alt();
-  if (cs.length < 2) return;
-  fila.classList.add('fila-encaixe');
-  cs.forEach((c, i) => { c.style.gridRowEnd = 'span ' + Math.ceil((hs[i] + 12) / 4); });
+  const ncol = getComputedStyle(fila).gridTemplateColumns.split(' ').length, lim = livre ? livre / esc - 24 : Infinity; // 24: a margem da fila
+  const CL = ['', 'largo', 'largo3'], alts = [];
+  for (let w = 1; w <= Math.min(3, ncol); w++) {
+    if (w > 1) cs.forEach(c => { c.classList.remove('largo', 'largo3'); c.classList.add(CL[w - 1]); });
+    alts.push(cs.map(c => c.getBoundingClientRect().height / esc)); if (Math.max(...alts[0]) + 12 <= lim && cs.length <= ncol) break; // tudo cabe numa fileira
+  }
+  fila.classList.add('fila-encaixe'); const col = Array(ncol).fill(0);
+  cs.forEach((c, i) => {
+    let m = null;
+    for (let w = 1; w <= alts.length; w++) {
+      const s = Math.ceil((alts[w - 1][i] + 12) / 4); let k = 0, y = Infinity;
+      for (let j = 0; j + w <= ncol; j++) { const alto = Math.max(...col.slice(j, j + w)); if (alto < y) { y = alto; k = j; } }
+      const fim = (y + s) * 4; if (!m || fim < m.fim) m = { w, s, k, y, fim }; if (fim - 12 <= lim) break;
+    }
+    c.classList.remove('largo', 'largo3'); if (m.w > 1) c.classList.add(CL[m.w - 1]);
+    c.style.gridColumn = (m.k + 1) + ' / span ' + m.w; c.style.gridRow = (m.y + 1) + ' / span ' + m.s; for (let j = m.k; j < m.k + m.w; j++) col[j] = m.y + m.s;
+  });
 }
-window.addEventListener('resize', () => { clearTimeout(tvAjTimer); tvAjTimer = setTimeout(ajustarTV, 150); });
+// girar o tablet muda a tela da chapa (deitado cabe tudo; em pé rola): redesenha em vez de só medir
+window.addEventListener('resize', () => { clearTimeout(tvAjTimer); tvAjTimer = setTimeout(() => { const tv = document.querySelector('#app .tv:not(.et)'); if (tv && tv.hasAttribute('data-foco') !== FOCO()) render(); else ajustarTV(); }, 150); });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => ajustarTV()).catch(() => {});
 // ================= despacho (v22, JP e Yuri, 26 e 27/11/2026) =================
 // Botão "Despachar" na TV: a tela se divide ao meio (a produção segue à esquerda, como está) e à direita aparece o que
@@ -3465,6 +3496,8 @@ function telaFeitosRecentes() {
   if (!f.length) return '';
   return `<div class="pag"><div class="secao-t">Feitos recentes</div>${f.map(c => `<div class="entre card" style="margin-bottom:6px;padding:10px"><span><span class="tag ${c.origem}">${c.origem}</span> <b>${esc(c.ref)}</b> · ${esc(c.blocos.map(b => b.linhas.map(l => l.nome).join(', ')).join(' / '))}</span><span class="sub">${hora(c.feitoEm)} <button class="bt txt" data-a="reabrir" data-id="${c.id}">Voltar para a fila</button></span></div>`).join('')}</div>`;
 }
+// v56: no tablet a tela não rola; os feitos recentes abrem numa janela
+A.feitosRec = () => abrirModal({ largo: true, render: () => `<div class="entre"><h2>${ic('undo')} Feitos recentes</h2><button class="bt-ic" data-a="fecharModal">${ic('close')}</button></div>${telaFeitosRecentes() || '<div class="vazio">Nada feito ainda nesta noite.</div>'}` });
 // v30 (etapa 3.2): grava por transação (R61) e devolve à cozinha o pedido inteiro (todos os cards de cozinha dele)
 A.reabrir = d => { const c = S.cards.find(x => x.id === d.id); if (!c) return; return voltarCozinha(c.origem === 'salao' ? [c] : S.cards.filter(x => x.refId === c.refId), c.origem, c.refId); };
 // ---- voltar para a cozinha (Prompt 1B, etapa 3.2; JP, 29/11/2026) ----
@@ -3741,13 +3774,15 @@ function faixaPrato(c) {
 // pronto esperando sair. O toque num pedido chama a estação.
 function telaLidera(fila, compacta) {
   const fs = fila.filter(c => prodOk(c) && pecasFrit(c).length).sort((a, b) => (!fritPend(a).length - !fritPend(b).length) || ordFrit(a, b)); const nf = fs.filter(c => fritPend(c).length).length;
-  const ds = DESPACHO ? [] : despachoLista(); const bar = filaDe('bar'); const barT = bar.length ? Math.min(...bar.map(cardInicio)) : 0;
+  const desp = DESPACHO && !EXIBE; const ds = desp ? [] : despachoLista(); const bar = filaDe('bar'); const barT = bar.length ? Math.min(...bar.map(cardInicio)) : 0;
+  // v56: na TV de exibição e no tablet da chapa, as peças iguais do pedido somadas, numa linha só (o produto de cada uma está no card)
+  const resumo = EXIBE || FOCO(); const juntos = ps => { const g = {}; ps.forEach(p => { const k = p.k + (p.ok ? 1 : 0); (g[k] = g[k] || { k: p.k, ok: p.ok, n: 0 }).n += p.n; }); return Object.values(g).map(x => { const f = FRIT.find(y => y[0] === x.k); return `<span class="${x.ok ? 'ok' : ''}">${x.ok ? '✓ ' : ''}<b>${x.n}</b> ${esc(f[x.n === 1 ? 2 : 3])}</span>`; }).join(''); };
   const pf = c => { const ps = pecasFrit(c), falta = ps.filter(p => !p.ok).length, t0 = cardInicio(c), m = minDesde(t0), ch = chamado(c.chamaFrit);
     return `<button class="ld-p ${falta ? 'c-borda-' + corCoz(m) : 'pronto'} ${ch && falta ? 'chamado' : ''}" ${falta ? `data-cor="${t0}" data-pref="c-borda-" data-a="chamaFrit" data-id="${c.id}" title="Tocar pede à fritadeira para fazer este primeiro"` : 'disabled'}><span class="ld-r">${ch && falta ? ic('campaign') : falta ? '' : ic('check_circle')}<b>${esc(refCurta(c))}</b>${falta ? `<i data-min="${t0}">${m} min</i>` : '<i>frito</i>'}</span>
-      <span class="ld-i">${ps.map(p => `<span class="${p.ok ? 'ok' : ''}">${p.ok ? '✓ ' : ''}<b>${p.n}</b> ${esc(p.rot)}${['isca', 'bacon', 'baconP', 'oniB'].includes(p.k) ? ` <small>${esc(p.l.ab || p.l.nome)}</small>` : ''}</span>`).join('')}</span></button>`; };
+      <span class="ld-i">${resumo ? juntos(ps) : ps.map(p => `<span class="${p.ok ? 'ok' : ''}">${p.ok ? '✓ ' : ''}<b>${p.n}</b> ${esc(p.rot)}${['isca', 'bacon', 'baconP', 'oniB'].includes(p.k) ? ` <small>${esc(p.l.ab || p.l.nome)}</small>` : ''}</span>`).join('')}</span></button>`; };
   const pd = x => { const m = minDesde(x.t), ch = chamadoDesp(x); return `<button class="ld-p c-borda-${corDesp(m)} ${ch ? 'chamado' : ''}" data-cor="${x.t}" data-esc="desp" data-pref="c-borda-" data-a="chamaDesp" data-id="${esc(x.id)}" title="Tocar pede ao despachar para levar este primeiro"><span class="ld-r">${ch ? ic('campaign') : ''}<b>${esc(String(x.ref).split(' · ')[0])}</b><i data-min="${x.t}">${m} min</i></span><span class="ld-i"><span>${x.tipo === 'mesa' ? (x.parcial ? 'parte do pedido' : 'levar à mesa') : 'pacote'}</span></span></button>`; };
-  return `<div class="frituras lidera${compacta ? ' compacta' : ''}"><div class="ld-col f"><div class="ld-t">${ic('local_fire_department')} Fritadeira <span>${fs.length ? (nf ? nPed(nf) + ' fritando' : 'tudo frito') : 'nada para fritar'}</span>${fs.length ? '<em>toque para pedir primeiro</em>' : ''}</div>${fs.length ? `<div class="fr-fila ld-fila" data-rola="frituras">${fs.map(pf).join('')}</div>` : ''}</div>
-    <div class="ld-col d"><div class="ld-t">${ic('package_2')} Despachar <span>${DESPACHO ? 'aberto ao lado' : ds.length ? ds.length + ' para sair' : 'nada parado'}</span><span class="ld-bar">${ic('local_bar')} Bar ${bar.length ? `${bar.length} na fila · <i data-min="${barT}">${minDesde(barT)} min</i>` : 'em dia'}</span></div>${ds.length ? `<div class="ld-fila">${ds.map(pd).join('')}</div>` : ''}</div></div>`;
+  return `<div class="frituras lidera${compacta && !FOCO() ? ' compacta' : ''}${resumo ? ' resumo' : ''}"><div class="ld-col f"><div class="ld-t">${ic('local_fire_department')} Fritadeira <span>${fs.length ? (nf ? nPed(nf) + ' fritando' : 'tudo frito') : 'nada para fritar'}</span>${fs.length ? '<em>toque para pedir primeiro</em>' : ''}</div>${fs.length ? `<div class="fr-fila ld-fila" data-rola="frituras">${fs.map(pf).join('')}</div>` : ''}</div>
+    <div class="ld-col d"><div class="ld-t">${ic('package_2')} Despachar <span>${desp ? 'aberto ao lado' : ds.length ? ds.length + ' para sair' : 'nada parado'}</span><span class="ld-bar">${ic('local_bar')} Bar ${bar.length ? `${bar.length} na fila · <i data-min="${barT}">${minDesde(barT)} min</i>` : 'em dia'}</span></div>${ds.length ? `<div class="ld-fila">${ds.map(pd).join('')}</div>` : ''}</div></div>`;
 }
 
 // ---- som: cada estação apita só pelo que é dela; o chamado da chapa apita três vezes ----
@@ -4528,7 +4563,8 @@ function telaNoite() {
     <div class="tl-cab"><h2>${ic('devices')} Cada tela no seu aparelho</h2><p class="sub">No tablet, aponte a câmera para o QR, entre com o código pessoal e toque em <b>Tela cheia</b>. O link das telas da cozinha e do bar é sempre o mesmo: salve na tela inicial do tablet e não precisa ler o QR de novo.</p></div>
     <div class="tl-g">
     ${tela('#188038', 'smartphone', 'Garçom', 'celular de cada um', noiteAberta() ? linkG : '', noiteAberta() ? 'Este link muda a cada noite iniciada. Cada um entra com o próprio código.' : 'O link dos garçons nasce quando você toca em Iniciar noite.')}
-    ${tela('#202124', 'skillet', 'Chapa', 'TV da cozinha · quem lidera', linkC, 'Todos os pedidos, a demanda da noite e a faixa para pedir à fritadeira e ao despachar o que vai primeiro.')}
+    ${tela('#202124', 'skillet', 'Chapa', 'tablet da chapa · quem lidera', linkC, 'Os primeiros pedidos da fila, grandes e inteiros, a demanda da noite e a faixa para pedir à fritadeira e ao despachar o que vai primeiro.')}
+    ${tela('#5f6368', 'tv', 'TV da cozinha', 'só exibição, sem botões', `${BQ}v=cozinha&painel=tv`, 'A visão ampla da fila. Abra no navegador da caixinha da TV, em vez de espelhar o tablet: o que se toca no tablet aparece nela na hora.' + (/^https/.test(BASE_URL) && !PARAMS.get('loja') ? ' Para digitar no controle: <b>' + esc(BASE_URL.replace(/^https:\/\//, '').replace(/\/?$/, '/tv')) + '</b>' : ''))}
     ${tela('#e8710a', 'local_fire_department', 'Fritadeira', 'tablet da fritadeira', linkF, 'Só o que vai para o óleo: os iguais somados e os pedidos na ordem. O que ela marca, a chapa vê na hora.')}
     ${tela('#1a73e8', 'package_2', 'Despachar', 'tablet da saída', linkD, 'O que levar à mesa, o pacote para conferir item por item e o que vem aí.')}
     ${tela('#007b83', 'local_bar', 'Bar', 'tablet do bar', linkB, 'Bebidas e sobremesas, com a hora do doce e o aviso do pacote que só espera a bebida.')}
@@ -8451,7 +8487,8 @@ async function relatorioParaFiscal(de, ate) {
 const TELAS = {};
 TELAS.lista = telaListaPronta;
 TELAS.escala = telaEscala; // v51: a escala de cada pessoa, pelo link
-TELAS.inicio = () => telaPortal(); // v53: as duas caixas, Operação e Gestão
+// v53: as duas caixas, Operação e Gestão. v56: com a Operação aberta neste aparelho, o link sem tela também volta direto para ela
+TELAS.inicio = () => { if (MUNDO === 'op') { location.replace(BQ + 'v=base'); return '<div class="carregando">Abrindo a Operação…</div>'; } return telaPortal(); };
 
 // ================= jornada da noite (v20, JP 26/11/2026; v43, JP 10/12/2026: trilha viva) =================
 // A noite em 5 etapas que recomeçam no dia seguinte (o mesmo desenho de ciclo dos fluxos de trabalho).
@@ -8517,7 +8554,7 @@ TELAS.base = () => {
   let corpo;
   if (aba !== 'noite') assinarConsumo(noiteId());
   if (aba === 'mesas') corpo = S.ui.mesa ? `<div class="pag-estreita" style="padding:0">${S.ui.mesa === CI_ID ? telaConsumo() : telaMesa(S.ui.mesa)}</div>` : `<div class="entre"><h2>Mesas ao vivo</h2><button class="bt" data-a="faltaAbrir">${ic('production_quantity_limits')} Acabou um item</button></div>` + telaSlots();
-  else if (aba === 'cozinha') { const fc = faixaContas(); return topoBase(abas, aba) + (fc ? `<div class="pag" style="padding-bottom:0">${fc}</div>` : '') + `<div class="tv" style="min-height:0">${telaFilaCozinha(true)}</div>`; }
+  else if (aba === 'cozinha') { const fc = faixaContas(); return topoBase(abas, aba, FOCO()) + (fc ? `<div class="pag" style="padding-bottom:0">${fc}</div>` : '') + `<div class="tv" style="min-height:0"${FOCO() ? ' data-ajusta data-foco' : ''}>${telaFilaCozinha(true)}</div>`; }
   // Bebidas na base (JP, 24/11/2026): a mesma fila do bar do app do garçom, para o sócio ver e ajudar a preparar
   // Áreas (v24): bebidas (a mesma fila do app do garçom), frituras e despachante, cada um no seu painel
   else if (aba === 'areas') corpo = telaAreas();
@@ -8529,13 +8566,14 @@ TELAS.base = () => {
 };
 // v39 (JP, 05/12/2026): "prefiro um menu com 3 listrinhas no canto superior; ao clicar abre uma aba lateral com todas as
 // categorias, para ampliar a tela sem perder os menus". Vale na base do computador e do celular, em todas as abas.
-function topoBase(abas, aba) {
+function topoBase(abas, aba, soMenu) {
   const atual = abas.find(x => x[0] === aba) || abas[0]; const somaB = abas.reduce((s, x) => s + (x[3] || 0), 0);
   const lat = S.ui.menuLat ? `<div class="menu-fundo" data-a="menuLat"></div><aside class="menu-lat" role="navigation" aria-label="Menu da base">
       <div class="ml-topo"><span class="logo">ST</span><b>${esc(NOME_CURTO)}</b><span class="esp" style="flex:1"></span><button class="bt-ic" data-a="menuLat" aria-label="Fechar o menu">${ic('close')}</button></div>
       ${abas.map(([k, i, l, b]) => `<button class="ml-item ${k === aba ? 'on' : ''}" data-a="aba" data-c="${k}">${ic(i)}<span>${l}</span>${b ? `<span class="badge">${b}</span>` : ''}</button>`).join('')}
       <div class="ml-grupo">App do Seu Trem</div><button class="ml-item" data-a="mundo" data-c="">${ic('apps')}<span>Operação ou Gestão</span></button>
       <div class="ml-pe">${ic('account_circle')} ${esc(S.eu.nome)}</div></aside>` : '';
+  if (soMenu) return lat; // v56: na chapa do tablet o alto é uma barra só, a da cozinha, com o menu dentro
   return `<div class="topo"><button class="bt-ic menu-bt" data-a="menuLat" aria-label="Abrir o menu" title="Menu">${ic('menu')}${somaB && !S.ui.menuLat ? `<span class="badge">${somaB}</span>` : ''}</button><button class="marca marca-bt" data-a="mundo" data-c="" title="Operação ou Gestão" aria-label="Voltar às duas caixas"><span class="logo">ST</span><b class="longo">Operação</b></button>
     <div class="aba-atual">${ic(atual[1])} <span>${atual[2]}</span></div>
     <span class="esp"></span>${chipNoite()}${pilulaRede()}${MODO_TESTE ? '' : `<button class="bt bt-teste" data-a="modoTeste" title="Modo de teste (código de sócio)">${ic('science')}<span>Modo de teste</span></button>`}<span class="quem">${ic('account_circle')} <span class="longo">${esc(S.eu.nome)}</span> <button class="bt-ic" data-a="sair" title="Trocar de pessoa">${ic('logout')}</button></span></div>${lat}`;
@@ -8564,10 +8602,10 @@ TELAS.cozinha = () => {
   // v24: painel de uma área só, para o tablet de cada estação (?v=cozinha&painel=bebidas|frituras|despacho)
   let painel = AREAS.find(([a]) => a === PARAMS.get('painel'));
   // v27: o barista entra por qualquer link da cozinha e vê só o painel de bebidas (bebidas e sobremesas)
-  if (!S.eu) return telaLogin(painel ? painel[2] : 'Chapa (painel da cozinha)', PAPEIS_COZINHA.concat(ACESSO_TOTAL, ['barista'], painel && painel[0] === 'bebidas' ? ['garcom'] : []));
+  if (!S.eu) return telaLogin(painel ? painel[2] : EXIBE ? 'TV da cozinha (só exibição)' : 'Chapa (painel da cozinha)', PAPEIS_COZINHA.concat(ACESSO_TOTAL, ['barista'], painel && painel[0] === 'bebidas' ? ['garcom'] : []));
   if (S.eu.papel === 'barista') painel = AREAS.find(([a]) => a === 'bebidas');
   if (painel) return telaEstacao(painel[0]); // v52: cada tablet com a tela da sua estação (parte 09-z)
-  return `<div class="tv" data-ajusta>${telaFilaCozinha(false)}</div>`;
+  return `<div class="tv${EXIBE ? ' tv-exibe' : ''}" data-ajusta${FOCO() ? ' data-foco' : ''}>${telaFilaCozinha(false)}</div>`;
 };
 
 // ================= Ciclo do dono (Gestão, v54, JP 16/12/2026) =================
@@ -8638,10 +8676,14 @@ const GESTAO = [
 ];
 const GE_AREA = {}; GESTAO.forEach(([g, cor, l]) => l.forEach(([k, i, t, s]) => { GE_AREA[k] = { k, ic: i, t, s, cor, g }; }));
 
-// ---------- em que lado a pessoa está (vale enquanto o app está aberto; recarregar não volta para as caixas) ----------
-let MUNDO = (() => { const p = PARAMS.get('ir'); let s = ''; try { s = sessionStorage.getItem('st-mundo') || ''; } catch (e) {} return s || (p === 'op' || p === 'gestao' ? p : ''); })();
+// ---------- em que lado a pessoa está ----------
+// v56 (JP, 17/12/2026): "dentro da Operação a tela nunca volta para as duas caixas, fica onde quem está operando deixar". O celular
+// descarta a página parada e, ao voltar, ela recarrega: a Operação (com a aba e a mesa, parte 04) fica guardada no aparelho e só o
+// menu Operação ou Gestão sai dela. A Gestão não se guarda: fecha em 15 min sem uso e volta às duas caixas.
+let MUNDO = (() => { const p = PARAMS.get('ir'); let s = ''; try { s = sessionStorage.getItem('st-mundo') || ''; } catch (e) {} return s || (p === 'op' || p === 'gestao' ? p : '') || LS.get('st-mundo-' + LOJA, ''); })();
 let GE_ABERTA = false, GE_TOQUE = 0, GE_SEM_GOOGLE = false;
-function mudaMundo(m) { MUNDO = m; try { sessionStorage.setItem('st-mundo', m); } catch (e) {} }
+function mudaMundo(m) { MUNDO = m; try { sessionStorage.setItem('st-mundo', m); } catch (e) {} if (m === 'op') LS.set('st-mundo-' + LOJA, 'op'); else LS.del('st-mundo-' + LOJA); }
+if (MUNDO === 'op') LS.set('st-mundo-' + LOJA, 'op'); // quem já estava na Operação ao chegar esta versão
 function fecharGestao() {
   if (!GE_ABERTA && !G.off.length) return;
   GE_ABERTA = false; GE_SEM_GOOGLE = false; F.pinG = ''; S.ui.codigos = null; S.ui.g = null; S.ui.menuLat = false;
@@ -8650,13 +8692,13 @@ function fecharGestao() {
   S.eu = carregarEu(); // volta a pessoa que estava na Operação deste aparelho
 }
 A.mundo = d => {
-  if (VIEW !== 'base') { location.href = BQ + 'v=base&ir=' + (d.c || 'op'); return; }
+  if (VIEW !== 'base') { mudaMundo(d.c || 'op'); location.href = BQ + 'v=base&ir=' + (d.c || 'op'); return; }
   fecharGestao(); S.ui.menuLat = false; S.ui.mesa = null; mudaMundo(d.c || ''); window.scrollTo(0, 0);
   if (d.c === 'gestao') gPreparar();
   render();
 };
 ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { GE_TOQUE = agora(); }, true));
-function gOcioso() { if (GE_ABERTA && agora() - GE_TOQUE > GE_OCIOSO) { fecharGestao(); toast('Gestão fechada por falta de uso'); render(); } }
+function gOcioso() { if (GE_ABERTA && agora() - GE_TOQUE > GE_OCIOSO) { fecharGestao(); mudaMundo(''); window.scrollTo(0, 0); toast('Gestão fechada por falta de uso'); render(); } }
 setInterval(gOcioso, 20000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) gOcioso(); });
 
