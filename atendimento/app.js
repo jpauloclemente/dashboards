@@ -3098,7 +3098,7 @@ function autoPainel() {
 // (null: cabem todos, ou a tela rola). O painel, as frituras, o Chegou e o ADICIONAR valem só para eles; o pedido que sobe
 // da próxima leva entra como novidade (+N) até o toque em ADICIONAR.
 let NA_TELA = null, TV_AJUSTA = false;
-const naTela = fila => NA_TELA && !FOCO() ? fila.filter(c => NA_TELA.has(c.id)) : fila;
+const naTela = fila => NA_TELA ? fila.filter(c => NA_TELA.has(c.id)) : fila;
 function painelDaTela(tv) {
   const fila = naTela(filaDe('cozinha')); const compacta = !!tv.querySelector('.painel.compacta');
   [['.painel', telaPainel(fila, compacta)], ['.frituras', telaLidera(fila, compacta)]].forEach(([s, html]) => {
@@ -3134,7 +3134,7 @@ function telaPainel(fila, compacta) {
     return `<span class="pa-novo"><b>${esc(String(c.ref || '').split(' · ')[0])}</b>${ch}</span>`;
   }).join('');
   return `<div class="painel${compacta ? ' compacta' : ''}${espera.length ? ' com-novo' : ''}"><div class="pa-cab"><span class="pa-tit">${ic('skillet')} Demanda da noite</span><span class="sub pa-np">${atual.length} ${atual.length === 1 ? 'pedido' : 'pedidos'}</span>
-    ${espera.length ? `<div class="pa-novos"><span class="pa-ch-t">${ic('notifications_active')} Chegou</span>${novos}</div><button class="pa-vi" data-a="levaTodos">${EXIBE ? ic('tablet_android') + ' ADICIONE NO TABLET' : ic('add') + ' ADICIONAR' + (espera.length > 1 ? ' ' + espera.length : '')}</button>`
+    ${espera.length ? `<div class="pa-novos"><span class="pa-ch-t">${ic('notifications_active')} Chegou</span>${novos}</div>${EXIBE ? '' : `<button class="pa-vi" data-a="levaTodos">${ic('add')} ADICIONAR</button>`}`
       : '<span class="pa-leg"><b>número</b> = o que está em produção · item marcado ou FEITO desconta</span>'}</div>
     ${(gs => gs.length ? `<div class="pa-grupos">${gs.map(([cls, rot, ts]) => `<div class="pa-g ${cls}" style="--n:${ts.length}"><span class="pa-gt">${rot}</span><div class="pa-grade">${ts.map(tile).join('')}</div></div>`).join('')}</div>` : '<span class="sub">Nada da chapa em produção.</span>')([['ch', 'Na chapa', PA_T.filter(([k]) => !FRIT_COR[k] && (a[k] || e[k]))], ['fr', 'Na fritadeira', PA_T.filter(([k]) => FRIT_COR[k] && (a[k] || e[k]))]].filter(g => g[2].length))}</div>`;
 }
@@ -3238,12 +3238,13 @@ const TV_ZOOMS = [1, .92, .85, .8];
 // "A TV não precisa de botões: como é maior, chama a atenção de quem está na chapa, que se dirige ao tablet para interagir. Na TV
 // uma visão mais ampla; no tablet, uma visão direcionada para os primeiros pedidos da fila."
 //   EXIBE (?v=cozinha&painel=tv): só exibição, sem botão nos cards; cresce com a tela e encolhe mais os cards, para caber mais pedido.
-//   FOCO (a chapa num tablet, no link da cozinha ou na aba Cozinha da Operação): tudo cabe sem rolar, os primeiros pedidos grandes.
-// O painel da demanda do tablet conta a fila toda (o ADICIONAR vale para as duas telas); o da TV, os pedidos que estão nela (v49).
+//   FOCO (a chapa num tablet, no link da cozinha ou na aba Cozinha da Operação): tudo cabe sem rolar, também quando o tablet é espelhado na TV.
+// v57 (JP, 17/12/2026): "a dinâmica da tela da chapa estava excelente": painel, ADICIONAR e próxima leva no tablet seguem a regra da v49
+// (só os pedidos que estão na tela). O botão diz somente ADICIONAR e só existe onde se toca: a tela de exibição não tem botão.
 // Nas duas, o pedido grande abre em colunas e, se ainda assim não couber, a letra dos cards diminui: nenhum pedido fica cortado.
 const EXIBE = VIEW === 'cozinha' && PARAMS.get('painel') === 'tv';
 const FOCO = () => !EXIBE && TAB_TOQUE && !CELULAR && innerWidth > innerHeight && !!TAB_MED();
-const TV_ZOOMS_EXIBE = [1, .92, .86, .8, .74, .68, .62], TV_ZOOMS_FOCO = [1, .92], TV_ZOOM_MIN = .42;
+const TV_ZOOMS_EXIBE = [1, .92, .86, .8, .74, .68, .62], TV_ZOOM_MIN = .42;
 let tvAjTimer = null, FILA_TOPO = 0, PROX = false, PROX_N = 0, proxTimer = null;
 const PROX_VOLTA = 45000;
 const nPed = n => n + (n === 1 ? ' pedido' : ' pedidos');
@@ -3271,7 +3272,7 @@ function ajustarTV() {
   const alto1 = tv.querySelector('.tv-topo'); if (alto1 && FOCO()) { alto1.style.zoom = ''; for (let x = .95; x >= .7 && alto1.children[0] && [...alto1.children].some(e => e.offsetTop > alto1.children[0].offsetTop + 30); x -= .05) alto1.style.zoom = x; } // o menu do alto numa linha só
   // a altura livre para os cards: da fila até o que vem embaixo dela (próxima leva, em pausa, fritadeira e despachar)
   const livre = () => { if (!fila) return 0; const irmaos = [...fila.parentElement.children]; const depois = irmaos.slice(irmaos.indexOf(fila) + 1).filter(x => !x.classList.contains('receita-tv')).reduce((s, x) => s + x.getBoundingClientRect().height, 0); return Math.max(innerHeight * .28, innerHeight - fila.getBoundingClientRect().top - scrollY - depois); };
-  const zooms = EXIBE ? TV_ZOOMS_EXIBE : FOCO() ? TV_ZOOMS_FOCO : TV_ZOOMS;
+  const zooms = EXIBE ? TV_ZOOMS_EXIBE : TV_ZOOMS;
   // mede com o painel e as frituras completos (a medida não pode depender do resultado dela); no fim, ficam só os da tela
   if (NA_TELA) { NA_TELA = null; painelDaTela(tv); }
   const partes = [...tv.querySelectorAll('.fila,.tv-vazia,.pausados,.frituras,.desp')];
@@ -3775,8 +3776,8 @@ function faixaPrato(c) {
 function telaLidera(fila, compacta) {
   const fs = fila.filter(c => prodOk(c) && pecasFrit(c).length).sort((a, b) => (!fritPend(a).length - !fritPend(b).length) || ordFrit(a, b)); const nf = fs.filter(c => fritPend(c).length).length;
   const desp = DESPACHO && !EXIBE; const ds = desp ? [] : despachoLista(); const bar = filaDe('bar'); const barT = bar.length ? Math.min(...bar.map(cardInicio)) : 0;
-  // v56: na TV de exibição e no tablet da chapa, as peças iguais do pedido somadas, numa linha só (o produto de cada uma está no card)
-  const resumo = EXIBE || FOCO(); const juntos = ps => { const g = {}; ps.forEach(p => { const k = p.k + (p.ok ? 1 : 0); (g[k] = g[k] || { k: p.k, ok: p.ok, n: 0 }).n += p.n; }); return Object.values(g).map(x => { const f = FRIT.find(y => y[0] === x.k); return `<span class="${x.ok ? 'ok' : ''}">${x.ok ? '✓ ' : ''}<b>${x.n}</b> ${esc(f[x.n === 1 ? 2 : 3])}</span>`; }).join(''); };
+  // v56: na TV de exibição e no tablet da chapa, as peças iguais do pedido somadas, numa linha só, com os produtos de cada uma
+  const resumo = EXIBE || FOCO(); const juntos = ps => { const g = {}; ps.forEach(p => { const k = p.k + (p.ok ? 1 : 0); const x = g[k] = g[k] || { k: p.k, ok: p.ok, n: 0, de: [] }; x.n += p.n; const ab = p.l.ab || p.l.nome; if (['isca', 'bacon', 'baconP', 'oniB'].includes(p.k) && !x.de.includes(ab)) x.de.push(ab); }); return Object.values(g).map(x => { const f = FRIT.find(y => y[0] === x.k); return `<span class="${x.ok ? 'ok' : ''}">${x.ok ? '✓ ' : ''}<b>${x.n}</b> ${esc(f[x.n === 1 ? 2 : 3])}${x.de.length ? ` <small>${esc(x.de.join(', '))}</small>` : ''}</span>`; }).join(''); };
   const pf = c => { const ps = pecasFrit(c), falta = ps.filter(p => !p.ok).length, t0 = cardInicio(c), m = minDesde(t0), ch = chamado(c.chamaFrit);
     return `<button class="ld-p ${falta ? 'c-borda-' + corCoz(m) : 'pronto'} ${ch && falta ? 'chamado' : ''}" ${falta ? `data-cor="${t0}" data-pref="c-borda-" data-a="chamaFrit" data-id="${c.id}" title="Tocar pede à fritadeira para fazer este primeiro"` : 'disabled'}><span class="ld-r">${ch && falta ? ic('campaign') : falta ? '' : ic('check_circle')}<b>${esc(refCurta(c))}</b>${falta ? `<i data-min="${t0}">${m} min</i>` : '<i>frito</i>'}</span>
       <span class="ld-i">${resumo ? juntos(ps) : ps.map(p => `<span class="${p.ok ? 'ok' : ''}">${p.ok ? '✓ ' : ''}<b>${p.n}</b> ${esc(p.rot)}${['isca', 'bacon', 'baconP', 'oniB'].includes(p.k) ? ` <small>${esc(p.l.ab || p.l.nome)}</small>` : ''}</span>`).join('')}</span></button>`; };

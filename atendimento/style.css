@@ -2095,11 +2095,10 @@ body.tablet .chip{display:inline-flex;align-items:center;gap:6px}
 .tv-exibe .novo-tag,.tv-exibe .kfeito,.tv-exibe .kmove,.tv-exibe .kleva,.tv-exibe .px-ver,.tv-exibe .lv-modo,.tv-exibe .ld-t em{display:none!important}
 .tv-exibe .painel,.tv-exibe .fila,.tv-exibe .frituras,.tv-exibe .px-pe,.tv-exibe .prod-n{pointer-events:none}
 .tv-exibe .kc .kh{cursor:default}
-.tv-exibe .pa-vi{font-size:17px}
 .tv-exibe .kc.recem{animation:ex-chegou 1.4s ease-in-out infinite}
 @keyframes ex-chegou{0%,100%{box-shadow:0 0 0 0 rgba(232,113,10,0);background:#fff}50%{box-shadow:0 0 0 7px rgba(232,113,10,.45);background:var(--laranja-cl)}}
 @media(prefers-reduced-motion:reduce){.tv-exibe .kc.recem{animation:none;background:var(--laranja-cl)}}
-.lidera.resumo .ld-p{max-width:460px;min-height:0}.lidera.resumo .ld-i{flex-wrap:nowrap;white-space:nowrap}
+.lidera.resumo .ld-p{max-width:none;min-height:0}.lidera.resumo .ld-i{flex-wrap:nowrap;white-space:nowrap}
 /* tablet da chapa: uma barra só no alto e três colunas de pedidos */
 .tv[data-foco].apertada .fila,.tv[data-foco] .fila{grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr))}
 .tv[data-foco] .menu-bt .ms{font-size:28px}
